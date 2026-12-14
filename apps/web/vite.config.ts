@@ -135,7 +135,12 @@ const browserTestProject = {
     browser: {
       enabled: true,
       headless: true,
-      provider: playwright(),
+      provider: playwright(
+        // oxlint-disable-next-line t3code/no-global-process-runtime -- Vite config runs before any Effect runtime.
+        process.platform === "linux"
+          ? { launchOptions: { args: ["--disable-dev-shm-usage"] } }
+          : undefined,
+      ),
       instances: [{ browser: "chromium" }],
       screenshotFailures: false,
       commands: {
