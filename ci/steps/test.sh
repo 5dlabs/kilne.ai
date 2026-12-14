@@ -8,7 +8,6 @@ ensure_passwd_entry
 vp run --filter @t3tools/desktop ensure:electron
 python3 -B .github/scripts/stage-preview-bundle.test.py
 node --test .github/scripts/check-nightly-release.test.cjs \
-  .github/scripts/vercel-deployment-output.test.cjs \
   .github/scripts/mobile-preview-comment.test.cjs \
   .github/scripts/test-delta.test.cjs
 

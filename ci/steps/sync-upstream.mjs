@@ -169,6 +169,46 @@ async function upsertTrackingIssue(token, repo, details) {
   }
 }
 
+function stripForkRemovedPaths(treeSha) {
+  const listed = git([
+    "ls-tree",
+    "-r",
+    "-z",
+    "--name-only",
+    treeSha,
+    "--",
+    ".github/workflows",
+    ".github/actions",
+  ]);
+  const paths = listed.stdout.split("\0").filter(Boolean);
+  if (paths.length === 0) return treeSha;
+
+  const tempDir = NodeFS.mkdtempSync(
+    NodePath.join(process.env.TMPDIR || "/tmp", "sync-upstream-tree-"),
+  );
+  try {
+    const env = {
+      ...process.env,
+      GIT_INDEX_FILE: NodePath.join(tempDir, "index"),
+    };
+    git(["read-tree", treeSha], { env });
+    // Remove in chunks so large path lists never exceed argv limits.
+    for (let offset = 0; offset < paths.length; offset += 200) {
+      git(["update-index", "--force-remove", "--", ...paths.slice(offset, offset + 200)], { env });
+    }
+    const strippedTreeSha = git(["write-tree"], { env }).stdout.trim();
+    if (!strippedTreeSha) {
+      throw new Error(
+        `Unexpected empty write-tree output while stripping fork-removed paths from ${treeSha}`,
+      );
+    }
+    console.log(`Stripped ${paths.length} fork-removed CI path(s) from merged tree.`);
+    return strippedTreeSha;
+  } finally {
+    NodeFS.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   const token = readToken();
   const repo = resolveTargetRepo();
@@ -255,10 +295,11 @@ async function main() {
     return;
   }
 
-  const treeSha = mergeResult.stdout.split("\n")[0]?.trim();
-  if (!treeSha) {
+  const rawTreeSha = mergeResult.stdout.split("\n")[0]?.trim();
+  if (!rawTreeSha) {
     throw new Error(`Unexpected git merge-tree output: ${mergeResult.stdout}`);
   }
+  const treeSha = stripForkRemovedPaths(rawTreeSha);
 
   // Skip pushing if the open sync PR already has the exact same tree against current target & upstream.
   const openPrs = await githubApi(
