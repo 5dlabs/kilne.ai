@@ -4,11 +4,14 @@ import {
   type EnvironmentId,
   type ProjectId,
   type ProjectSettingsOverrides,
+  type ProviderInstanceConfig,
   type ProviderInstanceId,
+  type ServerProvider,
   sessionGrantsScope,
   type ServerSettings,
   type SessionGrantInput,
 } from "@t3tools/contracts";
+import { readCodexSetupMode } from "./CodexSetupSection.logic";
 
 export interface ProviderEnvironmentOptionLike {
   readonly environmentId: EnvironmentId;
@@ -129,4 +132,71 @@ export function classifyProviderEnvironmentAccess(input: {
     return { kind: "read-only" };
   }
   return { kind: "editable" };
+}
+
+function readConfiguredBinaryPath(config: unknown): string {
+  if (config === null || typeof config !== "object" || !("binaryPath" in config)) return "";
+  return typeof config.binaryPath === "string" ? config.binaryPath.trim() : "";
+}
+
+/**
+ * Returns true when an existing-mode Codex instance with no custom binary path
+ * failed its post-enable probe because `codex` is not installed, so Kilne
+ * should adopt managed mode to auto-install and launch ChatGPT sign-in.
+ */
+export function shouldAdoptManagedCodexAfterEnable(input: {
+  readonly instance: ProviderInstanceConfig;
+  readonly liveProvider: Pick<ServerProvider, "enabled" | "installed" | "status"> | undefined;
+}): boolean {
+  if (input.instance.driver !== "codex") return false;
+  if (readCodexSetupMode(input.instance.config) !== "existing") return false;
+  const binaryPath = readConfiguredBinaryPath(input.instance.config);
+  if (binaryPath !== "" && binaryPath !== "codex") return false;
+  return (
+    input.liveProvider?.enabled === true &&
+    input.liveProvider.installed === false &&
+    input.liveProvider.status === "error"
+  );
+}
+
+/**
+ * Returns true when a pending post-enable Codex probe has settled without
+ * needing automatic managed-mode adoption (for example, Codex is installed or
+ * a custom binaryPath failed probing).
+ */
+export function shouldClearCodexEnableProbe(input: {
+  readonly instance: ProviderInstanceConfig;
+  readonly liveProvider: Pick<ServerProvider, "enabled" | "installed" | "status"> | undefined;
+}): boolean {
+  if (input.instance.driver !== "codex") return true;
+  if (readCodexSetupMode(input.instance.config) !== "existing") return true;
+  if (input.liveProvider?.enabled !== true) return false;
+  if (!input.liveProvider.installed && input.liveProvider.status === "warning") return false;
+  return !shouldAdoptManagedCodexAfterEnable(input);
+}
+
+/**
+ * Starts managed Codex setup only once the managed provider snapshot confirms
+ * it can install and is not already authenticated.
+ */
+export function shouldStartManagedCodexSetup(
+  liveProvider: Pick<ServerProvider, "auth" | "setup"> | undefined,
+): boolean {
+  return (
+    liveProvider?.setup?.canInstall === true &&
+    liveProvider.auth.status !== "unknown" &&
+    liveProvider.auth.status !== "authenticated"
+  );
+}
+
+export function withManagedCodexSetup(instance: ProviderInstanceConfig): ProviderInstanceConfig {
+  return {
+    ...instance,
+    enabled: true,
+    config: {
+      ...(instance.config !== null && typeof instance.config === "object" ? instance.config : {}),
+      enabled: true,
+      setupMode: "managed",
+    },
+  };
 }
