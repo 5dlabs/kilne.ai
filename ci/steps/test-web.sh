@@ -6,4 +6,4 @@ source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 shard="${1:?shard as index/total}"
 
 ensure_playwright_chromium apps/web/node_modules/playwright/cli.js
-vp run --filter @t3tools/web test --shard "$shard"
+vp run --filter @t3tools/web test --shard "$shard" --maxWorkers=2

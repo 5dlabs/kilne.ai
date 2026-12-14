@@ -3,6 +3,14 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
+# Tests need TMPDIR outside /workspace so isolation probes and asar globs do not see /workspace/node_modules or dot-dirs.
+if [ -n "${ANKRA_RUN_ID:-}" ] || [ "$REPO_ROOT" = "/workspace" ]; then
+  _ankra_test_tmp="/tmp/ankra-test-$$"
+  mkdir -p "$_ankra_test_tmp"
+  export TMPDIR="$_ankra_test_tmp"
+  trap 'rm -rf "$_ankra_test_tmp"' EXIT
+fi
+
 ensure_jq
 ensure_passwd_entry
 vp run --filter @t3tools/desktop ensure:electron
