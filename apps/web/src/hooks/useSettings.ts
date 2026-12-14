@@ -69,6 +69,8 @@ type UnifiedSettingsPatch = ServerSettingsPatch & ClientSettingsPatch;
 
 const clientSettingsListeners = new Set<() => void>();
 const clientSettingsHydrationListeners = new Set<() => void>();
+type LocalClientSettingsSavedListener = (settings: ClientSettings) => void;
+const localClientSettingsSavedListeners = new Set<LocalClientSettingsSavedListener>();
 type ClientSettingsHydrationStatus = "pending" | "ready" | "failed" | "retrying";
 let clientSettingsSnapshot = DEFAULT_CLIENT_SETTINGS;
 let clientSettingsHydrationStatus: ClientSettingsHydrationStatus = "pending";
@@ -88,6 +90,40 @@ function emitClientSettingsHydrationChange() {
   for (const listener of clientSettingsHydrationListeners) {
     listener();
   }
+}
+
+function emitLocalClientSettingsSaved(settings: ClientSettings) {
+  for (const listener of localClientSettingsSavedListeners) {
+    listener(settings);
+  }
+}
+
+export function subscribeLocalClientSettingsSaved(
+  listener: LocalClientSettingsSavedListener,
+): () => void {
+  localClientSettingsSavedListeners.add(listener);
+  return () => {
+    localClientSettingsSavedListeners.delete(listener);
+  };
+}
+
+/** Persist a remote-synced snapshot locally without triggering another remote push. */
+export function applyRemoteClientSettings(settings: ClientSettings): Promise<void> {
+  return enqueueClientSettingsPersistence(async () => {
+    if (clientSettingsHydrationStatus !== "ready") {
+      await hydrateClientSettings();
+    }
+    if (Equal.equals(getClientSettingsSnapshot(), settings)) {
+      return;
+    }
+    replaceClientSettingsSnapshot(settings);
+    await defaultClientSettingsPersistence(settings);
+  }).catch((error) => {
+    console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} remote apply failed`, {
+      operation: "applyRemote",
+      ...safeErrorLogAttributes(error),
+    });
+  });
 }
 
 function getClientSettingsSnapshot(): ClientSettings {
@@ -235,7 +271,11 @@ export function persistClientSettingsPatch(
     ) {
       replaceClientSettingsSnapshot({ ...current, ...patch });
     }
-    await persist(getClientSettingsSnapshot());
+    const saved = getClientSettingsSnapshot();
+    await persist(saved);
+    if (persist === defaultClientSettingsPersistence) {
+      emitLocalClientSettingsSaved(saved);
+    }
   }).catch((error) => {
     console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} persist failed`, {
       operation: "persist",
@@ -259,6 +299,9 @@ export async function persistClientSettingsUpdate(
       await persist(next);
       if (getClientSettingsSnapshot() === current) {
         replaceClientSettingsSnapshot(next);
+        if (persist === defaultClientSettingsPersistence) {
+          emitLocalClientSettingsSaved(next);
+        }
         return next;
       }
     }

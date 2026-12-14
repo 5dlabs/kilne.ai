@@ -144,4 +144,22 @@ describe("PublishClientConfig", () => {
       expect(yield* fs.exists(target)).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
+
+  test.provider("writes only T3CODE_RELAY_URL when optional tracing config is omitted", (stack) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-relay-client-config-" });
+      const target = path.join(dir, "client.env");
+
+      yield* stack.deploy(PublishClientConfig({ url: "https://relay.kilne.ai" })).pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({ T3CODE_RELAY_CLIENT_CONFIG_ENV: target }),
+          ),
+        ),
+      );
+      expect(yield* fs.readFileString(target)).toBe("T3CODE_RELAY_URL=https://relay.kilne.ai\n");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });

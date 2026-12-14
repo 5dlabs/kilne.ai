@@ -122,6 +122,8 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
         hop: "tunnel",
       });
     case "RelayEnvironmentLinkFailedError":
+    case "RelayUserSettingsConflictError":
+    case "RelayUserSettingsTooLargeError":
     case "RelayInternalError":
       return new ConnectionTransientError({
         reason: "relay-unavailable",

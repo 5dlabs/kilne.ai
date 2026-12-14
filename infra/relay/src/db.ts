@@ -5,11 +5,16 @@ import * as Planetscale from "@alchemy.run/planetscale";
 import * as Alchemy from "alchemy";
 import * as RemovalPolicy from "alchemy/RemovalPolicy";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
+import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import * as SchemaIssue from "effect/SchemaIssue";
 
-import { relayDatabaseMode } from "./dbConfig.ts";
+import { parseRelayDatabaseUrl, relayDatabaseMode } from "./dbConfig.ts";
 
 export class RelayDb extends Context.Service<
   RelayDb,
@@ -34,6 +39,17 @@ export class RelayTransactions extends Context.Service<
     }),
   );
 }
+
+const externalDatabaseUrlConfig = Config.option(Config.Redacted("RELAY_DATABASE_URL")).pipe(
+  Config.map(
+    Option.flatMap((value) => {
+      const trimmed = Redacted.value(value).trim();
+      return trimmed.length > 0 ? Option.some(trimmed) : Option.none();
+    }),
+  ),
+);
+
+export const usesExternalRelayDatabase = Effect.map(externalDatabaseUrlConfig, Option.isSome);
 
 export const PlanetscaleDatabase = Effect.gen(function* () {
   const { stage } = yield* Alchemy.Stack;
@@ -74,6 +90,27 @@ export const PlanetscaleDatabase = Effect.gen(function* () {
 });
 
 export const RelayHyperdrive = Effect.gen(function* () {
+  const externalUrl = yield* externalDatabaseUrlConfig;
+  if (Option.isSome(externalUrl)) {
+    const origin = yield* parseRelayDatabaseUrl(externalUrl.value).pipe(
+      Effect.mapError(
+        (error) =>
+          new Config.ConfigError(
+            new Schema.SchemaError(
+              new SchemaIssue.InvalidValue({ message: error.message }),
+            ),
+          ),
+      ),
+    );
+    return yield* Cloudflare.Hyperdrive.Connection("RelayHyperdrive", {
+      origin,
+      caching: {
+        disabled: true,
+      },
+      originConnectionLimit: 20,
+    });
+  }
+
   const { runtimeRole } = yield* PlanetscaleDatabase;
   return yield* Cloudflare.Hyperdrive.Connection("RelayHyperdrive", {
     origin: runtimeRole.origin,

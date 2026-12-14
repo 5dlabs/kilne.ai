@@ -892,6 +892,8 @@ describe("makeRelayDeviceRegistrationRequest", () => {
           unregisterDevice: unexpected,
           registerLiveActivity: unexpected,
           getAgentActivitySnapshot,
+          getUserSettings: unexpected,
+          putUserSettings: unexpected,
           resetTokenCache: Effect.void,
         }),
       );

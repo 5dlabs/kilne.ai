@@ -592,6 +592,52 @@ export class RelayAgentActivityPublishProofInvalidError extends Schema.TaggedErr
   }
 }
 
+export const RelayUserSettingsData = Schema.Record(Schema.String, Schema.Unknown);
+export type RelayUserSettingsData = typeof RelayUserSettingsData.Type;
+
+export const RelayUserSettingsResponse = Schema.Struct({
+  revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  settings: RelayUserSettingsData,
+  sharedServerDefaults: Schema.optional(RelayUserSettingsData),
+  updatedAt: Schema.NullOr(TrimmedNonEmptyString),
+});
+export type RelayUserSettingsResponse = typeof RelayUserSettingsResponse.Type;
+
+export const RelayPutUserSettingsRequest = Schema.Struct({
+  settings: RelayUserSettingsData,
+  sharedServerDefaults: Schema.optional(RelayUserSettingsData),
+  expectedRevision: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+});
+export type RelayPutUserSettingsRequest = typeof RelayPutUserSettingsRequest.Type;
+
+export class RelayUserSettingsConflictError extends Schema.TaggedError<RelayUserSettingsConflictError>()(
+  "RelayUserSettingsConflictError",
+  {
+    code: Schema.Literal("user_settings_conflict"),
+    current: RelayUserSettingsResponse,
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 409 },
+) {
+  override get message(): string {
+    return `Relay user settings conflict: server is at revision ${this.current.revision}`;
+  }
+}
+
+export class RelayUserSettingsTooLargeError extends Schema.TaggedError<RelayUserSettingsTooLargeError>()(
+  "RelayUserSettingsTooLargeError",
+  {
+    code: Schema.Literal("user_settings_too_large"),
+    maxBytes: Schema.Int,
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 413 },
+) {
+  override get message(): string {
+    return `Relay user settings payload exceeds ${this.maxBytes} bytes`;
+  }
+}
+
 export class RelayInternalError extends Schema.TaggedError<RelayInternalError>()(
   "RelayInternalError",
   {
@@ -618,11 +664,20 @@ export const RelayProtectedError = Schema.Union([
   RelayEnvironmentLinkLimitExceededError,
   RelayAgentActivityPublishProofExpiredError,
   RelayAgentActivityPublishProofInvalidError,
+  RelayUserSettingsConflictError,
+  RelayUserSettingsTooLargeError,
   RelayInternalError,
 ]);
 export type RelayProtectedError = typeof RelayProtectedError.Type;
 
 const RelayAuthAndInternalErrors = [RelayAuthInvalidError, RelayInternalError] as const;
+
+const RelayUserSettingsPutErrors = [
+  RelayAuthInvalidError,
+  RelayUserSettingsConflictError,
+  RelayUserSettingsTooLargeError,
+  RelayInternalError,
+] as const;
 
 const RelayEnvironmentLinkErrors = [
   RelayAuthInvalidError,
@@ -1150,6 +1205,17 @@ const RelayClientGroup = HttpApiGroup.make("client")
       success: RelayOkResponse,
       error: RelayAuthAndInternalErrors,
     }).annotate(OpenApi.Summary, "Unlink the T3 Chat account"),
+    HttpApiEndpoint.get("getUserSettings", "/v1/client/settings", {
+      headers: RelayBearerRequestHeaders,
+      success: RelayUserSettingsResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Get synced user settings"),
+    HttpApiEndpoint.put("putUserSettings", "/v1/client/settings", {
+      headers: RelayBearerRequestHeaders,
+      payload: RelayPutUserSettingsRequest,
+      success: RelayUserSettingsResponse,
+      error: RelayUserSettingsPutErrors,
+    }).annotate(OpenApi.Summary, "Save synced user settings"),
   )
   .annotate(OpenApi.Description, "Cloud-user environment links and registered devices.")
   .middleware(RelayClientAuth);

@@ -199,3 +199,12 @@ export const relayDpopProofs = pgTable(
     index("idx_relay_dpop_proofs_expires_at").on(table.expiresAt),
   ],
 );
+
+export const relayUserSettings = pgTable("relay_user_settings", {
+  userId: varchar("user_id", { length: 191 }).primaryKey(),
+  settingsJson: jsonb("settings_json").notNull().$type<Record<string, unknown>>(),
+  sharedServerDefaultsJson: jsonb("shared_server_defaults_json").$type<Record<string, unknown>>(),
+  revision: integer("revision").notNull().default(1),
+  createdAt: varchar("created_at", { length: 64 }).notNull(),
+  updatedAt: varchar("updated_at", { length: 64 }).notNull(),
+});
