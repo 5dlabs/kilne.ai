@@ -61,16 +61,6 @@ export const ComputerSpaceStatus = Schema.Struct({
 });
 export type ComputerSpaceStatus = typeof ComputerSpaceStatus.Type;
 
-/** Query parameters accepted by the media socket besides `wsTicket`. */
-export const ComputerSpaceMediaQuery = {
-  /** 1-60, default 30. */
-  maxFps: "maxFps",
-  /** Longest edge in pixels, 0 or absent for native. */
-  maxDimension: "maxDimension",
-  /** `false` opens a view-only session even with operate scope. */
-  interactive: "interactive",
-} as const;
-
 // Input events (rcdp.v2 `InteractiveInputEvent`).
 
 export const ComputerSpaceModifier = Schema.Literals(["shift", "control", "option", "command"]);
@@ -123,7 +113,7 @@ export const ComputerSpaceInputEvent = Schema.Union([
 ]);
 export type ComputerSpaceInputEvent = typeof ComputerSpaceInputEvent.Type;
 
-export const COMPUTER_SPACE_MAX_INPUT_BATCH = 256;
+const COMPUTER_SPACE_MAX_INPUT_BATCH = 256;
 
 // Client -> server text messages. `session_id` is omitted: the server owns it.
 

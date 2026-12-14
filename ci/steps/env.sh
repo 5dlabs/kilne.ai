@@ -28,6 +28,9 @@ if [ -n "${ANKRA_RUN_ID:-}" ] || [ "$REPO_ROOT" = "/workspace" ]; then
     "$_ankra_tools/bin" \
     "$_ankra_step_tmp"
 
+  # TMPDIR lives inside the repo's "type": "module" scope; an empty package.json restores /tmp module auto-detection.
+  printf '{}\n' >"$_ankra_tmp_root/package.json"
+
   export HOME="$_ankra_home"
   export TMPDIR="$_ankra_step_tmp"
   export XDG_CONFIG_HOME="$_ankra_home/.config"
@@ -40,6 +43,8 @@ if [ -n "${ANKRA_RUN_ID:-}" ] || [ "$REPO_ROOT" = "/workspace" ]; then
 
   export CI="true"
   export PNPM_STORE_DIR="$_ankra_cache/pnpm-store"
+  export pnpm_config_store_dir="$_ankra_cache/pnpm-store"
+  export npm_config_store_dir="$_ankra_cache/pnpm-store"
   export pnpm_config_cache_dir="$_ankra_cache/pnpm-metadata"
   export npm_config_cache="$_ankra_cache/npm"
   export ELECTRON_CACHE="$_ankra_cache/electron"
@@ -48,7 +53,8 @@ if [ -n "${ANKRA_RUN_ID:-}" ] || [ "$REPO_ROOT" = "/workspace" ]; then
   export VP_CACHE_DIR="$_ankra_cache/vp"
   export VP_NODE_MANAGER="no"
 
-  export PATH="$_ankra_tools/bin:$VP_BIN_DIR:$_ankra_tools/sysroot/bin:$PATH"
+  # Workspace vp must win once installed so tests and @effect/vitest share one vitest instance; bootstrap vp is only for the first vp install.
+  export PATH="$REPO_ROOT/node_modules/.bin:$_ankra_tools/bin:$VP_BIN_DIR:$_ankra_tools/sysroot/bin:$PATH"
 
   if [ -d "$_ankra_tools/sysroot/lib/pkgconfig" ]; then
     export PKG_CONFIG_PATH="$_ankra_tools/sysroot/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
@@ -74,5 +80,93 @@ ensure_playwright_chromium() {
     node "$cli_path" install --with-deps --only-shell chromium
   else
     node "$cli_path" install --only-shell chromium
+  fi
+}
+
+# Ensures `jq` is available on PATH (downloads static Linux binary into cached tools dir if absent).
+ensure_jq() {
+  if command -v jq >/dev/null 2>&1; then
+    return 0
+  fi
+  [ "$(uname -s)" = "Linux" ] || return 0
+
+  local bin_dir jq_bin arch jq_arch
+  bin_dir="$REPO_ROOT/.ankra-run/tools/bin"
+  jq_bin="$bin_dir/jq"
+  mkdir -p "$bin_dir"
+  export PATH="$bin_dir:$PATH"
+
+  if [ ! -x "$jq_bin" ]; then
+    arch="$(uname -m)"
+    case "$arch" in
+      x86_64|amd64) jq_arch="amd64" ;;
+      aarch64|arm64) jq_arch="arm64" ;;
+      *)
+        echo "Unsupported Linux architecture for jq bootstrap: $arch" >&2
+        exit 1
+        ;;
+    esac
+    curl -fsSL "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-${jq_arch}" \
+      -o "$jq_bin.tmp"
+    chmod +x "$jq_bin.tmp"
+    mv -f "$jq_bin.tmp" "$jq_bin"
+  fi
+  jq --version
+}
+
+# Ankra runs steps as uid 65532 with no /etc/passwd entry, and Node's os.userInfo() / getpwuid need one.
+ensure_passwd_entry() {
+  [ "$(uname -s)" = "Linux" ] || return 0
+
+  local uid gid arch deb_arch nss_dir so found passwd_file group_file tmp_base
+  uid="$(id -u)"
+  if getent passwd "$uid" >/dev/null 2>&1; then
+    return 0
+  fi
+  gid="$(id -g)"
+
+  arch="$(uname -m)"
+  case "$arch" in
+    x86_64|amd64) deb_arch="amd64" ;;
+    aarch64|arm64) deb_arch="arm64" ;;
+    *)
+      echo "Unsupported Linux architecture for libnss_wrapper bootstrap: $arch" >&2
+      exit 1
+      ;;
+  esac
+
+  tmp_base="${TMPDIR:-/tmp}"
+  nss_dir="$REPO_ROOT/.ankra-run/tools/nss-wrapper"
+  so="$nss_dir/libnss_wrapper.so"
+
+  if [ ! -f "$so" ]; then
+    rm -rf "$tmp_base/nss-extract" "$tmp_base/libnss-wrapper.deb"
+    mkdir -p "$tmp_base/nss-extract"
+    curl -fsSL "https://deb.debian.org/debian/pool/main/n/nss-wrapper/libnss-wrapper_1.1.12-1_${deb_arch}.deb" \
+      -o "$tmp_base/libnss-wrapper.deb"
+    dpkg-deb -x "$tmp_base/libnss-wrapper.deb" "$tmp_base/nss-extract"
+    found="$(find "$tmp_base/nss-extract" -name 'libnss_wrapper.so*' 2>/dev/null | head -n 1 || true)"
+    if [ -z "$found" ]; then
+      echo "Failed to locate libnss_wrapper.so in extracted package for arch $deb_arch" >&2
+      exit 1
+    fi
+    mkdir -p "$nss_dir"
+    cp -L "$found" "$so.tmp.$$"
+    mv -f "$so.tmp.$$" "$so"
+    rm -rf "$tmp_base/nss-extract" "$tmp_base/libnss-wrapper.deb"
+  fi
+
+  passwd_file="$tmp_base/nss-passwd"
+  group_file="$tmp_base/nss-group"
+  printf 'ci:x:%s:%s:ci:%s:/bin/sh\n' "$uid" "$gid" "${HOME:-/tmp}" >"$passwd_file"
+  printf 'ci:x:%s:\n' "$gid" >"$group_file"
+
+  export LD_PRELOAD="$so${LD_PRELOAD:+:$LD_PRELOAD}"
+  export NSS_WRAPPER_PASSWD="$passwd_file"
+  export NSS_WRAPPER_GROUP="$group_file"
+
+  if ! getent passwd "$uid" >/dev/null 2>&1 || ! node -e 'require("node:os").userInfo()' >/dev/null 2>&1; then
+    echo "libnss_wrapper self-check failed for uid $uid ($so)" >&2
+    exit 1
   fi
 }

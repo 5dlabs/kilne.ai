@@ -39,7 +39,8 @@ ensure_linux_build_toolchain() {
   if command -v python3 >/dev/null 2>&1 &&
     command -v "${CC:-cc}" >/dev/null 2>&1 &&
     command -v pkg-config >/dev/null 2>&1 &&
-    pkg-config --exists libsecret-1; then
+    command -v jq >/dev/null 2>&1 &&
+    pkg-config --cflags --libs libsecret-1 >/dev/null 2>&1; then
     return 0
   fi
 
@@ -50,7 +51,9 @@ ensure_linux_build_toolchain() {
   mkdir -p "$bin_dir"
 
   if [ ! -x "$sysroot/bin/python3" ] ||
-    ! PKG_CONFIG_PATH="$sysroot/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" pkg-config --exists libsecret-1; then
+    [ ! -x "$sysroot/bin/jq" ] ||
+    [ ! -f "$sysroot/lib/glib-2.0/include/glibconfig.h" ] ||
+    ! PKG_CONFIG_PATH="$sysroot/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" pkg-config --cflags --libs libsecret-1 >/dev/null 2>&1; then
     arch="$(uname -m)"
     case "$arch" in
       x86_64|amd64) mm_arch="linux-64" ;;
@@ -63,13 +66,17 @@ ensure_linux_build_toolchain() {
 
     mm_bin="$bin_dir/micromamba"
     if [ ! -x "$mm_bin" ]; then
-      curl -fsSL "https://micro.mamba.pm/api/micromamba/${mm_arch}/latest" |
-        tar -xj -C "$bin_dir" --strip-components=1 bin/micromamba
+      # Download raw micromamba binary directly; mcr.microsoft.com/playwright:*-noble omits bzip2.
+      curl -fsSL "https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-${mm_arch}" \
+        -o "$mm_bin.tmp"
+      chmod +x "$mm_bin.tmp"
+      mv -f "$mm_bin.tmp" "$mm_bin"
     fi
 
+    rm -rf "$sysroot"
     "$mm_bin" create -y -r "$tools_dir/mamba-root" -p "$sysroot" \
       -c conda-forge --override-channels \
-      python=3.12 c-compiler pkg-config libsecret
+      python=3.12 c-compiler pkg-config libsecret glib zlib jq
   fi
 
   compiler="$(find "$sysroot/bin" -maxdepth 1 \( -name '*-conda-linux-gnu-cc' -o -name 'cc' -o -name 'gcc' \) | head -n 1)"
@@ -89,6 +96,7 @@ EOF
   export LD_LIBRARY_PATH="$sysroot/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   export CC="$bin_dir/cc"
 
+  ensure_jq
   python3 --version
   "$CC" --version
   pkg-config --cflags --libs libsecret-1

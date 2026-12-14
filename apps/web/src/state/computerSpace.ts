@@ -21,7 +21,7 @@ export interface ComputerSpaceAccess {
   readonly credentials: boolean;
 }
 
-export const computerSpaceAccessAtom = Atom.family((environmentId: EnvironmentId) =>
+const computerSpaceAccessAtom = Atom.family((environmentId: EnvironmentId) =>
   connectionAtomRuntime
     .atom((get) => {
       const prepared = Option.getOrNull(

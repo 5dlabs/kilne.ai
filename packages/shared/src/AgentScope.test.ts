@@ -11,6 +11,9 @@ import * as HostProcess from "./HostProcess.ts";
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("agentScopeCommand", () => {
   it("raises the OOM score and execs the command with its arguments in the same process", () => {
+    // Unprivileged Linux processes cannot lower oom_score_adj; Kubernetes Burstable pods can start above 800.
+    const currentScore = Number(NodeFS.readFileSync("/proc/self/oom_score_adj", "utf8").trim());
+    const expectedScore = Math.max(currentScore, AGENT_OOM_SCORE_ADJ);
     const launch = agentScopeCommand({
       command: "/bin/sh",
       args: [
@@ -26,7 +29,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("agentScopeComm
     });
     const [pid, score, ...args] = child.stdout.trimEnd().split("\n");
     expect(Number(pid)).toBe(child.pid);
-    expect(Number(score)).toBe(AGENT_OOM_SCORE_ADJ);
+    expect(Number(score)).toBe(expectedScore);
     expect(args).toEqual(["a b", "$HOME"]);
 
     const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-agent-launcher-"));
@@ -38,7 +41,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("agentScopeComm
       });
       const [launchedPid, launchedScore, ...launchedArgs] = launched.stdout.trimEnd().split("\n");
       expect(Number(launchedPid)).toBe(launched.pid);
-      expect(Number(launchedScore)).toBe(AGENT_OOM_SCORE_ADJ);
+      expect(Number(launchedScore)).toBe(expectedScore);
       expect(launchedArgs).toEqual(["a b", "$HOME", "--flag", "it's"]);
     } finally {
       NodeFS.rmSync(directory, { recursive: true, force: true });

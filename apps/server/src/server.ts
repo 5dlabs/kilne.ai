@@ -1016,9 +1016,7 @@ const layerMakeRoutes = Layer.mergeAll(
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
-    ComputerSpaceRoutes.routeLayer.pipe(
-      Layer.provide(ComputerSpaceTargetResolver.layerManualFromEnv),
-    ),
+    ComputerSpaceRoutes.routeLayer.pipe(Layer.provide(ComputerSpaceTargetResolver.layerFromEnv)),
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
     Ws.layer,

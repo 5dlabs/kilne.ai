@@ -96,7 +96,7 @@ export const encodeOpenMediaRequest = (displayId: string, options: OpenMediaOpti
     { field: 8, bytes: encodeMessage([{ field: 1, varint: 60 }]) },
   ]);
 
-export const decodeOpenMediaResponse = (origin: string, bytes: Uint8Array): MediaSession => {
+const decodeOpenMediaResponse = (origin: string, bytes: Uint8Array): MediaSession => {
   const message = decodeMessage(bytes);
   const sessionId = decodeString(message, 1);
   const ticket = decodeString(message, 2);

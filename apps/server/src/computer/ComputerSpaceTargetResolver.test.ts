@@ -12,7 +12,6 @@ import {
   ComputerSpaceTargetResolver,
   DEFAULT_OPERATOR_LOOPBACK_ORIGIN,
   layerFromEnv,
-  layerManualFromEnv,
   makeManualTarget,
   makeOperatorTarget,
   parseSpaceOrigin,
@@ -23,9 +22,9 @@ const TOKEN = "space-token-must-stay-server-side";
 const resolveWith = (env: Record<string, string>) =>
   ComputerSpaceTargetResolver.use((resolver) => resolver.resolve).pipe(
     Effect.provide(
-      layerManualFromEnv.pipe(
-        Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+      layerFromEnv.pipe(
         Layer.provide(NodeServices.layer),
+        Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
       ),
     ),
   );
@@ -86,6 +85,7 @@ describe("ComputerSpaceTargetResolver", () => {
         ).pipe(
           Effect.provide(
             layerFromEnv.pipe(
+              Layer.provide(NodeServices.layer),
               Layer.provide(
                 ConfigProvider.layer(
                   ConfigProvider.fromEnv({

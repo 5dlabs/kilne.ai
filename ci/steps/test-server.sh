@@ -12,6 +12,6 @@ ensure_playwright_chromium apps/server/node_modules/playwright-core/cli.js
 export T3CODE_TRANSFER_BUDGET_REPORT_PATH="$artifacts/t3code-transfer-budget.md"
 export T3CODE_TRANSFER_BUDGET_RESULT_PATH="$artifacts/thread-transfer-result.json"
 export T3CODE_TRANSFER_BUDGET_SCENARIOS_PATH="$artifacts/thread-transfer-scenarios.json"
-vp run test:cached -- --shard "$shard" \
+node scripts/test-cached.ts --shard "$shard" \
   --uncached apps/server/integration/transferBudgetV2.integration.test.ts \
   --verify-hits 1 apps/server

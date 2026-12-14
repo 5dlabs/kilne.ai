@@ -83,7 +83,7 @@ export interface MediaRelayInput {
 }
 
 /** Frames run continuously; the request span covers the session. */
-export const relayMedia = Effect.fnUntraced(function* (input: MediaRelayInput) {
+const relayMedia = Effect.fnUntraced(function* (input: MediaRelayInput) {
   const toClient = yield* input.client.writer;
   const toUpstream = yield* input.upstream.writer;
   const writeClient = (data: string | Uint8Array) =>

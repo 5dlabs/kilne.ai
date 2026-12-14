@@ -164,9 +164,9 @@ export function cachedTestTasks(
                 "!**/node_modules/.vitest-cache/**",
               ],
               output: [],
-              // Vite+ withholds GITHUB_* from cached tasks; Vitest needs these for CI annotations
-              // and the job summary.
-              untrackedEnv: ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY"],
+              // Vite+ withholds GITHUB_* and temp-dir env vars from cached tasks; Vitest needs
+              // GITHUB_* for CI annotations/job summary and TMPDIR/TEMP/TMP for subprocess tests.
+              untrackedEnv: ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY", "TMPDIR", "TEMP", "TMP"],
             }
           : false,
       };
