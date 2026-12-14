@@ -31,6 +31,36 @@ ensure_vite_plus() {
   }
 }
 
+read_pnpm_version() {
+  local version
+  version="$(node -p 'const m = String(require(process.argv[1]).packageManager || "").match(/^pnpm@(.+)$/); if (!m) process.exit(1); m[1]' "$REPO_ROOT/package.json")"
+  printf '%s\n' "${version:?missing pnpm version in package.json packageManager}"
+}
+
+ensure_pnpm() {
+  local want_pnpm prefix bin
+  want_pnpm="$(read_pnpm_version)"
+
+  if [ -n "${ANKRA_RUN_ID:-}" ] || [ "$REPO_ROOT" = "/workspace" ]; then
+    prefix="$REPO_ROOT/.ankra-run/tools/pnpm"
+    bin="$prefix/node_modules/.bin/pnpm"
+    if [ ! -x "$bin" ] || [ "$(cat "$prefix/.pnpm-version" 2>/dev/null || true)" != "$want_pnpm" ]; then
+      mkdir -p "$prefix"
+      npm install --prefix "$prefix" --no-save --no-audit --no-fund "pnpm@${want_pnpm}"
+      printf '%s\n' "$want_pnpm" >"$prefix/.pnpm-version"
+    fi
+    mkdir -p "$REPO_ROOT/.ankra-run/tools/bin"
+    ln -sf "$bin" "$REPO_ROOT/.ankra-run/tools/bin/pnpm"
+  else
+    command -v pnpm >/dev/null 2>&1 || {
+      echo "pnpm is required on PATH" >&2
+      exit 1
+    }
+  fi
+
+  pnpm --version
+}
+
 ensure_linux_build_toolchain() {
   local tools_dir sysroot bin_dir arch mm_arch mm_bin compiler
   [ "$(uname -s)" = "Linux" ] || return 0
@@ -103,6 +133,7 @@ EOF
 }
 
 ensure_vite_plus
+ensure_pnpm
 ensure_linux_build_toolchain
 
 vp install --frozen-lockfile -- --yes
