@@ -1217,6 +1217,9 @@ const runClaudeWorker = Effect.fn("runClaudeWorker")(function* (input: {
       [...workerArguments, input.method, input.sessionId, encodeClaudeJson(input.options ?? {})],
       {
         env: {
+          // @anthropic-ai/claude-agent-sdk calls os.homedir() at module load time, which fails
+          // with ENOENT in rootless containers (no /etc/passwd entry) when HOME is omitted.
+          ...(process.env.HOME !== undefined ? { HOME: process.env.HOME } : {}),
           ...input.environment,
           ELECTRON_RUN_AS_NODE: "1",
         },
