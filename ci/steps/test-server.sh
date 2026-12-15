@@ -3,12 +3,6 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
-# Keep TMPDIR on the 25Gi /workspace volume (small /tmp tmpfs runs out of disk during server tests),
-# and cap git discovery at $REPO_ROOT so non-repo temp directories do not walk up into /workspace/.git.
-if [ -n "${ANKRA_RUN_ID:-}" ] || [ "$REPO_ROOT" = "/workspace" ]; then
-  export GIT_CEILING_DIRECTORIES="${REPO_ROOT}${GIT_CEILING_DIRECTORIES:+:$GIT_CEILING_DIRECTORIES}"
-fi
-
 shard="${1:?shard as index/total}"
 artifacts="${2:-${ANKRA_ARTIFACTS_DIR:-artifacts/transfer}}"
 mkdir -p "$artifacts"
