@@ -32,12 +32,13 @@ ensure_vite_plus() {
 }
 
 ensure_linux_build_toolchain() {
-  local tools_dir sysroot bin_dir arch mm_arch mm_bin compiler
+  local tools_dir sysroot bin_dir arch mm_arch mm_bin compiler cxx_compiler
   [ "$(uname -s)" = "Linux" ] || return 0
 
   # Fast path when tools are prebaked in the container (custom CI image or VM runner).
   if command -v python3 >/dev/null 2>&1 &&
     command -v "${CC:-cc}" >/dev/null 2>&1 &&
+    command -v "${CXX:-c++}" >/dev/null 2>&1 &&
     command -v pkg-config >/dev/null 2>&1 &&
     command -v jq >/dev/null 2>&1 &&
     pkg-config --cflags --libs libsecret-1 >/dev/null 2>&1; then
@@ -52,6 +53,7 @@ ensure_linux_build_toolchain() {
 
   if [ ! -x "$sysroot/bin/python3" ] ||
     [ ! -x "$sysroot/bin/jq" ] ||
+    [ -z "$(find "$sysroot/bin" -maxdepth 1 \( -name '*-conda-linux-gnu-c++' -o -name 'c++' -o -name 'g++' \) 2>/dev/null | head -n 1)" ] ||
     [ ! -f "$sysroot/lib/glib-2.0/include/glibconfig.h" ] ||
     ! PKG_CONFIG_PATH="$sysroot/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" pkg-config --cflags --libs libsecret-1 >/dev/null 2>&1; then
     arch="$(uname -m)"
@@ -76,7 +78,7 @@ ensure_linux_build_toolchain() {
     rm -rf "$sysroot"
     "$mm_bin" create -y -r "$tools_dir/mamba-root" -p "$sysroot" \
       -c conda-forge --override-channels \
-      python=3.12 c-compiler pkg-config libsecret glib zlib jq
+      python=3.12 c-compiler cxx-compiler pkg-config libsecret glib zlib jq
   fi
 
   compiler="$(find "$sysroot/bin" -maxdepth 1 \( -name '*-conda-linux-gnu-cc' -o -name 'cc' -o -name 'gcc' \) | head -n 1)"
@@ -85,20 +87,34 @@ ensure_linux_build_toolchain() {
     exit 1
   fi
 
-  # Embed rpath so compiled Linux helpers find sysroot libsecret even when spawned with a minimal env.
+  cxx_compiler="$(find "$sysroot/bin" -maxdepth 1 \( -name '*-conda-linux-gnu-c++' -o -name 'c++' -o -name 'g++' \) | head -n 1)"
+  if [ -z "$cxx_compiler" ]; then
+    echo "Failed to locate C++ compiler in $sysroot/bin" >&2
+    exit 1
+  fi
+
+  # Embed rpath so compiled Linux helpers find sysroot libsecret/libstdc++ even when spawned with a minimal env.
   cat >"$bin_dir/cc" <<EOF
 #!/usr/bin/env sh
 exec "$compiler" -Wl,-rpath,"$sysroot/lib" "\$@"
 EOF
   chmod +x "$bin_dir/cc"
 
+  cat >"$bin_dir/c++" <<EOF
+#!/usr/bin/env sh
+exec "$cxx_compiler" -Wl,-rpath,"$sysroot/lib" "\$@"
+EOF
+  chmod +x "$bin_dir/c++"
+
   export PKG_CONFIG_PATH="$sysroot/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
   export LD_LIBRARY_PATH="$sysroot/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   export CC="$bin_dir/cc"
+  export CXX="$bin_dir/c++"
 
   ensure_jq
   python3 --version
   "$CC" --version
+  "$CXX" --version
   pkg-config --cflags --libs libsecret-1
 }
 
