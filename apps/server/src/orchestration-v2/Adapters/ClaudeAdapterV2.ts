@@ -1210,6 +1210,7 @@ const runClaudeWorker = Effect.fn("runClaudeWorker")(function* (input: {
         ),
       ];
   const executablePath = yield* HostProcess.ExecutablePath;
+  const hostEnvironment = yield* HostProcess.Environment;
   const result = yield* spawnAndCollect(
     executablePath,
     ChildProcess.make(
@@ -1219,7 +1220,7 @@ const runClaudeWorker = Effect.fn("runClaudeWorker")(function* (input: {
         env: {
           // @anthropic-ai/claude-agent-sdk calls os.homedir() at module load time, which fails
           // with ENOENT in rootless containers (no /etc/passwd entry) when HOME is omitted.
-          ...(process.env.HOME !== undefined ? { HOME: process.env.HOME } : {}),
+          ...(hostEnvironment.HOME !== undefined ? { HOME: hostEnvironment.HOME } : {}),
           ...input.environment,
           ELECTRON_RUN_AS_NODE: "1",
         },
