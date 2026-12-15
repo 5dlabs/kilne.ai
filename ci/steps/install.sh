@@ -118,8 +118,78 @@ EOF
   pkg-config --cflags --libs libsecret-1
 }
 
+ensure_ci_command_shims() {
+  local tools_dir lib_dir bin_dir real_git real_ssh_keygen shim_so smoke_key
+  if [ -z "${ANKRA_RUN_ID:-}" ] && [ "$REPO_ROOT" != "/workspace" ]; then
+    return 0
+  fi
+
+  tools_dir="$REPO_ROOT/.ankra-run/tools"
+  lib_dir="$tools_dir/lib"
+  bin_dir="$tools_dir/bin"
+  mkdir -p "$lib_dir" "$bin_dir"
+
+  # Prevent git invoked inside TMPDIR (/workspace/.ankra-run/tmp/...) from walking up into /workspace/.git,
+  # even when vp run strips GIT_CEILING_DIRECTORIES from the task environment.
+  real_git="$(PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" command -v git 2>/dev/null || true)"
+  if [ -n "$real_git" ]; then
+    cat >"$bin_dir/git" <<EOF
+#!/usr/bin/env sh
+export GIT_CEILING_DIRECTORIES="$REPO_ROOT/.ankra-run/tmp\${GIT_CEILING_DIRECTORIES:+:\$GIT_CEILING_DIRECTORIES}"
+exec "$real_git" "\$@"
+EOF
+    chmod +x "$bin_dir/git"
+  fi
+
+  # In rootless Linux pods whose UID has no /etc/passwd entry (e.g. uid 65532), OpenSSH ssh-keygen
+  # aborts with "No user exists for uid ...". Shim getpwuid() for the current UID only.
+  if [ "$(uname -s)" = "Linux" ] && ! id -un >/dev/null 2>&1; then
+    real_ssh_keygen="$(PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" command -v ssh-keygen 2>/dev/null || true)"
+    if [ -n "$real_ssh_keygen" ]; then
+      shim_so="$lib_dir/libfakeuid.so"
+      if [ ! -f "$shim_so" ]; then
+        "${CC:-cc}" -shared -fPIC -O2 -x c - -ldl -o "$shim_so" <<'EOF'
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <pwd.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+struct passwd *getpwuid(uid_t uid) {
+  static struct passwd *(*real_getpwuid)(uid_t) = NULL;
+  if (!real_getpwuid) real_getpwuid = dlsym(RTLD_NEXT, "getpwuid");
+  struct passwd *pw = real_getpwuid ? real_getpwuid(uid) : NULL;
+  if (pw) return pw;
+  if (uid != getuid() && uid != geteuid()) return NULL;
+  static struct passwd fake;
+  fake.pw_name = "ci";
+  fake.pw_passwd = "x";
+  fake.pw_uid = uid;
+  fake.pw_gid = getgid();
+  fake.pw_gecos = "CI User";
+  fake.pw_dir = getenv("HOME") ? getenv("HOME") : "/tmp";
+  fake.pw_shell = "/bin/sh";
+  return &fake;
+}
+EOF
+      fi
+      cat >"$bin_dir/ssh-keygen" <<EOF
+#!/usr/bin/env sh
+LD_PRELOAD="$shim_so\${LD_PRELOAD:+:\$LD_PRELOAD}" exec "$real_ssh_keygen" "\$@"
+EOF
+      chmod +x "$bin_dir/ssh-keygen"
+
+      smoke_key="$TMPDIR/.ssh-keygen-smoke-$$"
+      rm -f "$smoke_key" "$smoke_key.pub"
+      "$bin_dir/ssh-keygen" -q -t ed25519 -N "" -f "$smoke_key"
+      rm -f "$smoke_key" "$smoke_key.pub"
+    fi
+  fi
+}
+
 ensure_vite_plus
 ensure_linux_build_toolchain
+ensure_ci_command_shims
 
 vp install --frozen-lockfile -- --yes
 vp run --filter @t3tools/desktop ensure:electron
