@@ -40,6 +40,8 @@ if [ -n "${ANKRA_RUN_ID:-}" ] || [ "$REPO_ROOT" = "/workspace" ]; then
   # Per-process gitconfig avoids .lock contention across concurrent steps on shared /workspace.
   export GIT_CONFIG_GLOBAL="$_ankra_step_tmp/gitconfig"
   printf '[safe]\n\tdirectory = %s\n' "$REPO_ROOT" >"$GIT_CONFIG_GLOBAL"
+  # Also seed $HOME/.gitconfig atomically so tools spawned under sanitized envs (e.g. vp run) still trust $REPO_ROOT.
+  cp "$GIT_CONFIG_GLOBAL" "$_ankra_home/.gitconfig.tmp.$$" && mv -f "$_ankra_home/.gitconfig.tmp.$$" "$_ankra_home/.gitconfig"
 
   export CI="true"
   export PNPM_STORE_DIR="$_ankra_cache/pnpm-store"

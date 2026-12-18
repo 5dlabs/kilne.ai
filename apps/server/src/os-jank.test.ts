@@ -11,10 +11,40 @@ import { assert, it, vi } from "vite-plus/test";
 import { fixPath, hydratePosixHome } from "./os-jank.ts";
 
 vi.mock("node:child_process", { spy: true });
+vi.mock("node:os", { spy: true });
+
+function readHostPasswdHome(): string | undefined {
+  try {
+    return NodeOS.userInfo().homedir;
+  } catch (error) {
+    const info = (
+      error as { readonly info?: { readonly code?: string; readonly syscall?: string } }
+    )?.info;
+    if (info?.syscall === "uv_os_get_passwd" && info?.code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+}
 
 it("hydrates HOME independently of a blank process HOME", () => {
   const originalHome = process.env.HOME;
   const env: NodeJS.ProcessEnv = { HOME: " " };
+  const hostPasswdHome = readHostPasswdHome();
+  const expectedHome = hostPasswdHome ?? "/home/rootless-user";
+  using userInfoSpy =
+    hostPasswdHome === undefined
+      ? vi
+          .spyOn(NodeOS, "userInfo")
+          .mockReturnValue({
+            username: "ci",
+            uid: 65532,
+            gid: 65532,
+            shell: "/bin/sh",
+            homedir: expectedHome,
+          })
+          .mockClear()
+      : undefined;
 
   try {
     process.env.HOME = " ";
@@ -27,8 +57,60 @@ it("hydrates HOME independently of a blank process HOME", () => {
     }
   }
 
-  assert.equal(env.HOME, NodeOS.userInfo().homedir);
+  assert.equal(env.HOME, expectedHome);
+  if (userInfoSpy) {
+    assert.equal(userInfoSpy.mock.calls.length, 1);
+  }
 });
+
+effectIt.effect("keeps hydrating PATH when the user account has no passwd entry", () =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const execSpy = vi
+        .spyOn(NodeChildProcess, "execFileSync")
+        .mockReturnValue("__T3CODE_ENV_PATH_START__\n/opt/tools/bin\n__T3CODE_ENV_PATH_END__\n");
+      const userInfoSpy = vi.spyOn(NodeOS, "userInfo").mockImplementation(() => {
+        throw Object.assign(
+          new Error(
+            "A system error occurred: uv_os_get_passwd returned ENOENT (no such file or directory)",
+          ),
+          {
+            code: "ERR_SYSTEM_ERROR",
+            info: { code: "ENOENT", syscall: "uv_os_get_passwd" },
+          },
+        );
+      });
+      userInfoSpy.mockClear();
+      const stderrSpy = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      return { execSpy, userInfoSpy, stderrSpy };
+    }),
+    ({ userInfoSpy, stderrSpy }) =>
+      Effect.gen(function* () {
+        const env: NodeJS.ProcessEnv = { HOME: " ", SHELL: "/bin/bash", PATH: "/usr/bin" };
+
+        yield* fixPath().pipe(
+          Effect.provideService(HostProcess.Platform, "linux"),
+          Effect.provideService(HostProcess.Environment, env),
+          Effect.provide(NodeServices.layer),
+        );
+
+        assert.isAtLeast(userInfoSpy.mock.calls.length, 1);
+        assert.equal(stderrSpy.mock.calls.length, 1);
+        assert.include(
+          String(stderrSpy.mock.calls[0]?.[0] ?? ""),
+          "Failed to hydrate HOME from the user account.",
+        );
+        assert.equal(env.HOME, " ");
+        assert.equal(env.PATH, "/opt/tools/bin:/usr/bin");
+      }),
+    ({ execSpy, userInfoSpy, stderrSpy }) =>
+      Effect.sync(() => {
+        execSpy.mockRestore();
+        userInfoSpy.mockRestore();
+        stderrSpy.mockRestore();
+      }),
+  ),
+);
 
 it("preserves an explicitly configured HOME", () => {
   const env: NodeJS.ProcessEnv = { HOME: "/custom/home" };
