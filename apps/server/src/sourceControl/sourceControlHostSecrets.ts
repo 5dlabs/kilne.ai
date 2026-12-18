@@ -118,6 +118,7 @@ export const invalidateSettingsSecrets = Effect.fn("SettingsSecrets.invalidate")
   settings: Effect.Effect<
     Pick<
       ServerSettings,
+      | "ankra"
       | "sourceControlHosts"
       | "usageLimitSources"
       | "textGenerators"
@@ -131,6 +132,7 @@ export const invalidateSettingsSecrets = Effect.fn("SettingsSecrets.invalidate")
 ) {
   const references = yield* settings.pipe(
     Effect.map((current) => [
+      ...(isSecretReference(current.ankra.apiToken) ? [current.ankra.apiToken] : []),
       ...collectSourceControlHostSecretReferences(current.sourceControlHosts),
       ...collectUsageLimitSecretReferences(current.usageLimitSources),
       ...Object.values(current.textGenerators).flatMap(({ apiKey }) =>

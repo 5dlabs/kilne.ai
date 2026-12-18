@@ -461,6 +461,14 @@ function VirtualMachineProvisionSection({
     setPhase("pending");
     setStatusMessage(formatVirtualMachinePhaseLabel("pending"));
 
+    const finishProvisioning = () => {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      setIsProvisioning(false);
+    };
+
+    let outcome: Awaited<ReturnType<typeof onConnectPress>> | null = null;
     try {
       const provisioned = await provisionVirtualMachine(parsed, {
         signal: controller.signal,
@@ -473,18 +481,12 @@ function VirtualMachineProvisionSection({
       setStatusMessage(formatVirtualMachinePhaseLabel("pairing"));
       const pairingUrl = buildPairingUrl(provisioned.hostUrl, provisioned.pairingCode);
       onChangeConnectionPairingUrl(pairingUrl);
-      const outcome = await onConnectPress(pairingUrl, routeFor);
-      if (!outcome.ok) {
-        setError(outcome.error ?? "Failed to pair with the provisioned virtual machine.");
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      outcome = await onConnectPress(pairingUrl, routeFor);
+    } catch (provisionError) {
+      if (controller.signal.aborted) {
+        finishProvisioning();
         return;
       }
-      setPhase("ready");
-      setStatusMessage(formatVirtualMachinePhaseLabel("ready"));
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      onPaired();
-    } catch (provisionError) {
-      if (controller.signal.aborted) return;
       setPhase("failed");
       setError(
         provisionError instanceof Error
@@ -492,12 +494,21 @@ function VirtualMachineProvisionSection({
           : "Failed to provision virtual machine.",
       );
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-    } finally {
-      if (abortControllerRef.current === controller) {
-        abortControllerRef.current = null;
-      }
-      setIsProvisioning(false);
+      finishProvisioning();
+      return;
     }
+
+    if (!outcome.ok) {
+      setError(outcome.error ?? "Failed to pair with the provisioned virtual machine.");
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      finishProvisioning();
+      return;
+    }
+    setPhase("ready");
+    setStatusMessage(formatVirtualMachinePhaseLabel("ready"));
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    onPaired();
+    finishProvisioning();
   };
 
   return (

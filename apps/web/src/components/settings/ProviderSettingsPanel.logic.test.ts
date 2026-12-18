@@ -1,6 +1,8 @@
 import {
   AuthProvidersManageScope,
   ProjectId,
+  ProviderDriverKind,
+  type ProviderInstanceConfig,
   ProviderInstanceId,
   type ServerSettings,
 } from "@t3tools/contracts";
@@ -9,6 +11,10 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildProviderInstanceOverridePatch,
   resolveRemoteOperateAccess,
+  shouldAdoptManagedCodexAfterEnable,
+  shouldClearCodexEnableProbe,
+  shouldStartManagedCodexSetup,
+  withManagedCodexSetup,
 } from "./ProviderSettingsPanel.logic";
 
 describe("buildProviderInstanceOverridePatch", () => {
@@ -110,5 +116,159 @@ describe("remote operate access", () => {
         hasError: false,
       }),
     ).toBe("denied");
+  });
+});
+
+describe("shouldAdoptManagedCodexAfterEnable", () => {
+  const codexDriver = ProviderDriverKind.make("codex");
+  const claudeDriver = ProviderDriverKind.make("claudeAgent");
+
+  it.each([
+    {
+      name: "spawn-failure probe on existing Codex without custom binary",
+      instance: { driver: codexDriver, enabled: true } as ProviderInstanceConfig,
+      liveProvider: { enabled: true, installed: false, status: "error" as const },
+      expected: true,
+    },
+    {
+      name: "spawn-failure probe when binaryPath is explicitly default 'codex'",
+      instance: {
+        driver: codexDriver,
+        enabled: true,
+        config: { binaryPath: "codex" },
+      } as ProviderInstanceConfig,
+      liveProvider: { enabled: true, installed: false, status: "error" as const },
+      expected: true,
+    },
+    {
+      name: "pre-probe placeholder snapshot (installed:false, status:warning)",
+      instance: { driver: codexDriver, enabled: true } as ProviderInstanceConfig,
+      liveProvider: { enabled: true, installed: false, status: "warning" as const },
+      expected: false,
+    },
+    {
+      name: "custom binaryPath configured by user",
+      instance: {
+        driver: codexDriver,
+        enabled: true,
+        config: { binaryPath: "/opt/codex" },
+      } as ProviderInstanceConfig,
+      liveProvider: { enabled: true, installed: false, status: "error" as const },
+      expected: false,
+    },
+    {
+      name: "already in managed setupMode",
+      instance: {
+        driver: codexDriver,
+        enabled: true,
+        config: { setupMode: "managed" },
+      } as ProviderInstanceConfig,
+      liveProvider: { enabled: true, installed: false, status: "error" as const },
+      expected: false,
+    },
+    {
+      name: "non-codex driver",
+      instance: { driver: claudeDriver, enabled: true } as ProviderInstanceConfig,
+      liveProvider: { enabled: true, installed: false, status: "error" as const },
+      expected: false,
+    },
+    {
+      name: "installed Codex with auth/runtime error",
+      instance: { driver: codexDriver, enabled: true } as ProviderInstanceConfig,
+      liveProvider: { enabled: true, installed: true, status: "error" as const },
+      expected: false,
+    },
+  ])("$name -> $expected", ({ instance, liveProvider, expected }) => {
+    expect(shouldAdoptManagedCodexAfterEnable({ instance, liveProvider })).toBe(expected);
+  });
+
+  it("withManagedCodexSetup preserves existing config fields and enables managed mode", () => {
+    const next = withManagedCodexSetup({
+      driver: codexDriver,
+      enabled: false,
+      config: { homePath: "/tmp/codex" },
+    });
+    expect(next).toEqual({
+      driver: codexDriver,
+      enabled: true,
+      config: { homePath: "/tmp/codex", enabled: true, setupMode: "managed" },
+    });
+  });
+
+  it.each([
+    {
+      name: "keeps waiting while provider is disabled",
+      instance: { driver: codexDriver, enabled: true } as ProviderInstanceConfig,
+      liveProvider: { enabled: false, installed: false, status: "warning" as const },
+      expected: false,
+    },
+    {
+      name: "keeps waiting during pre-probe placeholder",
+      instance: { driver: codexDriver, enabled: true } as ProviderInstanceConfig,
+      liveProvider: { enabled: true, installed: false, status: "warning" as const },
+      expected: false,
+    },
+    {
+      name: "keeps pending when adoption should run",
+      instance: { driver: codexDriver, enabled: true } as ProviderInstanceConfig,
+      liveProvider: { enabled: true, installed: false, status: "error" as const },
+      expected: false,
+    },
+    {
+      name: "clears once Codex is detected as installed",
+      instance: { driver: codexDriver, enabled: true } as ProviderInstanceConfig,
+      liveProvider: { enabled: true, installed: true, status: "ready" as const },
+      expected: true,
+    },
+    {
+      name: "clears when custom binaryPath fails to spawn",
+      instance: {
+        driver: codexDriver,
+        enabled: true,
+        config: { binaryPath: "/opt/codex" },
+      } as ProviderInstanceConfig,
+      liveProvider: { enabled: true, installed: false, status: "error" as const },
+      expected: true,
+    },
+    {
+      name: "clears once switched to managed mode",
+      instance: {
+        driver: codexDriver,
+        enabled: true,
+        config: { setupMode: "managed" },
+      } as ProviderInstanceConfig,
+      liveProvider: { enabled: true, installed: false, status: "warning" as const },
+      expected: true,
+    },
+  ])("shouldClearCodexEnableProbe: $name -> $expected", ({ instance, liveProvider, expected }) => {
+    expect(shouldClearCodexEnableProbe({ instance, liveProvider })).toBe(expected);
+  });
+
+  it("shouldStartManagedCodexSetup requires install capability and resolved unauthenticated status", () => {
+    expect(shouldStartManagedCodexSetup(undefined)).toBe(false);
+    expect(
+      shouldStartManagedCodexSetup({
+        auth: { status: "unknown" },
+        setup: { canAuthenticate: true, canInstall: true },
+      }),
+    ).toBe(false);
+    expect(
+      shouldStartManagedCodexSetup({
+        auth: { status: "authenticated" },
+        setup: { canAuthenticate: true, canInstall: true },
+      }),
+    ).toBe(false);
+    expect(
+      shouldStartManagedCodexSetup({
+        auth: { status: "unauthenticated" },
+        setup: { canAuthenticate: true, canInstall: false },
+      }),
+    ).toBe(false);
+    expect(
+      shouldStartManagedCodexSetup({
+        auth: { status: "unauthenticated" },
+        setup: { canAuthenticate: true, canInstall: true },
+      }),
+    ).toBe(true);
   });
 });

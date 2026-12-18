@@ -192,6 +192,7 @@ import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as OpenClawCredentials from "./provider/OpenClawCredentials.ts";
 import * as OpenClawDecision from "./provider/OpenClawDecision.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as AnkraPipelineService from "./ankra/AnkraPipelineService.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as MemoryService from "./memory/MemoryService.ts";
 import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecrets.ts";
@@ -1477,6 +1478,7 @@ export const layerWsRpc = (
       const secretRequests = yield* SecretRequests.SecretRequests;
       const guestShares = yield* GuestShareService.GuestShareService;
       const pullRequests = yield* PullRequestService.PullRequestService;
+      const ankraPipelines = yield* AnkraPipelineService.AnkraPipelineService;
       const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
       const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
       const deviceService = yield* DeviceService.DeviceService;
@@ -2858,6 +2860,16 @@ export const layerWsRpc = (
           withPullRequestViewer(input, pullRequests.labelCandidates(input)),
         [WS_METHODS.pullRequestsSetLabels]: (input) =>
           withPullRequestViewer(input, pullRequests.setLabels(input)),
+        [WS_METHODS.ankraListRepositories]: (input) => ankraPipelines.listRepositories(input),
+        [WS_METHODS.ankraListRuns]: (input) => ankraPipelines.listRuns(input),
+        [WS_METHODS.ankraGetRun]: (input) => ankraPipelines.getRun(input),
+        [WS_METHODS.ankraGetStepLogs]: (input) => ankraPipelines.getStepLogs(input),
+        [WS_METHODS.ankraGetRunExtras]: (input) => ankraPipelines.getRunExtras(input),
+        [WS_METHODS.ankraListAuthorityRequests]: (input) =>
+          ankraPipelines.listAuthorityRequests(input),
+        [WS_METHODS.ankraDispatchRun]: (input) => ankraPipelines.dispatchRun(input),
+        [WS_METHODS.ankraRerun]: (input) => ankraPipelines.rerun(input),
+        [WS_METHODS.ankraCancel]: (input) => ankraPipelines.cancel(input),
         [WS_METHODS.sourceControlLookupRepository]: (input) =>
           sourceControlRepositories.lookupRepository(input),
         [WS_METHODS.sourceControlCloneRepository]: (input) =>
@@ -3529,6 +3541,7 @@ export const layer = Layer.unwrap(
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const npmRelease = yield* NpmRelease.NpmRelease;
     const pullRequests = yield* PullRequestService.PullRequestService;
+    const ankraPipelines = yield* AnkraPipelineService.AnkraPipelineService;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -3614,6 +3627,9 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
               Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
+              Layer.provide(
+                Layer.succeed(AnkraPipelineService.AnkraPipelineService, ankraPipelines),
+              ),
               Layer.provide(OtlpEndpointCheck.layer),
               Layer.provide(
                 Layer.succeed(

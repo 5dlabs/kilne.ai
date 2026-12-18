@@ -38,7 +38,7 @@ import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
 import {
@@ -129,6 +129,10 @@ import {
   type ProviderOperateAccess,
   resolveRemoteOperateAccess,
   resolveSelectedProviderEnvironmentId,
+  shouldAdoptManagedCodexAfterEnable,
+  shouldClearCodexEnableProbe,
+  shouldStartManagedCodexSetup,
+  withManagedCodexSetup,
 } from "./ProviderSettingsPanel.logic";
 
 function providerInstanceName(instance: ProviderInstanceConfig): string {
@@ -586,6 +590,14 @@ export function EnvironmentProviderSettings({
   const [updatingProviderInstanceIds, setUpdatingProviderInstanceIds] = useState<
     ReadonlySet<ProviderInstanceId>
   >(() => new Set());
+  const codexEnableTokenRef = useRef(0);
+  const adoptedManagedCodexTokenRef = useRef<number | null>(null);
+  const [codexEnableFlow, setCodexEnableFlow] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly instanceId: ProviderInstanceId;
+    readonly token: number;
+    readonly phase: "probing" | "autoStart";
+  } | null>(null);
   const refreshingRef = useRef(false);
   const updatingInstanceIdsRef = useRef<Set<ProviderInstanceId>>(new Set());
 
@@ -792,7 +804,7 @@ export function EnvironmentProviderSettings({
     textGenerationModelSelection?: Parameters<
       typeof buildProviderInstanceUpdatePatch
     >[0]["textGenerationModelSelection"],
-  ) => {
+  ): Promise<boolean> => {
     const { providerInstances: _providerInstances, ...patch } = buildProviderInstanceUpdatePatch({
       settings,
       instanceId,
@@ -811,7 +823,94 @@ export function EnvironmentProviderSettings({
         description: error instanceof Error ? error.message : "The settings update failed.",
       });
     }
+    return result._tag === "Success";
   };
+
+  const clearCodexEnableFlow = useStableCallback((instanceId: ProviderInstanceId) => {
+    setCodexEnableFlow((current) =>
+      current?.environmentId === environmentId && current.instanceId === instanceId
+        ? null
+        : current,
+    );
+  });
+
+  const disarmCodexEnableFlow = useStableCallback(() => {
+    setCodexEnableFlow(null);
+  });
+
+  const activeCodexFlow = codexEnableFlow?.environmentId === environmentId ? codexEnableFlow : null;
+  const activeCodexFlowRow = activeCodexFlow
+    ? rows.find((row) => row.instanceId === activeCodexFlow.instanceId)
+    : undefined;
+  const activeCodexFlowInstance: ProviderInstanceConfig | undefined = activeCodexFlowRow
+    ? (activeCodexFlowRow.explicitInstance ?? { driver: activeCodexFlowRow.driver })
+    : undefined;
+  const activeCodexFlowProvider = activeCodexFlow
+    ? serverProviders.find((candidate) => candidate.instanceId === activeCodexFlow.instanceId)
+    : undefined;
+  const adoptManagedCodex =
+    !readOnly &&
+    activeCodexFlow?.phase === "probing" &&
+    activeCodexFlowInstance !== undefined &&
+    shouldAdoptManagedCodexAfterEnable({
+      instance: activeCodexFlowInstance,
+      liveProvider: activeCodexFlowProvider,
+    });
+  const shouldClearCodexFlow =
+    codexEnableFlow !== null &&
+    (activeCodexFlow === null ||
+      readOnly ||
+      (activeCodexFlow.phase === "probing"
+        ? activeCodexFlowInstance === undefined ||
+          shouldClearCodexEnableProbe({
+            instance: activeCodexFlowInstance,
+            liveProvider: activeCodexFlowProvider,
+          })
+        : activeCodexFlowProvider?.enabled === true &&
+          (activeCodexFlowProvider.auth.status === "authenticated" ||
+            activeCodexFlowProvider.setup?.canInstall === false)));
+
+  const adoptManagedCodexInstance = useStableCallback(
+    (token: number, instanceId: ProviderInstanceId, instance: ProviderInstanceConfig) => {
+      if (adoptedManagedCodexTokenRef.current === token) return;
+      adoptedManagedCodexTokenRef.current = token;
+      setCodexEnableFlow((current) =>
+        current?.token === token ? { ...current, phase: "autoStart" } : current,
+      );
+      setSelectedInstanceId(instanceId);
+      toastManager.add({
+        type: "info",
+        title: `Codex isn't installed on ${environmentLabel}. Kilne will download and manage it.`,
+      });
+      void persistInstance(instanceId, withManagedCodexSetup(instance)).then((saved) => {
+        if (!saved) {
+          setCodexEnableFlow((current) => (current?.token === token ? null : current));
+        }
+      });
+    },
+  );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switches a newly enabled Codex instance without a CLI binary into Kilne-managed mode and clears settled flows
+  useEffect(() => {
+    if (adoptManagedCodex && activeCodexFlow && activeCodexFlowInstance) {
+      adoptManagedCodexInstance(
+        activeCodexFlow.token,
+        activeCodexFlow.instanceId,
+        activeCodexFlowInstance,
+      );
+      return;
+    }
+    if (shouldClearCodexFlow) {
+      disarmCodexEnableFlow();
+    }
+  }, [
+    activeCodexFlow,
+    activeCodexFlowInstance,
+    adoptManagedCodex,
+    adoptManagedCodexInstance,
+    disarmCodexEnableFlow,
+    shouldClearCodexFlow,
+  ]);
 
   const updateInstance = useStableCallback(
     (
@@ -819,7 +918,25 @@ export function EnvironmentProviderSettings({
       previous: ProviderInstanceConfig,
       next: ProviderInstanceConfig,
     ) => {
-      const isDisabling = next.enabled === false && resolveProviderInstanceEnabled(previous);
+      const wasEnabled = resolveProviderInstanceEnabled(previous);
+      const isEnabled = resolveProviderInstanceEnabled(next);
+      const isEnabling = isEnabled && !wasEnabled;
+      const isDisabling = !isEnabled && wasEnabled;
+      if (
+        isDisabling ||
+        (!isEnabling && next.driver === "codex" && readCodexSetupMode(next.config) !== "managed")
+      ) {
+        clearCodexEnableFlow(instanceId);
+      }
+      const armCodexProbe =
+        isEnabling &&
+        !readOnly &&
+        next.driver === "codex" &&
+        readCodexSetupMode(next.config) === "existing";
+      const token = armCodexProbe ? ++codexEnableTokenRef.current : null;
+      if (token !== null) {
+        setCodexEnableFlow({ environmentId, instanceId, token, phase: "probing" });
+      }
       const shouldClearTextGen =
         isDisabling &&
         resolveAppModelSelectionState(settings, serverProviders).instanceId === instanceId &&
@@ -828,13 +945,21 @@ export function EnvironmentProviderSettings({
         instanceId,
         next,
         shouldClearTextGen ? DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection : undefined,
-      );
+      ).then((saved) => {
+        if (!saved && token !== null) {
+          setCodexEnableFlow((current) => (current?.token === token ? null : current));
+        }
+      });
     },
   );
 
   const enableInstance = useStableCallback(
-    (instanceId: ProviderInstanceId, next: ProviderInstanceConfig) =>
-      persistInstance(instanceId, next),
+    async (instanceId: ProviderInstanceId, next: ProviderInstanceConfig) => {
+      if (next.driver === "codex" && readCodexSetupMode(next.config) !== "managed") {
+        clearCodexEnableFlow(instanceId);
+      }
+      await persistInstance(instanceId, next);
+    },
   );
 
   const deleteInstance = useStableCallback(
@@ -856,6 +981,7 @@ export function EnvironmentProviderSettings({
         });
         return;
       }
+      clearCodexEnableFlow(instanceId);
 
       if (instance.driver !== ProviderDriverKind.make("acpRegistry")) return;
       if (providerConfigString(instance.config, "source") === "local") return;
@@ -897,7 +1023,9 @@ export function EnvironmentProviderSettings({
         title: "Could not reset provider instance",
         description: error instanceof Error ? error.message : "The settings update failed.",
       });
+      return;
     }
+    clearCodexEnableFlow(instanceId);
   });
 
   const writeProjectOverride = useStableCallback(
@@ -926,6 +1054,7 @@ export function EnvironmentProviderSettings({
     updateModelPreferences: stableUpdateModelPreferences,
     toggleModelFavorite: stableToggleModelFavorite,
     selectInstance: setSelectedInstanceId,
+    clearCodexEnableFlow,
   };
   // resolveModelPreferences falls back to a fresh `[]`; keep it stable for the rows.
   const favorites = settings.favorites.length > 0 ? settings.favorites : NO_FAVORITES;
@@ -934,6 +1063,13 @@ export function EnvironmentProviderSettings({
   const renderProviderInstance = (row: InstanceRow, mode: "list" | "editor") => {
     const showProjectOverride =
       representativeProjectId !== undefined && supportsProjectProviderOverrides;
+    const liveProvider = serverProviders.find(
+      (candidate) => candidate.instanceId === row.instanceId,
+    );
+    const codexAutoStart =
+      activeCodexFlow?.phase === "autoStart" &&
+      activeCodexFlow.instanceId === row.instanceId &&
+      shouldStartManagedCodexSetup(liveProvider);
     return (
       <ProviderInstanceRow
         key={row.instanceId}
@@ -948,7 +1084,7 @@ export function EnvironmentProviderSettings({
         selected={mode === "list" && selectedRow?.instanceId === row.instanceId}
         readOnly={readOnly}
         canWriteSettings={canWriteSettings}
-        liveProvider={serverProviders.find((candidate) => candidate.instanceId === row.instanceId)}
+        liveProvider={liveProvider}
         isUpdateDispatching={updatingProviderInstanceIds.has(row.instanceId)}
         showProjectOverride={showProjectOverride}
         projectOverrideValue={
@@ -969,6 +1105,7 @@ export function EnvironmentProviderSettings({
         }
         modelPreferences={settings.providerModelPreferences?.[row.instanceId]}
         favorites={favorites}
+        codexAutoStart={codexAutoStart}
         actions={actions}
       />
     );
@@ -1217,6 +1354,7 @@ interface ProviderInstanceRowActions {
   readonly updateModelPreferences: ReturnType<typeof useUpdateEnvironmentModelPreferences>;
   readonly toggleModelFavorite: ReturnType<typeof useToggleEnvironmentModelFavorite>;
   readonly selectInstance: (instanceId: ProviderInstanceId) => void;
+  readonly clearCodexEnableFlow: (instanceId: ProviderInstanceId) => void;
 }
 
 const NO_MODELS: ReadonlyArray<string> = [];
@@ -1241,6 +1379,7 @@ function ProviderInstanceRow({
   projectOverrideEffectiveEnabled,
   modelPreferences,
   favorites,
+  codexAutoStart,
   actions,
 }: {
   readonly environmentId: EnvironmentId;
@@ -1263,6 +1402,7 @@ function ProviderInstanceRow({
     | { readonly hiddenModels: ReadonlyArray<string>; readonly modelOrder: ReadonlyArray<string> }
     | undefined;
   readonly favorites: UnifiedSettings["favorites"];
+  readonly codexAutoStart: boolean;
   readonly actions: ProviderInstanceRowActions;
 }) {
   const allProjects = useProjects();
@@ -1350,6 +1490,8 @@ function ProviderInstanceRow({
             mode={codexSetupMode}
             enabled={resolveProviderInstanceEnabled(instance)}
             readOnly={readOnly}
+            autoStart={codexAutoStart}
+            onAutoStartConsumed={() => actions.clearCodexEnableFlow(instanceId)}
             onModeChange={(setupMode) =>
               actions.enableInstance(instanceId, {
                 ...instance,

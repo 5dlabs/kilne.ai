@@ -63,13 +63,13 @@ describe("withAndroidWindowDisplayMetrics", () => {
       /^super\.setContentView\(view\)\s+DisplayMetricsHolder\.initDisplayMetrics\(this\)$/,
     );
     expect(methodBody(result, "onConfigurationChanged")).toMatch(
-      /^super\.onConfigurationChanged\(newConfig\)\s+DisplayMetricsHolder\.initDisplayMetrics\(this\)\s+applyTabletOrientation\(\)$/,
+      /^super\.onConfigurationChanged\(newConfig\)\s+DisplayMetricsHolder\.initDisplayMetrics\(this\)\s+if \(newConfig\.smallestScreenWidthDp != lastSmallestScreenWidthDp\) \{\s+applyTabletOrientation\(\)\s+\}$/,
     );
     const onCreate = methodBody(result, "onCreate");
     expect(onCreate).toContain("applyTabletOrientation()");
     expect(onCreate).not.toContain("DisplayMetricsHolder.initDisplayMetrics(this)");
     expect(methodBody(result, "applyTabletOrientation")).toMatch(
-      /requestedOrientation = if \(resources\.configuration\.smallestScreenWidthDp >= 600\) \{\s+ActivityInfo\.SCREEN_ORIENTATION_FULL_USER\s+\} else \{\s+ActivityInfo\.SCREEN_ORIENTATION_PORTRAIT\s+\}/,
+      /^lastSmallestScreenWidthDp = resources\.configuration\.smallestScreenWidthDp\s+requestedOrientation = if \(lastSmallestScreenWidthDp >= 600\) \{\s+ActivityInfo\.SCREEN_ORIENTATION_FULL_USER\s+\} else \{\s+ActivityInfo\.SCREEN_ORIENTATION_PORTRAIT\s+\}$/,
     );
 
     expect(result).toContain("import android.view.View");

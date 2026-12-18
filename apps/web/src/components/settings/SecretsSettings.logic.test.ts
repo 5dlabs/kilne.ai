@@ -42,6 +42,7 @@ const settings = Schema.decodeSync(ServerSettings)({
   ],
   cloudSpeechCredentials: { openai: personal("op://voice"), xai: "" },
   elevenLabs: { apiKey: personal("op://elevenlabs") },
+  ankra: { apiToken: personal("op://ankra") },
 });
 
 it.each([
@@ -56,6 +57,7 @@ it.each([
       "Simlock Pool · Agent Token",
       "Voice · OpenAI",
       "Voice · ElevenLabs",
+      "Ankra · API token",
     ],
   ],
   ["work", ["Antigravity Work · OTHER_TOKEN", "GitHub · ghe.acme.test"]],

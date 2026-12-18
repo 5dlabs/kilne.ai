@@ -79,6 +79,7 @@ import {
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
+import * as AnkraPipelineService from "../ankra/AnkraPipelineService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PullRequestFilesViewed from "../persistence/PullRequestFilesViewed.ts";
@@ -743,6 +744,7 @@ export const make = Effect.gen(function* () {
   const filesViewedStore = yield* PullRequestFilesViewed.PullRequestFilesViewedRepository;
   const readCache = yield* PullRequestReadCache.PullRequestReadCache;
   const clock = yield* Clock.Clock;
+  const ankraPipelines = yield* Effect.serviceOption(AnkraPipelineService.AnkraPipelineService);
 
   /**
    * Where each project's remote is served from, by the remote's recognised base URL: a remote no
@@ -1857,60 +1859,88 @@ export const make = Effect.gen(function* () {
           ],
           { concurrency: 2 },
         ).pipe(
-          Effect.map(([{ value: changeRequest, observedAt }, viewer]): PullRequestDetail => ({
-            provider: project.api.kind,
-            capabilities: project.api.capabilities,
-            projectId: project.project.id,
-            projectTitle: project.project.title,
-            workspaceRoot: project.project.workspaceRoot,
-            repository: project.repository,
-            number: changeRequest.number,
-            title: changeRequest.title,
-            body: changeRequest.body,
-            url: changeRequest.url,
-            author: changeRequest.author,
-            state: changeRequest.state,
-            isDraft: changeRequest.isDraft,
-            mergeability: changeRequest.mergeability,
-            additions: changeRequest.additions,
-            deletions: changeRequest.deletions,
-            changedFiles: changeRequest.changedFiles,
-            headBranch: changeRequest.headBranch,
-            ...(changeRequest.headRepositoryNameWithOwner === undefined
-              ? {}
-              : { headRepositoryNameWithOwner: changeRequest.headRepositoryNameWithOwner }),
-            ...(changeRequest.headSha ? { headSha: changeRequest.headSha } : {}),
-            baseBranch: changeRequest.baseBranch,
-            createdAt: changeRequest.createdAt,
-            updatedAt: changeRequest.updatedAt,
-            observedAt,
-            mergedAt: changeRequest.mergedAt,
-            closedAt: changeRequest.closedAt,
-            reviewers: changeRequest.reviewers,
-            labels: changeRequest.labels,
-            checks: changeRequest.checks,
-            mergeCapabilities: changeRequest.mergeCapabilities,
-            viewerPermissions: changeRequest.viewerPermissions,
-            ...(viewer === null || viewer.trim().length === 0 ? {} : { viewer }),
-            ...(changeRequest.baseComparison === undefined
-              ? {}
-              : { baseComparison: changeRequest.baseComparison }),
-            ...(changeRequest.behindBy === undefined ? {} : { behindBy: changeRequest.behindBy }),
-            ...(changeRequest.autoMergeEnabled === undefined
-              ? {}
-              : { autoMergeEnabled: changeRequest.autoMergeEnabled }),
-            ...(changeRequest.autoMergeMethod === undefined
-              ? {}
-              : { autoMergeMethod: changeRequest.autoMergeMethod }),
-            ...(changeRequest.maintainerCanModify === undefined
-              ? {}
-              : { maintainerCanModify: changeRequest.maintainerCanModify }),
-            ...(changeRequest.workflowApprovalsRequired === undefined
-              ? {}
-              : { workflowApprovalsRequired: changeRequest.workflowApprovalsRequired }),
-            ...(changeRequest.parent === undefined ? {} : { parent: changeRequest.parent }),
-            ...(changeRequest.pipeline === undefined ? {} : { pipeline: changeRequest.pipeline }),
-          })),
+          Effect.flatMap(({ 0: { value: changeRequest, observedAt }, 1: viewer }) =>
+            Effect.gen(function* () {
+              const existingBuilds = changeRequest.pipeline?.builds ?? [];
+              const hasAnkraBuild = existingBuilds.some((build) => build.system === "Ankra");
+              const ankraBuild =
+                !hasAnkraBuild && Option.isSome(ankraPipelines)
+                  ? yield* ankraPipelines.value.findPullRequestBuild({
+                      repository: project.repository,
+                      headSha: changeRequest.headSha ?? null,
+                      pullRequestNumber: changeRequest.number,
+                    })
+                  : null;
+              const pipeline =
+                ankraBuild !== null
+                  ? {
+                      headSha: changeRequest.pipeline?.headSha ?? changeRequest.headSha ?? null,
+                      gates: changeRequest.pipeline?.gates ?? [],
+                      buildsDetail:
+                        changeRequest.pipeline === undefined
+                          ? null
+                          : (changeRequest.pipeline.buildsDetail ?? null),
+                      builds: [...existingBuilds, ankraBuild],
+                    }
+                  : changeRequest.pipeline;
+              return {
+                provider: project.api.kind,
+                capabilities: project.api.capabilities,
+                projectId: project.project.id,
+                projectTitle: project.project.title,
+                workspaceRoot: project.project.workspaceRoot,
+                repository: project.repository,
+                number: changeRequest.number,
+                title: changeRequest.title,
+                body: changeRequest.body,
+                url: changeRequest.url,
+                author: changeRequest.author,
+                state: changeRequest.state,
+                isDraft: changeRequest.isDraft,
+                mergeability: changeRequest.mergeability,
+                additions: changeRequest.additions,
+                deletions: changeRequest.deletions,
+                changedFiles: changeRequest.changedFiles,
+                headBranch: changeRequest.headBranch,
+                ...(changeRequest.headRepositoryNameWithOwner === undefined
+                  ? {}
+                  : { headRepositoryNameWithOwner: changeRequest.headRepositoryNameWithOwner }),
+                ...(changeRequest.headSha ? { headSha: changeRequest.headSha } : {}),
+                baseBranch: changeRequest.baseBranch,
+                createdAt: changeRequest.createdAt,
+                updatedAt: changeRequest.updatedAt,
+                observedAt,
+                mergedAt: changeRequest.mergedAt,
+                closedAt: changeRequest.closedAt,
+                reviewers: changeRequest.reviewers,
+                labels: changeRequest.labels,
+                checks: changeRequest.checks,
+                mergeCapabilities: changeRequest.mergeCapabilities,
+                viewerPermissions: changeRequest.viewerPermissions,
+                ...(viewer === null || viewer.trim().length === 0 ? {} : { viewer }),
+                ...(changeRequest.baseComparison === undefined
+                  ? {}
+                  : { baseComparison: changeRequest.baseComparison }),
+                ...(changeRequest.behindBy === undefined
+                  ? {}
+                  : { behindBy: changeRequest.behindBy }),
+                ...(changeRequest.autoMergeEnabled === undefined
+                  ? {}
+                  : { autoMergeEnabled: changeRequest.autoMergeEnabled }),
+                ...(changeRequest.autoMergeMethod === undefined
+                  ? {}
+                  : { autoMergeMethod: changeRequest.autoMergeMethod }),
+                ...(changeRequest.maintainerCanModify === undefined
+                  ? {}
+                  : { maintainerCanModify: changeRequest.maintainerCanModify }),
+                ...(changeRequest.workflowApprovalsRequired === undefined
+                  ? {}
+                  : { workflowApprovalsRequired: changeRequest.workflowApprovalsRequired }),
+                ...(changeRequest.parent === undefined ? {} : { parent: changeRequest.parent }),
+                ...(pipeline === undefined ? {} : { pipeline }),
+              } satisfies PullRequestDetail;
+            }),
+          ),
         ),
       ),
     );

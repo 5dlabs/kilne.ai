@@ -23,10 +23,15 @@ export interface MobileTalkSnapshot {
   readonly speakerMuted: boolean;
 }
 
+export interface MobileTalkRetryOverride {
+  readonly target?: SuperbotTalkTarget;
+  readonly targetTitle?: string;
+}
+
 export interface MobileTalkPresentationState {
   readonly openEnvironmentId: EnvironmentId | null;
   readonly unavailableError: string | null;
-  readonly onRetry: (() => void) | null;
+  readonly onRetry: ((override?: MobileTalkRetryOverride) => void) | null;
 }
 
 const STOPPED: MobileTalkSnapshot = {
@@ -128,7 +133,7 @@ export function registerMobileTalkBeforeStart(hook: () => void | Promise<void>):
 export function openMobileTalkView(input: {
   readonly environmentId: EnvironmentId;
   readonly unavailableError?: string | null;
-  readonly onRetry?: (() => void) | null;
+  readonly onRetry?: ((override?: MobileTalkRetryOverride) => void) | null;
 }): void {
   const nextUnavailableError = input.unavailableError ?? null;
   const nextOnRetry = input.onRetry !== undefined ? input.onRetry : presentation.onRetry;

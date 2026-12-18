@@ -187,10 +187,13 @@ function normalizeReplayFrame(value: unknown): unknown {
   ) {
     const params = normalized.params as Record<string, unknown>;
     if (typeof params.clientInfo === "object" && params.clientInfo !== null) {
+      const clientInfo = params.clientInfo as Record<string, unknown>;
       normalized.params = {
         ...params,
         clientInfo: {
-          ...(params.clientInfo as Record<string, unknown>),
+          ...clientInfo,
+          ...(clientInfo.name !== undefined ? { name: "<ignored>" } : {}),
+          ...(clientInfo.title !== undefined ? { title: "<ignored>" } : {}),
           version: "<ignored>",
         },
       };

@@ -77,6 +77,8 @@ import * as WorktreeHandlers from "./toolkits/worktree/handlers.ts";
 import { WorktreeToolkit } from "./toolkits/worktree/tools.ts";
 import * as WorktreeMcpService from "./WorktreeMcpService.ts";
 import * as PullRequestsHandlers from "./toolkits/pullRequests/handlers.ts";
+import * as AnkraHandlers from "./toolkits/ankra/handlers.ts";
+import { AnkraToolkit } from "./toolkits/ankra/tools.ts";
 import * as ToolSearchHandlers from "./toolkits/toolSearch/handlers.ts";
 import { ToolSearchToolkit } from "./toolkits/toolSearch/tools.ts";
 import { PullRequestsToolkit } from "./toolkits/pullRequests/tools.ts";
@@ -1275,6 +1277,8 @@ export const layerPullRequestsToolkit = toolkitRegistration(
   PullRequestsHandlers.layer,
 );
 
+export const layerAnkraToolkit = toolkitRegistration(AnkraToolkit, AnkraHandlers.layer);
+
 const layerDeviceStandardToolkitRegistration = toolkitRegistration(
   DeviceStandardToolkit,
   DeviceHandlers.layerStandard,
@@ -1332,6 +1336,7 @@ export const layerTools = Layer.mergeAll(
   layerVoiceToolkit,
   layerMemoryToolkit,
   layerPullRequestsToolkit,
+  layerAnkraToolkit,
   layerDeviceToolkit,
   layerHtmlToolkit,
 );

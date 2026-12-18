@@ -428,6 +428,25 @@ import {
   SourceControlSignInPrompt,
   SourceControlSignInResult,
 } from "./sourceControl.ts";
+import {
+  AnkraCancelInput,
+  AnkraDispatchRunInput,
+  AnkraGetRunExtrasInput,
+  AnkraGetRunInput,
+  AnkraGetStepLogsInput,
+  AnkraListAuthorityRequestsInput,
+  AnkraListAuthorityRequestsResult,
+  AnkraListRepositoriesInput,
+  AnkraListRepositoriesResult,
+  AnkraListRunsInput,
+  AnkraListRunsResult,
+  AnkraPipelineError,
+  AnkraPipelineRunDetail,
+  AnkraPipelineRunExtrasResult,
+  AnkraPipelineRunSummary,
+  AnkraPipelineStepLogsResult,
+  AnkraRerunInput,
+} from "./ankraPipeline.ts";
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
@@ -620,6 +639,16 @@ export const WS_METHODS = {
   pullRequestsRequestReviewers: "pullRequests.requestReviewers",
   pullRequestsLabelCandidates: "pullRequests.labelCandidates",
   pullRequestsSetLabels: "pullRequests.setLabels",
+
+  ankraListRepositories: "ankra.listRepositories",
+  ankraListRuns: "ankra.listRuns",
+  ankraGetRun: "ankra.getRun",
+  ankraGetStepLogs: "ankra.getStepLogs",
+  ankraGetRunExtras: "ankra.getRunExtras",
+  ankraListAuthorityRequests: "ankra.listAuthorityRequests",
+  ankraDispatchRun: "ankra.dispatchRun",
+  ankraRerun: "ankra.rerun",
+  ankraCancel: "ankra.cancel",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -1306,6 +1335,62 @@ const WsPullRequestsSetLabelsRpc = Rpc.make(WS_METHODS.pullRequestsSetLabels, {
   payload: PullRequestLabelChangeInput,
   success: Schema.Void,
   error: PullRequestRpcError,
+});
+
+const AnkraPipelineRpcError = Schema.Union([AnkraPipelineError, EnvironmentAuthorizationError]);
+
+const WsAnkraListRepositoriesRpc = Rpc.make(WS_METHODS.ankraListRepositories, {
+  payload: AnkraListRepositoriesInput,
+  success: AnkraListRepositoriesResult,
+  error: AnkraPipelineRpcError,
+});
+
+const WsAnkraListRunsRpc = Rpc.make(WS_METHODS.ankraListRuns, {
+  payload: AnkraListRunsInput,
+  success: AnkraListRunsResult,
+  error: AnkraPipelineRpcError,
+});
+
+const WsAnkraGetRunRpc = Rpc.make(WS_METHODS.ankraGetRun, {
+  payload: AnkraGetRunInput,
+  success: AnkraPipelineRunDetail,
+  error: AnkraPipelineRpcError,
+});
+
+const WsAnkraGetStepLogsRpc = Rpc.make(WS_METHODS.ankraGetStepLogs, {
+  payload: AnkraGetStepLogsInput,
+  success: AnkraPipelineStepLogsResult,
+  error: AnkraPipelineRpcError,
+});
+
+const WsAnkraGetRunExtrasRpc = Rpc.make(WS_METHODS.ankraGetRunExtras, {
+  payload: AnkraGetRunExtrasInput,
+  success: AnkraPipelineRunExtrasResult,
+  error: AnkraPipelineRpcError,
+});
+
+const WsAnkraListAuthorityRequestsRpc = Rpc.make(WS_METHODS.ankraListAuthorityRequests, {
+  payload: AnkraListAuthorityRequestsInput,
+  success: AnkraListAuthorityRequestsResult,
+  error: AnkraPipelineRpcError,
+});
+
+const WsAnkraDispatchRunRpc = Rpc.make(WS_METHODS.ankraDispatchRun, {
+  payload: AnkraDispatchRunInput,
+  success: AnkraPipelineRunSummary,
+  error: AnkraPipelineRpcError,
+});
+
+const WsAnkraRerunRpc = Rpc.make(WS_METHODS.ankraRerun, {
+  payload: AnkraRerunInput,
+  success: AnkraPipelineRunSummary,
+  error: AnkraPipelineRpcError,
+});
+
+const WsAnkraCancelRpc = Rpc.make(WS_METHODS.ankraCancel, {
+  payload: AnkraCancelInput,
+  success: AnkraPipelineRunSummary,
+  error: AnkraPipelineRpcError,
 });
 
 const WsSourceControlLookupRepositoryRpc = Rpc.make(WS_METHODS.sourceControlLookupRepository, {
@@ -2246,6 +2331,15 @@ export const WsRpcGroup = RpcGroup.make(
   WsPullRequestsRequestReviewersRpc,
   WsPullRequestsLabelCandidatesRpc,
   WsPullRequestsSetLabelsRpc,
+  WsAnkraListRepositoriesRpc,
+  WsAnkraListRunsRpc,
+  WsAnkraGetRunRpc,
+  WsAnkraGetStepLogsRpc,
+  WsAnkraGetRunExtrasRpc,
+  WsAnkraListAuthorityRequestsRpc,
+  WsAnkraDispatchRunRpc,
+  WsAnkraRerunRpc,
+  WsAnkraCancelRpc,
   WsSourceControlLookupRepositoryRpc,
   WsSourceControlCloneRepositoryRpc,
   WsSourceControlPublishRepositoryRpc,

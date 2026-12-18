@@ -1321,7 +1321,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
 
     // Draft button renders (was previously returning null when only superbotThreadIdsByProject was set)
     const openBtn = [...container.querySelectorAll("button")].find(
-      (btn) => btn.getAttribute("aria-label") === "Open Superbot",
+      (btn) => btn.getAttribute("aria-label") === "Open Kilne",
     );
     expect(openBtn).toBeDefined();
     await act(async () => openBtn?.click());

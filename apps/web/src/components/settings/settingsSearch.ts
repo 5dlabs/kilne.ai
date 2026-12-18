@@ -1152,6 +1152,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "ankra-pipelines",
+    title: "Ankra Pipelines",
+    to: "/settings/source-control",
+    targetId: "ankra-pipelines",
+    scope: "environment",
+    searchTerms: ["ankra ci pipelines api token baseUrl build merge train"],
+  },
+  {
     id: "git-fetch-interval",
     title: "Git fetch interval",
     to: "/settings/maintenance",

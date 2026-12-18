@@ -26,7 +26,7 @@ Ankra `kind: run` steps execute as non-root `uid 65532` on a read-only root file
 
 ## GitHub Actions status
 
-GitHub-native `pull_request` / `push` triggers remain disabled (`workflow_dispatch`, original triggers preserved as comments) in `.github/workflows/ci.yml`, `.github/workflows/agent-context-budget.yml`, and `.github/workflows/mobile-fingerprint-check.yml`.
+All GitHub Actions workflows (`.github/workflows/`) and composite actions (`.github/actions/`) have been removed on this fork so CI runs exclusively on Ankra Pipelines (`.ankra/pipeline.yaml`). During scheduled upstream merges, `ci/steps/sync-upstream.mjs` strips any `.github/workflows` and `.github/actions` paths before creating the sync commit so GitHub Actions are not re-introduced.
 
 ## Setup prerequisites (manual / one-time on `main`)
 

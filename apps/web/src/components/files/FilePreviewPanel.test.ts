@@ -252,6 +252,32 @@ Third}`;
     expect(read).toHaveBeenCalledTimes(5);
   });
 
+  it("isolates markup budgets across concurrent document previews", async () => {
+    const pixels = new Uint8Array(4 * 1024 * 1024);
+    pixels.set(
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    );
+    const makeSlideArchive = () =>
+      new JSZip()
+        .file(
+          "content.xml",
+          '<o:document-content xmlns:o="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:d="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:l="http://www.w3.org/1999/xlink"><o:body>' +
+            '<d:page><d:image l:href="picture.png"/></d:page>'.repeat(2) +
+            "</o:body></o:document-content>",
+        )
+        .file("picture.png", pixels);
+
+    const [first, second] = await Promise.all([
+      openDocument(makeSlideArchive(), "odp"),
+      openDocument(makeSlideArchive(), "odp"),
+    ]);
+    expect(first.type).toBe("document");
+    expect(second.type).toBe("document");
+  });
+
   it("reads saved notebook cells and preferred outputs without executing code", () => {
     const result = openNotebook(
       bytes(

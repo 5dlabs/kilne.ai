@@ -18,6 +18,7 @@ type SecretUseSettings = Pick<
   ServerSettings,
   | "providerInstances"
   | "sourceControlHosts"
+  | "ankra"
   | "usageLimitSources"
   | "textGenerators"
   | "easDeviceHosts"
@@ -136,6 +137,10 @@ export function secretProviderUses(
     ...(isSecretReference(settings.elevenLabs.apiKey) &&
     settings.elevenLabs.apiKey.provider === providerId
       ? [{ id: "voice:elevenlabs", label: "Voice · ElevenLabs" }]
+      : []),
+    ...(isSecretReference(settings.ankra.apiToken) &&
+    settings.ankra.apiToken.provider === providerId
+      ? [{ id: "ankra:apiToken", label: "Ankra · API token" }]
       : []),
   ];
 }
