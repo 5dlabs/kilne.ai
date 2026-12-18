@@ -31,20 +31,16 @@ function makePgliteDb(pg: PGlite): Effect.Effect<RelayDb.RelayDb["Service"]> {
         }),
         () => effect,
         (_, exit) =>
-          Effect.promise(() =>
-            pg.query(exit._tag === "Success" ? "COMMIT" : "ROLLBACK"),
-          ).pipe(Effect.orDie),
+          Effect.promise(() => pg.query(exit._tag === "Success" ? "COMMIT" : "ROLLBACK")).pipe(
+            Effect.orDie,
+          ),
       ),
     unsafe: (query: string, params?: ReadonlyArray<unknown>) => {
       const sqlParams = params ? [...params] : [];
       const exec = (rowMode?: "array") =>
         Effect.tryPromise({
           try: async () => {
-            const res = await pg.query(
-              query,
-              sqlParams,
-              rowMode ? { rowMode } : undefined,
-            );
+            const res = await pg.query(query, sqlParams, rowMode ? { rowMode } : undefined);
             return res.rows;
           },
           catch: (cause) => toSqlError(cause, "Query failed"),
@@ -89,9 +85,7 @@ describe("UserSettings", () => {
   it.effect("reads, creates, updates with CAS, rejects conflicts and oversized payloads", () =>
     Effect.gen(function* () {
       const { db } = yield* layerPgliteUserSettings;
-      const layer = UserSettings.layer.pipe(
-        Layer.provide(Layer.succeed(RelayDb.RelayDb, db)),
-      );
+      const layer = UserSettings.layer.pipe(Layer.provide(Layer.succeed(RelayDb.RelayDb, db)));
 
       yield* Effect.gen(function* () {
         const service = yield* UserSettings.UserSettings;

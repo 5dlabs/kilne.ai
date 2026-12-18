@@ -96,9 +96,7 @@ export const RelayHyperdrive = Effect.gen(function* () {
       Effect.mapError(
         (error) =>
           new Config.ConfigError(
-            new Schema.SchemaError(
-              new SchemaIssue.InvalidValue({ message: error.message }),
-            ),
+            new Schema.SchemaError(new SchemaIssue.InvalidValue({ message: error.message })),
           ),
       ),
     );

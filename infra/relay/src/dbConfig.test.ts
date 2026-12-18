@@ -36,25 +36,27 @@ describe("parseRelayDatabaseUrl", () => {
     }),
   );
 
-  it.effect("rejects Neon pooled (-pooler) hostnames, non-postgres protocols, and missing fields", () =>
-    Effect.gen(function* () {
-      const poolerErr = yield* Effect.flip(
-        parseRelayDatabaseUrl(
-          "postgresql://user:pass@ep-aged-truth-pooler.us-west-2.aws.neon.tech/neondb",
-        ),
-      );
-      expect(poolerErr._tag).toBe("InvalidRelayDatabaseUrlError");
-      expect(poolerErr.message).toContain("-pooler");
+  it.effect(
+    "rejects Neon pooled (-pooler) hostnames, non-postgres protocols, and missing fields",
+    () =>
+      Effect.gen(function* () {
+        const poolerErr = yield* Effect.flip(
+          parseRelayDatabaseUrl(
+            "postgresql://user:pass@ep-aged-truth-pooler.us-west-2.aws.neon.tech/neondb",
+          ),
+        );
+        expect(poolerErr._tag).toBe("InvalidRelayDatabaseUrlError");
+        expect(poolerErr.message).toContain("-pooler");
 
-      const schemeErr = yield* Effect.flip(
-        parseRelayDatabaseUrl("mysql://user:pass@db.example.com/db"),
-      );
-      expect(schemeErr.message).toContain("protocol");
+        const schemeErr = yield* Effect.flip(
+          parseRelayDatabaseUrl("mysql://user:pass@db.example.com/db"),
+        );
+        expect(schemeErr.message).toContain("protocol");
 
-      const emptyDbErr = yield* Effect.flip(
-        parseRelayDatabaseUrl("postgres://user:pass@db.example.com/"),
-      );
-      expect(emptyDbErr.message).toContain("database");
-    }),
+        const emptyDbErr = yield* Effect.flip(
+          parseRelayDatabaseUrl("postgres://user:pass@db.example.com/"),
+        );
+        expect(emptyDbErr.message).toContain("database");
+      }),
   );
 });

@@ -64,7 +64,10 @@ export default Alchemy.Stack(
             clientTracingDataset: observability.traces.name,
             clientTracingToken: observability.clientIngestToken.token,
             tokenDigest: Output.map(
-              Output.all(observability.mobileIngestToken.token, observability.clientIngestToken.token),
+              Output.all(
+                observability.mobileIngestToken.token,
+                observability.clientIngestToken.token,
+              ),
               tokenDigest,
             ),
           }

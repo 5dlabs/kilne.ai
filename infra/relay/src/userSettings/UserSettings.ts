@@ -1,7 +1,4 @@
-import type {
-  RelayUserSettingsData,
-  RelayUserSettingsResponse,
-} from "@t3tools/contracts/relay";
+import type { RelayUserSettingsData, RelayUserSettingsResponse } from "@t3tools/contracts/relay";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -144,7 +141,8 @@ const make = Effect.gen(function* () {
           : { sharedServerDefaults: input.sharedServerDefaults }),
       }).pipe(
         Effect.mapError(
-          (cause) => new UserSettingsPersistenceError({ operation: "save", userId: input.userId, cause }),
+          (cause) =>
+            new UserSettingsPersistenceError({ operation: "save", userId: input.userId, cause }),
         ),
       );
       const byteLength = new TextEncoder().encode(encoded).byteLength;

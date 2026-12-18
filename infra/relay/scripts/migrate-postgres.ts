@@ -29,7 +29,10 @@ function parseEnvFile(contents: string): Readonly<Record<string, string>> {
     if (line.length === 0 || line.startsWith("#")) continue;
     const eq = line.indexOf("=");
     if (eq === -1) continue;
-    const key = line.slice(0, eq).replace(/^export\s+/u, "").trim();
+    const key = line
+      .slice(0, eq)
+      .replace(/^export\s+/u, "")
+      .trim();
     const val = line.slice(eq + 1).trim();
     if (key.length > 0) out[key] = val;
   }

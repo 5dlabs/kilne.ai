@@ -461,8 +461,7 @@ describe("ManagedRelayClient", () => {
     const fetchFn = (async (input, init) => {
       const req = new Request(input, init);
       const method = req.method;
-      const parsedBody =
-        method === "PUT" ? ((await req.json()) as Record<string, unknown>) : null;
+      const parsedBody = method === "PUT" ? ((await req.json()) as Record<string, unknown>) : null;
       requests.push({ method, body: parsedBody });
       if (method === "GET") {
         return Response.json({

@@ -152,13 +152,15 @@ describe("PublishClientConfig", () => {
       const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-relay-client-config-" });
       const target = path.join(dir, "client.env");
 
-      yield* stack.deploy(PublishClientConfig({ url: "https://relay.kilne.ai" })).pipe(
-        Effect.provide(
-          ConfigProvider.layer(
-            ConfigProvider.fromUnknown({ T3CODE_RELAY_CLIENT_CONFIG_ENV: target }),
+      yield* stack
+        .deploy(PublishClientConfig({ url: "https://relay.kilne.ai" }))
+        .pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({ T3CODE_RELAY_CLIENT_CONFIG_ENV: target }),
+            ),
           ),
-        ),
-      );
+        );
       expect(yield* fs.readFileString(target)).toBe("T3CODE_RELAY_URL=https://relay.kilne.ai\n");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

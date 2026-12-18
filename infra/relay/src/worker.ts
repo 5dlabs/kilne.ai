@@ -326,7 +326,9 @@ export const layer = Api.make(
           ManagedTunnelLimits.layer,
         ),
       ),
-      Layer.provideMerge(Layer.mergeAll(LiveActivities.layer, T3ChatAccounts.layer, UserSettings.layer)),
+      Layer.provideMerge(
+        Layer.mergeAll(LiveActivities.layer, T3ChatAccounts.layer, UserSettings.layer),
+      ),
       Layer.provideMerge(DeliveryAttempts.layer),
       Layer.provideMerge(RelayTokens.layer.pipe(Layer.provideMerge(CloudMintSigner.layer))),
       Layer.provideMerge(
