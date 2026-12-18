@@ -88,7 +88,10 @@ describe("withAndroidTabletOrientation", () => {
       /override fun onCreate\(savedInstanceState: Bundle\?\)\s*\{[^}]*applyTabletOrientation\(\)[^}]*super\.onCreate\(null\)/,
     );
     expect(once.mainActivity).toMatch(
-      /private fun applyTabletOrientation\(\)\s*\{\s*requestedOrientation = if \(resources\.configuration\.smallestScreenWidthDp >= 600\)\s*\{\s*ActivityInfo\.SCREEN_ORIENTATION_FULL_USER\s*\} else \{\s*ActivityInfo\.SCREEN_ORIENTATION_PORTRAIT\s*\}/,
+      /override fun onConfigurationChanged\(newConfig: Configuration\)\s*\{\s*super\.onConfigurationChanged\(newConfig\)\s*if \(newConfig\.smallestScreenWidthDp != lastSmallestScreenWidthDp\)\s*\{\s*applyTabletOrientation\(\)\s*\}\s*\}/,
+    );
+    expect(once.mainActivity).toMatch(
+      /private fun applyTabletOrientation\(\)\s*\{\s*lastSmallestScreenWidthDp = resources\.configuration\.smallestScreenWidthDp\s*requestedOrientation = if \(lastSmallestScreenWidthDp >= 600\)\s*\{\s*ActivityInfo\.SCREEN_ORIENTATION_FULL_USER\s*\} else \{\s*ActivityInfo\.SCREEN_ORIENTATION_PORTRAIT\s*\}/,
     );
     expect(await prebuildAndroid(once)).toEqual(once);
     const existingActivity = once.mainActivity

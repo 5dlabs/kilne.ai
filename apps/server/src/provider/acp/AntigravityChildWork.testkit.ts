@@ -89,14 +89,20 @@ export const makeProfile = Effect.fn("makeProfile")(function* (input: {
   );
   const logUri = NodeURL.pathToFileURL(transcriptPath).href;
   const database = new NodeSqlite.DatabaseSync(path.join(acp, "conversations", `${ROOT}.db`));
-  database.exec(
-    "CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer NOT NULL DEFAULT 0, step_format integer NOT NULL DEFAULT 0, step_payload blob)",
-  );
-  const insert = database.prepare(
-    "INSERT INTO steps (idx, step_type, step_payload) VALUES (?, ?, ?)",
-  );
-  for (const [idx, type, payload] of input.steps(logUri)) insert.run(idx, type, payload);
-  database.close();
+  try {
+    // Batch fixture creation into one transaction so 200+ row fixtures do not pay per-row fsyncs on CI PVCs.
+    database.exec("BEGIN");
+    database.exec(
+      "CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer NOT NULL DEFAULT 0, step_format integer NOT NULL DEFAULT 0, step_payload blob)",
+    );
+    const insert = database.prepare(
+      "INSERT INTO steps (idx, step_type, step_payload) VALUES (?, ?, ?)",
+    );
+    for (const [idx, type, payload] of input.steps(logUri)) insert.run(idx, type, payload);
+    database.exec("COMMIT");
+  } finally {
+    database.close();
+  }
   return { profile, transcriptPath, logUri };
 });
 

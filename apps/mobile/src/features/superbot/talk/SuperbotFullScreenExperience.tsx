@@ -55,6 +55,7 @@ import {
   formatSuperbotModelLabel,
   isSameSuperbotModelSelection,
   resolveDedicatedSuperbotOwner,
+  resolveScopedSuperbotProjectId,
   resolveSuperbotModelSelection,
 } from "../superbotSession.logic";
 import { superbotQueuedMessage, superbotSendBlock } from "../superbotTarget.logic";
@@ -65,6 +66,7 @@ import {
   setMobileTalkMicMuted,
   setMobileTalkModelSelection,
   setMobileTalkSpeakerMuted,
+  type MobileTalkRetryOverride,
   type MobileTalkSnapshot,
 } from "./mobileTalkSession";
 import { queueTalkVoice, usePendingTalkVoice } from "./mobileTalkVoicePreference";
@@ -243,7 +245,7 @@ export interface SuperbotFullScreenExperienceProps {
   readonly talk: MobileTalkSnapshot;
   readonly unavailableError: string | null;
   readonly onCollapse: () => void;
-  readonly onStartOrRetryTalk: (() => void) | null;
+  readonly onStartOrRetryTalk: ((override?: MobileTalkRetryOverride) => void) | null;
   readonly onOpenComputer?: () => void;
 }
 
@@ -292,6 +294,19 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
     [environmentId, threads],
   );
 
+  const requestedProjectId = selectedProjectId ?? initialProjectId ?? null;
+  const scopedProjectId = useMemo(
+    () =>
+      serverConfig
+        ? resolveScopedSuperbotProjectId({
+            environmentId,
+            projectId: requestedProjectId,
+            settings: serverConfig.settings,
+            threads: envThreads,
+          })
+        : requestedProjectId,
+    [environmentId, envThreads, requestedProjectId, serverConfig],
+  );
   const { superbotThread, watchableThreads } = useMemo(() => {
     if (!serverConfig) {
       return { superbotThread: null, watchableThreads: [] };
@@ -299,8 +314,9 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
     return resolveDedicatedSuperbotOwner({
       threads: envThreads,
       serverConfigs: new Map([[environmentId, serverConfig]]),
+      projectId: scopedProjectId,
     });
-  }, [environmentId, envThreads, serverConfig]);
+  }, [environmentId, envThreads, scopedProjectId, serverConfig]);
 
   const projectScope = useMemo(
     () =>
@@ -444,6 +460,17 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
         draftModelSelection: superbotDraftSettings.modelSelection,
       })
     : null;
+  const retryOverride = useMemo<MobileTalkRetryOverride | undefined>(() => {
+    if (!superbotThread || !activeModelSelection) return undefined;
+    return {
+      target: {
+        environmentId: superbotThread.environmentId,
+        threadId: superbotThread.id,
+        modelSelection: activeModelSelection,
+      },
+      targetTitle: superbotThread.title || "Kilne",
+    };
+  }, [activeModelSelection, superbotThread]);
   const harnessOptions = useMemo(
     () => deriveSuperbotHarnessModelOptions(serverConfig?.providers),
     [serverConfig?.providers],
@@ -844,6 +871,29 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                     accessibilityRole="radio"
                     accessibilityState={{ checked: selected }}
                     onPress={() => {
+                      const nextScopedProjectId = serverConfig
+                        ? resolveScopedSuperbotProjectId({
+                            environmentId,
+                            projectId: project.id,
+                            settings: serverConfig.settings,
+                            threads: envThreads,
+                          })
+                        : project.id;
+                      const nextSuperbotThread = serverConfig
+                        ? resolveDedicatedSuperbotOwner({
+                            threads: envThreads,
+                            serverConfigs: new Map([[environmentId, serverConfig]]),
+                            projectId: nextScopedProjectId,
+                          }).superbotThread
+                        : null;
+                      if (
+                        isMobileTalkActive(talk.state) &&
+                        talk.target?.environmentId === environmentId &&
+                        nextSuperbotThread &&
+                        talk.target.threadId !== nextSuperbotThread.id
+                      ) {
+                        endMobileTalkAudio();
+                      }
                       setSelectedProjectId(project.id);
                       setOpenPopover(null);
                     }}
@@ -1201,7 +1251,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                 label="Try again"
                 size="compact"
                 tone="secondary"
-                onPress={onStartOrRetryTalk}
+                onPress={() => onStartOrRetryTalk(retryOverride)}
               />
             ) : null}
           </View>
@@ -1620,7 +1670,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                 accessibilityHint="Starts Kilne Talk audio in this conversation"
                 accessibilityState={{ disabled: onStartOrRetryTalk === null }}
                 disabled={onStartOrRetryTalk === null}
-                onPress={() => onStartOrRetryTalk?.()}
+                onPress={() => onStartOrRetryTalk?.(retryOverride)}
                 className="size-[58px] items-center justify-center rounded-full active:opacity-85 disabled:opacity-45"
                 style={{ backgroundColor: SUPERBOT_PALETTE.copper }}
               >

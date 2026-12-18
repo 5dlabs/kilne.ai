@@ -255,13 +255,15 @@ stages:
       - "evals/**"
       - set: "ci_config"
     resources:
-      cpu: "2"
-      memory: "6Gi"
+      cpu: "4"
+      memory: "8Gi"
     timeout: "45m"
     run: |
-      for shard in 1/4 2/4 3/4 4/4; do
-        bash ci/steps/test-server.sh "$shard" "/workspace/.ankra-run/artifacts/test-server"
+      rc=0
+      for shards in 1/4,2/4 3/4,4/4; do
+        bash ci/steps/test-server.sh "$shards" /workspace/.ankra-run/artifacts/test-server || rc=1
       done
+      exit $rc
 
   - name: "rust"
     kind: "run"

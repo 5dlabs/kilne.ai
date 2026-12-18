@@ -9,8 +9,9 @@ const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "ffi-rs",
   "@yuuang/",
   "@ff-labs/",
-  // LiveKit loads an architecture-specific FFI binary from disk.
+  // LiveKit loads an architecture-specific FFI binary and pino logging runtime from disk.
   "@livekit/rtc-node",
+  "@livekit/rtc-ffi-bindings",
   "transcribe-cpp",
   "@transcribe-cpp/",
   "koffi",
@@ -36,10 +37,53 @@ const CURSOR_RUNTIME_DEPENDENCIES = [
   "@fastify/busboy",
 ] as const;
 
+// Transitive runtime dependencies loaded dynamically or by LiveKit's pino logger.
+const LIVEKIT_RUNTIME_DEPENDENCIES = [
+  "@datastructures-js/deque",
+  "@livekit/mutex",
+  "@livekit/typed-emitter",
+  "atomic-sleep",
+  "colorette",
+  "core-util-is",
+  "dateformat",
+  "end-of-stream",
+  "fast-copy",
+  "fast-redact",
+  "fast-safe-stringify",
+  "help-me",
+  "inherits",
+  "isarray",
+  "joycon",
+  "minimist",
+  "on-exit-leak-free",
+  "once",
+  "pino",
+  "pino-abstract-transport",
+  "pino-pretty",
+  "pino-std-serializers",
+  "process-nextick-args",
+  "process-warning",
+  "pump",
+  "quick-format-unescaped",
+  "readable-stream",
+  "real-require",
+  "safe-buffer",
+  "safe-stable-stringify",
+  "secure-json-parse",
+  "sonic-boom",
+  "split2",
+  "string_decoder",
+  "strip-json-comments",
+  "thread-stream",
+  "util-deprecate",
+  "wrappy",
+] as const;
+
 export function isRuntimeExternalCliDependency(id: string): boolean {
   return (
     CLI_RUNTIME_EXTERNAL_PREFIXES.some((prefix) => id.startsWith(prefix)) ||
-    CURSOR_RUNTIME_DEPENDENCIES.some((name) => id === name || id.startsWith(`${name}/`))
+    CURSOR_RUNTIME_DEPENDENCIES.some((name) => id === name || id.startsWith(`${name}/`)) ||
+    LIVEKIT_RUNTIME_DEPENDENCIES.some((name) => id === name || id.startsWith(`${name}/`))
   );
 }
 
