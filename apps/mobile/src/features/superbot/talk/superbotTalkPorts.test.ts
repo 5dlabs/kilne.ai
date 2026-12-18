@@ -141,7 +141,7 @@ it("keeps the loopback media ticket and rejects cleartext remote traffic", async
   expect(local.createProof).not.toHaveBeenCalled();
 
   const remote = setup("http://phone.example.test");
-  await expect(remote.ports.mediaSocketUrl()).rejects.toThrow("requires an encrypted");
+  await expect(remote.ports.mediaSocketUrl()).rejects.toThrow("needs an encrypted");
   expect(remote.respond).not.toHaveBeenCalled();
   expect(remote.createProof).not.toHaveBeenCalled();
 });

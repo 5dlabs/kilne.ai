@@ -44,9 +44,15 @@ export interface VcsDriverContractSuiteInput<R, E> {
 export function runVcsDriverContractSuite<R, E>(input: VcsDriverContractSuiteInput<R, E>) {
   const makeTmpDir = (
     prefix = `t3-${input.kind}-vcs-contract-`,
+    options?: { readonly outsideWorkspace?: boolean },
   ): Effect.Effect<string, PlatformError.PlatformError, FileSystem.FileSystem | Scope.Scope> =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
+      // CI runners may set TMPDIR inside the git checkout (e.g. /workspace/.ankra-run/tmp);
+      // probing a non-repository directory must stay outside any ancestor work tree.
+      if (options?.outsideWorkspace && (yield* fileSystem.exists("/tmp"))) {
+        return yield* fileSystem.makeTempDirectoryScoped({ directory: "/tmp", prefix });
+      }
       return yield* fileSystem.makeTempDirectoryScoped({ prefix });
     });
 
@@ -54,7 +60,7 @@ export function runVcsDriverContractSuite<R, E>(input: VcsDriverContractSuiteInp
     describe("repository detection", () => {
       it.effect("returns null outside a repository", () =>
         Effect.gen(function* () {
-          const cwd = yield* makeTmpDir();
+          const cwd = yield* makeTmpDir(undefined, { outsideWorkspace: true });
           const driver = yield* VcsDriver.VcsDriver;
 
           assert.equal(yield* driver.detectRepository(cwd), null);

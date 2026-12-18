@@ -164,6 +164,8 @@ export default defineConfig({
     // The Windows lane runs workspace suites concurrently; filesystem-heavy
     // desktop integration tests can exceed Vitest's 5 second default there.
     testTimeout: 15_000,
+    // In 2-CPU CI pods on 16-core nodes, uncapped worker pools starve native C compilation hooks.
+    ...(process.env.CI ? { maxWorkers: 2 } : {}),
     projects: [
       {
         extends: true,
