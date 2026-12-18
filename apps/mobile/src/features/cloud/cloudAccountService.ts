@@ -26,10 +26,15 @@ import {
 import { removeCloudEnvironments } from "./cloud-drafts";
 import { clearConnectOnboardingRequest, requestConnectOnboarding } from "./connectOnboarding";
 import { resolveRelayClerkTokenOptions } from "./publicConfig";
+import {
+  activateMobileUserSettingsSync,
+  deactivateMobileUserSettingsSync,
+} from "./userSettingsSync";
 
 type ClerkInstance = ReturnType<typeof getClerkInstance>;
 
 export function deactivateCloudRelayAccount(): void {
+  deactivateMobileUserSettingsSync();
   setAgentAwarenessRelayTokenProvider(null);
   setManagedRelaySession(appAtomRegistry, null);
 }
@@ -86,6 +91,7 @@ export const cloudAccountService = createCloudAccountService<ClerkInstance>({
   // Detaching is not a sign-out: the user is usually still signed in, so keep
   // lock-screen activities and the persisted registration for the next attach.
   detach: () => {
+    deactivateMobileUserSettingsSync();
     releaseAgentAwarenessRelayTokenProvider();
     setManagedRelaySession(appAtomRegistry, null);
   },
@@ -101,7 +107,9 @@ export const cloudAccountService = createCloudAccountService<ClerkInstance>({
     await restoreCloudComposerDrafts(accountId);
   },
   activate: ({ source, accountId, isAccountTransition }) => {
-    activateCloudRelayAccount(accountId, clerkTokenReader(source));
+    const tokenProvider = clerkTokenReader(source);
+    activateCloudRelayAccount(accountId, tokenProvider);
+    activateMobileUserSettingsSync(accountId, tokenProvider);
     // Issued after cleanup so the sheet never lists the previous account's environments.
     if (isAccountTransition) requestConnectOnboarding(accountId);
   },

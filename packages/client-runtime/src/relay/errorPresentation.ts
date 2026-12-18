@@ -74,6 +74,10 @@ export function relayProtectedErrorMessage(error: RelayProtectedError): string {
       return "Relay rejected an expired agent activity publish proof.";
     case "RelayAgentActivityPublishProofInvalidError":
       return `Relay rejected the agent activity publish proof (${error.reason}).`;
+    case "RelayUserSettingsConflictError":
+      return `Relay user settings conflict: server is at revision ${error.current.revision}.`;
+    case "RelayUserSettingsTooLargeError":
+      return `Relay user settings payload exceeds ${error.maxBytes} bytes.`;
     case "RelayInternalError":
       return `Relay encountered an internal error (${error.reason}).`;
   }

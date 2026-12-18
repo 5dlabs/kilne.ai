@@ -16,8 +16,10 @@ import { environmentCatalog } from "../connection/catalog";
 import { runtime } from "../lib/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { resolveRelayClerkTokenOptions } from "./publicConfig";
+import { activateUserSettingsSync, deactivateUserSettingsSync } from "./userSettingsSync";
 
 export function deactivateManagedRelayAuthentication(): void {
+  deactivateUserSettingsSync();
   setManagedRelaySession(appAtomRegistry, null);
 }
 
@@ -57,8 +59,11 @@ const managedRelayAccountService = createCloudAccountService<ClerkInstance>({
       reportAtomCommandResult(result, { label: "cloud account cleanup" });
     }
   },
-  activate: ({ source, accountId }) =>
-    activateManagedRelayAuthentication(accountId, clerkTokenReader(source)),
+  activate: ({ source, accountId }) => {
+    const readClerkToken = clerkTokenReader(source);
+    activateManagedRelayAuthentication(accountId, readClerkToken);
+    activateUserSettingsSync(accountId, readClerkToken);
+  },
 });
 
 export function ManagedRelayAuthProvider({ children }: { readonly children: ReactNode }) {

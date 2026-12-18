@@ -22,8 +22,10 @@ import {
   RelayMobileRegistrationScope,
   type RelayOkResponse,
   type RelayPublicClientId,
+  type RelayPutUserSettingsRequest,
   type RelayT3ChatLinkRequestResponse,
   type RelayT3ChatLinkResponse,
+  type RelayUserSettingsResponse,
   RelayRegisterDeviceEndpoint,
   RelayAgentActivitySnapshotEndpoint,
   RelayRegisterLiveActivityEndpoint,
@@ -102,6 +104,8 @@ export const ManagedRelayRequestAction = Schema.Literals([
   "read linked T3 Chat account",
   "start T3 Chat linking",
   "unlink T3 Chat account",
+  "read relay user settings",
+  "save relay user settings",
 ]);
 export type ManagedRelayRequestAction = typeof ManagedRelayRequestAction.Type;
 
@@ -121,6 +125,8 @@ export const ManagedRelayRequestActivity = Schema.Literals([
   "Relay T3 Chat link lookup",
   "Relay T3 Chat link request",
   "Relay T3 Chat unlinking",
+  "Relay user settings lookup",
+  "Relay user settings save",
 ]);
 export type ManagedRelayRequestActivity = typeof ManagedRelayRequestActivity.Type;
 
@@ -291,6 +297,13 @@ export class ManagedRelayClient extends Context.Service<
     readonly unlinkT3Chat: (input: {
       readonly clerkToken: string;
     }) => Effect.Effect<RelayOkResponse, ManagedRelayClientError>;
+    readonly getUserSettings: (input: {
+      readonly clerkToken: string;
+    }) => Effect.Effect<RelayUserSettingsResponse, ManagedRelayClientError>;
+    readonly putUserSettings: (input: {
+      readonly clerkToken: string;
+      readonly payload: RelayPutUserSettingsRequest;
+    }) => Effect.Effect<RelayUserSettingsResponse, ManagedRelayClientError>;
     readonly getEnvironmentStatus: (input: {
       readonly clerkToken: string;
       readonly scopes: ReadonlyArray<RelayDpopAccessTokenScope>;
@@ -446,6 +459,8 @@ function disabledManagedRelayClient(relayUrl: string): ManagedRelayClient["Servi
     getT3ChatLink: unavailable("clientRuntime.managedRelay.getT3ChatLink"),
     createT3ChatLinkRequest: unavailable("clientRuntime.managedRelay.createT3ChatLinkRequest"),
     unlinkT3Chat: unavailable("clientRuntime.managedRelay.unlinkT3Chat"),
+    getUserSettings: unavailable("clientRuntime.managedRelay.getUserSettings"),
+    putUserSettings: unavailable("clientRuntime.managedRelay.putUserSettings"),
     getEnvironmentStatus: unavailable("clientRuntime.managedRelay.getEnvironmentStatus"),
     connectEnvironment: unavailable("clientRuntime.managedRelay.connectEnvironment"),
     registerDevice: unavailable("clientRuntime.managedRelay.registerDevice"),
@@ -845,6 +860,33 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
           );
       },
       Effect.withSpan("clientRuntime.managedRelay.unlinkT3Chat"),
+      withRelayClientTracing,
+    ),
+    getUserSettings: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .getUserSettings({ headers: bearerHeaders(input.clerkToken) })
+          .pipe(
+            Effect.mapError(relayRequestError("read relay user settings")),
+            timeoutRelayRequest("Relay user settings lookup"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.getUserSettings"),
+      withRelayClientTracing,
+    ),
+    putUserSettings: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .putUserSettings({
+            headers: bearerHeaders(input.clerkToken),
+            payload: input.payload,
+          })
+          .pipe(
+            Effect.mapError(relayRequestError("save relay user settings")),
+            timeoutRelayRequest("Relay user settings save"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.putUserSettings"),
       withRelayClientTracing,
     ),
     getEnvironmentStatus: Effect.fnUntraced(

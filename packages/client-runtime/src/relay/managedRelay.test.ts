@@ -455,4 +455,68 @@ describe("ManagedRelayClient", () => {
       }
     }).pipe(Effect.provide(layerManagedRelayTest(fetchFn)));
   });
+
+  it.effect("reads and saves synced user settings and surfaces 409 conflicts", () => {
+    const requests: Array<{ method: string; body: unknown }> = [];
+    const fetchFn = (async (input, init) => {
+      const req = new Request(input, init);
+      const method = req.method;
+      const parsedBody = method === "PUT" ? ((await req.json()) as Record<string, unknown>) : null;
+      requests.push({ method, body: parsedBody });
+      if (method === "GET") {
+        return Response.json({
+          revision: 1,
+          settings: { chatWidth: "wide" },
+          updatedAt: "2026-12-14T00:00:00.000Z",
+        });
+      }
+      if (parsedBody?.expectedRevision === 1) {
+        return Response.json({
+          revision: 2,
+          settings: parsedBody.settings,
+          updatedAt: "2026-12-14T00:01:00.000Z",
+        });
+      }
+      return Response.json(
+        {
+          _tag: "RelayUserSettingsConflictError",
+          code: "user_settings_conflict",
+          current: {
+            revision: 2,
+            settings: { chatWidth: "wide" },
+            updatedAt: "2026-12-14T00:01:00.000Z",
+          },
+          traceId: "trace-conflict-1",
+        },
+        { status: 409 },
+      );
+    }) satisfies typeof globalThis.fetch;
+
+    return Effect.gen(function* () {
+      const relayClient = yield* ManagedRelay.ManagedRelayClient;
+      const loaded = yield* relayClient.getUserSettings({ clerkToken: "clerk-token" });
+      expect(loaded.revision).toBe(1);
+
+      const saved = yield* relayClient.putUserSettings({
+        clerkToken: "clerk-token",
+        payload: { settings: { chatWidth: "narrow" }, expectedRevision: 1 },
+      });
+      expect(saved.revision).toBe(2);
+
+      const conflict = yield* relayClient
+        .putUserSettings({
+          clerkToken: "clerk-token",
+          payload: { settings: { chatWidth: "comfortable" }, expectedRevision: 0 },
+        })
+        .pipe(Effect.flip);
+      expect(conflict).toMatchObject({
+        _tag: "ManagedRelayRequestFailedError",
+        relayError: {
+          _tag: "RelayUserSettingsConflictError",
+          current: { revision: 2 },
+        },
+      });
+      expect(requests).toHaveLength(3);
+    }).pipe(Effect.provide(layerManagedRelayTest(fetchFn)));
+  });
 });

@@ -3,6 +3,25 @@ import { AsyncResult, Atom } from "effect/reactivity";
 
 import * as MobilePreferences from "../persistence/mobile-preferences";
 import * as Runtime from "../lib/runtime";
+import { appAtomRegistry } from "./atom-registry";
+
+type MobilePreferencesSavedListener = (saved: MobilePreferences.Preferences) => void;
+const mobilePreferencesSavedListeners = new Set<MobilePreferencesSavedListener>();
+
+export function subscribeMobilePreferencesSaved(
+  listener: MobilePreferencesSavedListener,
+): () => void {
+  mobilePreferencesSavedListeners.add(listener);
+  return () => {
+    mobilePreferencesSavedListeners.delete(listener);
+  };
+}
+
+function emitMobilePreferencesSaved(saved: MobilePreferences.Preferences): void {
+  for (const listener of mobilePreferencesSavedListeners) {
+    listener(saved);
+  }
+}
 
 interface OptimisticPreferences {
   readonly values: Partial<MobilePreferences.Preferences>;
@@ -98,6 +117,7 @@ export function createMobilePreferencesState(
                   Record<keyof MobilePreferences.Preferences, number>
                 >,
               });
+              emitMobilePreferencesSaved(saved);
             }),
           ),
           Effect.tapError(() =>
@@ -126,7 +146,7 @@ export function createMobilePreferencesState(
     )
     .pipe(Atom.keepAlive, Atom.withLabel("mobile:preferences:update"));
 
-  return { preferencesAtom, updatePreferencesAtom } as const;
+  return { preferencesAtom, updatePreferencesAtom, confirmedPreferencesAtom } as const;
 }
 
 const mobilePreferencesRuntime = Atom.runtime(Runtime.layer);
@@ -134,3 +154,22 @@ const mobilePreferencesState = createMobilePreferencesState(mobilePreferencesRun
 
 export const mobilePreferencesAtom = mobilePreferencesState.preferencesAtom;
 export const updateMobilePreferencesAtom = mobilePreferencesState.updatePreferencesAtom;
+
+/** Persist remote-synced mobile preferences locally without triggering another relay push. */
+export async function applyRemoteMobilePreferences(
+  patch: Partial<MobilePreferences.Preferences>,
+): Promise<MobilePreferences.Preferences> {
+  const saved = await Runtime.runtime.runPromise(
+    MobilePreferences.MobilePreferencesStore.pipe(
+      Effect.flatMap((store) => store.savePatch(patch)),
+    ),
+  );
+  appAtomRegistry.set(mobilePreferencesState.confirmedPreferencesAtom, saved);
+  return saved;
+}
+
+export async function loadLocalMobilePreferences(): Promise<MobilePreferences.Preferences> {
+  return Runtime.runtime.runPromise(
+    MobilePreferences.MobilePreferencesStore.pipe(Effect.flatMap((store) => store.load)),
+  );
+}

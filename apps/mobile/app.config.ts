@@ -83,7 +83,7 @@ const VARIANT_CONFIG = {
     scheme: "t3code-dev",
     iosBundleIdentifier: "ai.kilne.mobile.dev",
     androidPackage: "ai.kilne.mobile.dev",
-    relyingParty: "clerk.t3.codes",
+    relyingParty: "gorgeous-jaguar-8418.clerk.accounts.dev",
     assets: DEVELOPMENT_ASSETS,
   },
   preview: {
@@ -91,7 +91,7 @@ const VARIANT_CONFIG = {
     scheme: "t3code-preview",
     iosBundleIdentifier: "ai.kilne.mobile.preview",
     androidPackage: "ai.kilne.mobile.preview",
-    relyingParty: "clerk.t3.codes",
+    relyingParty: "gorgeous-jaguar-8418.clerk.accounts.dev",
     assets: PREVIEW_ASSETS,
   },
   production: {

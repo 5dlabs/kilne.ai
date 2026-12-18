@@ -56,6 +56,11 @@ vi.mock("../agent-awareness/remoteRegistration", () => ({
   unregisterAgentAwarenessDeviceForCurrentUser: vi.fn(),
 }));
 
+vi.mock("./userSettingsSync", () => ({
+  activateMobileUserSettingsSync: vi.fn(),
+  deactivateMobileUserSettingsSync: vi.fn(),
+}));
+
 type ClerkListener = (resources: { readonly user: { readonly id: string } | null }) => void;
 
 function fakeClerk() {

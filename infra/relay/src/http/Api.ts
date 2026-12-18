@@ -51,6 +51,8 @@ import {
   type RelayManagedEndpointOrigin,
   RelayManagedEndpointRecoveryProofPayload,
   type RelayDpopAccessTokenScope,
+  RelayUserSettingsConflictError,
+  RelayUserSettingsTooLargeError,
   RelayInternalError,
 } from "@t3tools/contracts/relay";
 import {
@@ -79,6 +81,7 @@ import * as ManagedEndpointAllocations from "../environments/ManagedEndpointAllo
 import * as EnvironmentPublishSignatures from "../environments/EnvironmentPublishSignatures.ts";
 import * as MobileRegistrations from "../agentActivity/MobileRegistrations.ts";
 import * as T3ChatAccounts from "../t3chat/T3ChatAccounts.ts";
+import * as UserSettings from "../userSettings/UserSettings.ts";
 import { withSpanAttributes } from "../observability.ts";
 import { isRelayHookPath, redactRelayHookUrl } from "../hooks/HookForwarder.ts";
 import * as RelayDb from "../db.ts";
@@ -814,6 +817,7 @@ export const layerClientApi = HttpApiBuilder.group(
     const devices = yield* Devices.Devices;
     const t3Chat = yield* T3ChatAccounts.T3ChatAccounts;
     const tunnelLimits = yield* ManagedTunnelLimits.ManagedTunnelLimits;
+    const userSettings = yield* UserSettings.UserSettings;
     return handlers
       .handle(
         "listEnvironments",
@@ -1021,6 +1025,48 @@ export const layerClientApi = HttpApiBuilder.group(
             .pipe(Effect.catch(() => relayInternalErrorResponse("upstream_unavailable")));
           return { ok: true };
         }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "getUserSettings",
+        Effect.fn("relay.api.client.getUserSettings")(function* () {
+          yield* appendRelayCredentialResponseHeaders;
+          const { userId } = yield* RelayClientPrincipal;
+          return yield* userSettings.get({ userId });
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "putUserSettings",
+        Effect.fn("relay.api.client.putUserSettings")(
+          function* (args) {
+            yield* appendRelayCredentialResponseHeaders;
+            const { userId } = yield* RelayClientPrincipal;
+            return yield* userSettings.put({
+              userId,
+              settings: args.payload.settings,
+              ...(args.payload.sharedServerDefaults === undefined
+                ? {}
+                : { sharedServerDefaults: args.payload.sharedServerDefaults }),
+              ...(args.payload.expectedRevision === undefined
+                ? {}
+                : { expectedRevision: args.payload.expectedRevision }),
+            });
+          },
+          mapErrorTags({
+            UserSettingsRevisionConflictError: (error, traceId) =>
+              new RelayUserSettingsConflictError({
+                code: "user_settings_conflict",
+                current: error.current,
+                traceId,
+              }),
+            UserSettingsTooLargeError: (error, traceId) =>
+              new RelayUserSettingsTooLargeError({
+                code: "user_settings_too_large",
+                maxBytes: error.maxBytes,
+                traceId,
+              }),
+          }),
+          mapRelayCommonApiErrors("not_authorized"),
+        ),
       );
   }),
 );
@@ -1481,6 +1527,7 @@ const RelayCommonPersistenceError = Schema.Union([
   DeliveryAttempts.DeliveryAttemptRecordPersistenceError,
   EnvironmentLinks.EnvironmentLinkEnvironmentLookupPersistenceError,
   HookInbox.HookInboxError,
+  UserSettings.UserSettingsPersistenceError,
 ]);
 type RelayCommonPersistenceError = typeof RelayCommonPersistenceError.Type;
 const isRelayCommonPersistenceError = Schema.is(RelayCommonPersistenceError);

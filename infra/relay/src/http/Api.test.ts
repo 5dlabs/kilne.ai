@@ -67,6 +67,7 @@ import * as ManagedTunnelLimits from "../environments/ManagedTunnelLimits.ts";
 import * as AgentActivityPublisher from "../agentActivity/AgentActivityPublisher.ts";
 import * as EnvironmentPublishSignatures from "../environments/EnvironmentPublishSignatures.ts";
 import * as T3ChatAccounts from "../t3chat/T3ChatAccounts.ts";
+import * as UserSettings from "../userSettings/UserSettings.ts";
 
 vi.mock("@clerk/backend", () => ({
   createClerkClient: vi.fn(),
@@ -131,6 +132,7 @@ describe("managed endpoint provisioning errors", () => {
           Layer.mock(Devices.Devices, {}),
           Layer.mock(T3ChatAccounts.T3ChatAccounts, { available: false }),
           Layer.mock(ManagedTunnelLimits.ManagedTunnelLimits, {}),
+          Layer.mock(UserSettings.UserSettings, {}),
         ),
       ),
       Layer.provideMerge(
@@ -243,6 +245,7 @@ describe("device listing compatibility", () => {
           }),
           Layer.mock(T3ChatAccounts.T3ChatAccounts, { available: false }),
           Layer.mock(ManagedTunnelLimits.ManagedTunnelLimits, {}),
+          Layer.mock(UserSettings.UserSettings, {}),
         ),
       ),
       Layer.provideMerge(
@@ -325,6 +328,7 @@ describe("Cloudflare rate-limit retry hint", () => {
           Layer.mock(Devices.Devices, {}),
           Layer.mock(T3ChatAccounts.T3ChatAccounts, { available: false }),
           Layer.mock(ManagedTunnelLimits.ManagedTunnelLimits, {}),
+          Layer.mock(UserSettings.UserSettings, {}),
         ),
       ),
       Layer.provideMerge(
@@ -383,6 +387,142 @@ describe("Cloudflare rate-limit retry hint", () => {
       expect(other.headers.get("retry-after")).toBeNull();
     }).pipe(Effect.scoped),
   );
+});
+
+describe("user settings HTTP endpoints", () => {
+  it.effect("reads settings and maps 409 conflict and 413 too-large responses", () => {
+    const handlers = RelayHttpApi.layerClientApi.pipe(
+      HttpRouter.provideRequest(
+        Layer.mergeAll(
+          Layer.mock(EnvironmentCredentials.EnvironmentCredentials, {}),
+          Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
+          Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
+          Layer.mock(RelayDb.RelayTransactions, {}),
+          Layer.mock(HookInbox.HookInbox, {}),
+        ),
+      ),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings),
+          NodeCryptoLayer.layer,
+          Layer.mock(RelayTokens.RelayTokens, { resolveDpopAccessTokenScopes: () => null }),
+          Layer.mock(EnvironmentLinker.EnvironmentLinker, {}),
+          Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
+          Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
+          Layer.mock(Devices.Devices, {}),
+          Layer.mock(T3ChatAccounts.T3ChatAccounts, { available: false }),
+          Layer.mock(ManagedTunnelLimits.ManagedTunnelLimits, {}),
+          Layer.mock(UserSettings.UserSettings, {
+            get: ({ userId }) => {
+              expect(userId).toBe("user-1");
+              return Effect.succeed({
+                revision: 2,
+                settings: { chatWidth: "wide" },
+                updatedAt: "2026-12-14T00:00:00.000Z",
+              });
+            },
+            put: (input) => {
+              if (input.expectedRevision === 1) {
+                return Effect.fail(
+                  new UserSettings.UserSettingsRevisionConflictError({
+                    current: {
+                      revision: 2,
+                      settings: { chatWidth: "wide" },
+                      updatedAt: "2026-12-14T00:00:00.000Z",
+                    },
+                  }),
+                );
+              }
+              return Effect.fail(
+                new UserSettings.UserSettingsTooLargeError({
+                  maxBytes: UserSettings.RELAY_USER_SETTINGS_MAX_BYTES,
+                  byteLength: UserSettings.RELAY_USER_SETTINGS_MAX_BYTES + 1,
+                }),
+              );
+            },
+          }),
+        ),
+      ),
+      Layer.provideMerge(
+        Layer.succeed(RelayClientAuth, {
+          clientBearer: (effect) =>
+            Effect.provideService(effect, RelayClientPrincipal, {
+              userId: "user-1",
+              token: "test-token",
+            }),
+        }),
+      ),
+    );
+    return Effect.gen(function* () {
+      const app = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          HttpRouter.toWebHandler(
+            HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.client)).pipe(
+              Layer.provide(handlers),
+              Layer.provide(HttpServer.layerServices),
+            ),
+            { disableLogger: true },
+          ),
+        ),
+        (app) => Effect.promise(() => app.dispose()),
+      );
+
+      const getRes = yield* Effect.promise(() =>
+        app.handler(
+          new Request("https://relay.example.test/v1/client/settings", {
+            headers: { authorization: "Bearer test-token" },
+          }),
+        ),
+      );
+      expect(getRes.status).toBe(200);
+      expect(getRes.headers.get("cache-control")).toBe("no-store");
+      expect(yield* Effect.promise(() => getRes.json())).toEqual({
+        revision: 2,
+        settings: { chatWidth: "wide" },
+        updatedAt: "2026-12-14T00:00:00.000Z",
+      });
+
+      const conflictRes = yield* Effect.promise(() =>
+        app.handler(
+          new Request("https://relay.example.test/v1/client/settings", {
+            method: "PUT",
+            headers: {
+              authorization: "Bearer test-token",
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ settings: {}, expectedRevision: 1 }),
+          }),
+        ),
+      );
+      expect(conflictRes.status).toBe(409);
+      const conflictBody = yield* Effect.promise(() => conflictRes.json());
+      expect(conflictBody).toMatchObject({
+        _tag: "RelayUserSettingsConflictError",
+        code: "user_settings_conflict",
+        current: { revision: 2 },
+      });
+
+      const tooLargeRes = yield* Effect.promise(() =>
+        app.handler(
+          new Request("https://relay.example.test/v1/client/settings", {
+            method: "PUT",
+            headers: {
+              authorization: "Bearer test-token",
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ settings: {} }),
+          }),
+        ),
+      );
+      expect(tooLargeRes.status).toBe(413);
+      const tooLargeBody = yield* Effect.promise(() => tooLargeRes.json());
+      expect(tooLargeBody).toMatchObject({
+        _tag: "RelayUserSettingsTooLargeError",
+        code: "user_settings_too_large",
+        maxBytes: UserSettings.RELAY_USER_SETTINGS_MAX_BYTES,
+      });
+    }).pipe(Effect.scoped);
+  });
 });
 
 describe("relay client authentication", () => {

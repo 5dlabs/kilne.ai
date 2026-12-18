@@ -431,6 +431,10 @@
       "types": "./src/state/vcs.ts",
       "default": "./src/state/vcs.ts"
     },
+    "./state/synced-user-settings": {
+      "types": "./src/state/syncedUserSettings.ts",
+      "default": "./src/state/syncedUserSettings.ts"
+    },
     "./work-log/user-input": {
       "types": "./src/work-log/userInput.ts",
       "default": "./src/work-log/userInput.ts"

@@ -24,6 +24,11 @@ vi.mock("../connection/catalog", () => ({
   },
 }));
 
+vi.mock("./userSettingsSync", () => ({
+  activateUserSettingsSync: vi.fn(),
+  deactivateUserSettingsSync: vi.fn(),
+}));
+
 afterEach(() => {
   deactivateManagedRelayAuthentication();
 });
