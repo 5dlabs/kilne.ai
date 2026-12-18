@@ -227,10 +227,15 @@ stages:
       - "native/libghostty-vt/**"
       - set: "ci_config"
     resources:
-      cpu: "6"
-      memory: "10Gi"
+      cpu: "4"
+      memory: "8Gi"
     timeout: "40m"
-    run: "bash ci/steps/test-web.sh 1/2,2/2"
+    run: |
+      rc=0
+      for shard in 1/2 2/2; do
+        bash ci/steps/test-web.sh "$shard" || rc=1
+      done
+      exit $rc
 
   - name: "test-server"
     kind: "run"
@@ -250,10 +255,12 @@ stages:
       - "evals/**"
       - set: "ci_config"
     resources:
-      cpu: "8"
-      memory: "12Gi"
+      cpu: "4"
+      memory: "8Gi"
     timeout: "45m"
-    run: "bash ci/steps/test-server.sh 1/4,2/4,3/4,4/4 /workspace/.ankra-run/artifacts/test-server"
+    run: |
+      bash ci/steps/test-server.sh 1/4,2/4 /workspace/.ankra-run/artifacts/test-server
+      bash ci/steps/test-server.sh 3/4,4/4 /workspace/.ankra-run/artifacts/test-server
 
   - name: "rust"
     kind: "run"
