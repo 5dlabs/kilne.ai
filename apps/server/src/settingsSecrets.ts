@@ -1,4 +1,5 @@
 import {
+  AnkraSettings,
   AntigravitySettings,
   ClaudeSettings,
   CloudSpeechCredentials,
@@ -55,6 +56,7 @@ const elevenLabsSecretFields = secretSettingsFields(ElevenLabsSettings);
 const liveKitVoiceSecretFields = secretSettingsFields(LiveKitVoiceSettings);
 const easDeviceHostSecretFields = secretSettingsFields(EasDeviceHostConfig);
 const simlockDeviceHostSecretFields = secretSettingsFields(SimlockDeviceHostConfig);
+const ankraSecretFields = secretSettingsFields(AnkraSettings);
 const encode = (value: string) => Buffer.from(value, "utf8").toString("base64url");
 
 export interface SettingsSecret {
@@ -268,6 +270,11 @@ function mapSecretFieldGroups(
       liveKitVoiceSecretFields,
       (field) => `voice-livekit-${field}`,
     ) as ServerSettings["liveKitVoice"],
+    ankra: mapFields(
+      settings.ankra,
+      ankraSecretFields,
+      (field) => `ankra-${field}`,
+    ) as ServerSettings["ankra"],
     providerInstances,
     sourceControlHosts,
     usageLimitSources,

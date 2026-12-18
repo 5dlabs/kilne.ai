@@ -574,6 +574,10 @@
     "./voiceEcho": {
       "types": "./src/voiceEcho.ts",
       "import": "./src/voiceEcho.ts"
+    },
+    "./ankraPipeline": {
+      "types": "./src/ankraPipeline.ts",
+      "import": "./src/ankraPipeline.ts"
     }
   },
   "scripts": {

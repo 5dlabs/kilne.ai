@@ -1,0 +1,1236 @@
+import { useAtomValue } from "@effect/atom-react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  ANKRA_IDLE_POLL_INTERVAL_MS,
+  isAnkraPipelineRunActive,
+  matchAnkraRepositoryToProject,
+} from "@t3tools/client-runtime/state/ankra-pipelines";
+import { AsyncResult } from "effect/reactivity";
+import {
+  type AnkraPipelineRunSummary,
+  type AnkraRepository,
+  EnvironmentId,
+} from "@t3tools/contracts";
+import { ankraPortalRepoUrl, normalizeAnkraStepTone } from "@t3tools/shared/ankraPipeline";
+import {
+  AlertTriangleIcon,
+  BotIcon,
+  CheckIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  GitBranchIcon,
+  GitCommitHorizontalIcon,
+  PlayIcon,
+  RotateCcwIcon,
+  SettingsIcon,
+  SquareIcon,
+  WorkflowIcon,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { useOpenLink } from "~/browser/useOpenLink";
+import { isElectron } from "~/env";
+import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import {
+  LAST_USED_PROJECT_STORAGE_KEY,
+  lastUsedProjectKeySchema,
+  resolveDefaultProjectRef,
+  useNewThreadHandler,
+} from "~/hooks/useHandleNewThread";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { cn } from "~/lib/utils";
+import { ankraPipelinesEnvironment } from "~/state/ankraPipelines";
+import { useProjects } from "~/state/entities";
+import { useEnvironments } from "~/state/environments";
+import { useEnvironmentQuery } from "~/state/query";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { writeHandoffToComposer } from "../pullRequest/usePullRequestActions";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { RefreshIcon } from "../ui/refresh-icon";
+import { ScrollArea } from "../ui/scroll-area";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { SidebarInset } from "../ui/sidebar";
+import { Skeleton } from "../ui/skeleton";
+import { toastManager } from "../ui/toast";
+import {
+  WorkspaceBreadcrumb,
+  WorkspaceBreadcrumbItem,
+  WorkspaceBreadcrumbSeparator,
+} from "../WorkspaceBreadcrumb";
+import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { AnkraDispatchDialog } from "./AnkraDispatchDialog";
+import { AnkraPipelineStatusIcon } from "./AnkraPipelineStatusIcon";
+import { AnkraRunExtrasTabs } from "./AnkraRunExtrasTabs";
+import { AnkraStageGraph } from "./AnkraStageGraph";
+import { AnkraStepLogsPanel } from "./AnkraStepLogsPanel";
+import {
+  type AnkraPipelineSearchPatch,
+  type AnkraPipelineTab,
+  ankraToneBadgeVariant,
+  buildFixPromptFromRun,
+  formatStepDuration,
+  isAnkraRunFailing,
+  isAnkraRunRunning,
+  pickDefaultStepForRun,
+  resolveAuthorityBannerInfo,
+  resolveInitialAnkraSelection,
+  validateAnkraPipelineSearch,
+} from "./pipelines.logic";
+
+const LIVE_RUNNING_POLL_MS = 3_000;
+const TRIGGER_OPTIONS = ["all", "pull_request", "push", "schedule", "manual", "rerun"] as const;
+const STATUS_OPTIONS = ["all", "queued", "running", "concluded", "blocked"] as const;
+
+const DETAIL_TABS: ReadonlyArray<{ readonly id: AnkraPipelineTab; readonly label: string }> = [
+  { id: "summary", label: "Summary" },
+  { id: "logs", label: "Jobs & Logs" },
+  { id: "artifacts", label: "Artifacts" },
+  { id: "tests", label: "Tests" },
+  { id: "findings", label: "Findings" },
+];
+
+function commandErrorMessage(cause: unknown): string {
+  if (cause instanceof Error && cause.message.trim().length > 0) {
+    return cause.message;
+  }
+  return "Pipeline action failed.";
+}
+
+export function PipelinesPage() {
+  const rawSearch = useSearch({ strict: false }) as Record<string, unknown>;
+  const search = validateAnkraPipelineSearch(rawSearch);
+  const navigate = useNavigate();
+  const openLink = useOpenLink(null);
+  const newThread = useNewThreadHandler();
+  const { environments } = useEnvironments();
+  const projects = useProjects();
+  const [lastUsedProjectKey] = useLocalStorage(
+    LAST_USED_PROJECT_STORAGE_KEY,
+    null,
+    lastUsedProjectKeySchema,
+  );
+  const [dispatchOpen, setDispatchOpen] = useState(false);
+  const [livePollingEnabled, setLivePollingEnabled] = useState(true);
+  const [copiedCommand, setCopiedCommand] = useState(false);
+  const [mutatingAction, setMutatingAction] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const defaultProjectRef = resolveDefaultProjectRef(projects, [], lastUsedProjectKey, true);
+  const activeProject =
+    defaultProjectRef !== null
+      ? (projects.find(
+          (project) =>
+            project.environmentId === defaultProjectRef.environmentId &&
+            project.id === defaultProjectRef.projectId,
+        ) ?? null)
+      : null;
+
+  const connectedEnvironments = environments.filter(
+    (environment) => environment.serverConfig !== null,
+  );
+  const candidateEnvironments =
+    connectedEnvironments.length > 0 ? connectedEnvironments : environments;
+
+  const selectedEnvironmentId: EnvironmentId | null =
+    (search.environmentId &&
+    candidateEnvironments.some((env) => env.environmentId === search.environmentId)
+      ? search.environmentId
+      : activeProject &&
+          candidateEnvironments.some((env) => env.environmentId === activeProject.environmentId)
+        ? activeProject.environmentId
+        : candidateEnvironments[0]?.environmentId) ?? null;
+
+  const updateSearch = (patch: AnkraPipelineSearchPatch) => {
+    const next: Record<string, unknown> = {
+      ...search,
+      ...patch,
+    };
+    const cleaned = validateAnkraPipelineSearch(next);
+    void navigate({
+      to: "/pipelines",
+      search: cleaned,
+      replace: true,
+    });
+  };
+
+  const repositoriesQuery = useEnvironmentQuery(
+    selectedEnvironmentId
+      ? ankraPipelinesEnvironment.listRepositories({
+          environmentId: selectedEnvironmentId,
+          input: {},
+        })
+      : null,
+  );
+
+  const repositories = repositoriesQuery.data?.repositories ?? [];
+  const configured = repositoriesQuery.data?.configured ?? true;
+  const isNotConfiguredFailure =
+    repositoriesQuery.failure !== null &&
+    typeof repositoriesQuery.failure === "object" &&
+    "reason" in repositoriesQuery.failure &&
+    repositoriesQuery.failure.reason === "not-configured";
+  const showUnconfiguredState =
+    selectedEnvironmentId !== null &&
+    ((repositoriesQuery.isSuccess && !configured) || isNotConfiguredFailure);
+
+  const selectedRepo: AnkraRepository | null = resolveInitialAnkraSelection({
+    repositories,
+    activeProject:
+      activeProject && activeProject.environmentId === selectedEnvironmentId ? activeProject : null,
+    requestedRepoId: search.repoId ?? null,
+  });
+
+  const runsQuery = useEnvironmentQuery(
+    selectedEnvironmentId && selectedRepo
+      ? ankraPipelinesEnvironment.listRuns({
+          environmentId: selectedEnvironmentId,
+          input: {
+            repositoryId: selectedRepo.id,
+            limit: 40,
+            ...(search.branch ? { branch: search.branch } : {}),
+            ...(search.trigger ? { trigger: search.trigger } : {}),
+            ...(search.status ? { status: search.status } : {}),
+          },
+        })
+      : null,
+  );
+
+  const runs = runsQuery.data?.runs ?? [];
+  const selectedRunSummary: AnkraPipelineRunSummary | null =
+    (search.runId ? runs.find((run) => run.id === search.runId) : undefined) ?? runs[0] ?? null;
+
+  const runDetailQuery = useEnvironmentQuery(
+    selectedEnvironmentId && selectedRepo && selectedRunSummary
+      ? ankraPipelinesEnvironment.getRun({
+          environmentId: selectedEnvironmentId,
+          input: {
+            repositoryId: selectedRepo.id,
+            runId: selectedRunSummary.id,
+          },
+        })
+      : null,
+  );
+
+  const authorityQuery = useEnvironmentQuery(
+    selectedEnvironmentId && selectedRepo && configured
+      ? ankraPipelinesEnvironment.listAuthorityRequests({
+          environmentId: selectedEnvironmentId,
+          input: {
+            repositoryId: selectedRepo.id,
+          },
+        })
+      : null,
+  );
+
+  const runDetail = runDetailQuery.data;
+  const activeTab: AnkraPipelineTab = search.tab ?? "summary";
+  const selectedStep = pickDefaultStepForRun(runDetail, search.stepId ?? null);
+
+  const stepLogsQuery = useEnvironmentQuery(
+    selectedEnvironmentId &&
+      selectedRepo &&
+      selectedRunSummary &&
+      selectedStep &&
+      activeTab === "logs"
+      ? ankraPipelinesEnvironment.getStepLogs({
+          environmentId: selectedEnvironmentId,
+          input: {
+            repositoryId: selectedRepo.id,
+            runId: selectedRunSummary.id,
+            stepId: selectedStep.id,
+          },
+        })
+      : null,
+  );
+
+  const extrasNeeded =
+    activeTab === "artifacts" || activeTab === "tests" || activeTab === "findings";
+  const runExtrasQuery = useEnvironmentQuery(
+    selectedEnvironmentId && selectedRepo && selectedRunSummary && extrasNeeded
+      ? ankraPipelinesEnvironment.getRunExtras({
+          environmentId: selectedEnvironmentId,
+          input: {
+            repositoryId: selectedRepo.id,
+            runId: selectedRunSummary.id,
+          },
+        })
+      : null,
+  );
+
+  const canDispatch = useAtomValue(
+    ankraPipelinesEnvironment.dispatchRun.permissionAtom(selectedEnvironmentId),
+  );
+  const canRerun = useAtomValue(
+    ankraPipelinesEnvironment.rerun.permissionAtom(selectedEnvironmentId),
+  );
+  const canCancel = useAtomValue(
+    ankraPipelinesEnvironment.cancel.permissionAtom(selectedEnvironmentId),
+  );
+
+  const runDispatch = useAtomCommand(ankraPipelinesEnvironment.dispatchRun);
+  const runRerun = useAtomCommand(ankraPipelinesEnvironment.rerun);
+  const runCancel = useAtomCommand(ankraPipelinesEnvironment.cancel);
+
+  const anyRunActive =
+    runs.some((run) => isAnkraPipelineRunActive(run.status)) ||
+    (runDetail !== null && isAnkraPipelineRunActive(runDetail.status));
+  const selectedRunActive = isAnkraRunRunning(runDetail?.status ?? selectedRunSummary?.status);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives live elapsed duration timers while active pipeline runs are displayed
+  useEffect(() => {
+    if (!anyRunActive) return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1_000);
+    return () => window.clearInterval(timer);
+  }, [anyRunActive]);
+
+  const refreshAll = () => {
+    repositoriesQuery.refresh();
+    runsQuery.refresh();
+    runDetailQuery.refresh();
+    authorityQuery.refresh();
+    if (activeTab === "logs") {
+      stepLogsQuery.refresh();
+    }
+    if (extrasNeeded) {
+      runExtrasQuery.refresh();
+    }
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls active runs every 3s and idle runs every 30s
+  useEffect(() => {
+    if (!livePollingEnabled || !selectedEnvironmentId || !selectedRepo || showUnconfiguredState) {
+      return;
+    }
+    const intervalMs = anyRunActive ? LIVE_RUNNING_POLL_MS : ANKRA_IDLE_POLL_INTERVAL_MS;
+    const timer = window.setInterval(() => {
+      runsQuery.refresh();
+      runDetailQuery.refresh();
+      authorityQuery.refresh();
+      if (activeTab === "logs") {
+        stepLogsQuery.refresh();
+      }
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [
+    activeTab,
+    anyRunActive,
+    authorityQuery,
+    livePollingEnabled,
+    runDetailQuery,
+    runsQuery,
+    selectedEnvironmentId,
+    selectedRepo,
+    showUnconfiguredState,
+    stepLogsQuery,
+  ]);
+
+  const handleDispatch = async (input: {
+    readonly repositoryId: string;
+    readonly ref?: string;
+    readonly headSha?: string;
+    readonly fullRun?: boolean;
+    readonly reason?: string;
+  }) => {
+    if (!selectedEnvironmentId) {
+      return { ok: false as const, error: "No connected environment selected." };
+    }
+    const result = await runDispatch({
+      environmentId: selectedEnvironmentId,
+      input,
+    });
+    if (AsyncResult.isSuccess(result)) {
+      updateSearch({
+        repoId: result.value.repositoryId,
+        runId: result.value.id,
+        tab: "summary",
+      });
+      toastManager.add({
+        type: "success",
+        title: `Dispatched run #${result.value.runNumber}`,
+      });
+      return { ok: true as const, run: result.value };
+    }
+    const causeError =
+      result._tag === "Failure"
+        ? commandErrorMessage(result.cause)
+        : "Failed to dispatch workflow.";
+    return { ok: false as const, error: causeError };
+  };
+
+  const handleRerun = async (failedOnly: boolean) => {
+    if (!selectedEnvironmentId || !selectedRepo || !selectedRunSummary || mutatingAction !== null) {
+      return;
+    }
+    setMutatingAction(failedOnly ? "rerun-failed" : "rerun-all");
+    const result = await runRerun({
+      environmentId: selectedEnvironmentId,
+      input: {
+        repositoryId: selectedRepo.id,
+        runId: selectedRunSummary.id,
+        failedOnly,
+      },
+    });
+    setMutatingAction(null);
+    if (AsyncResult.isSuccess(result)) {
+      updateSearch({ runId: result.value.id, tab: "summary" });
+      toastManager.add({
+        type: "success",
+        title: failedOnly
+          ? `Rerunning failed steps (#${result.value.runNumber})`
+          : `Rerunning all steps (#${result.value.runNumber})`,
+      });
+    }
+  };
+
+  const handleCancel = async () => {
+    if (!selectedEnvironmentId || !selectedRepo || !selectedRunSummary || mutatingAction !== null) {
+      return;
+    }
+    setMutatingAction("cancel");
+    const result = await runCancel({
+      environmentId: selectedEnvironmentId,
+      input: {
+        repositoryId: selectedRepo.id,
+        runId: selectedRunSummary.id,
+      },
+    });
+    setMutatingAction(null);
+    if (AsyncResult.isSuccess(result)) {
+      toastManager.add({
+        type: "info",
+        title: `Cancelled run #${selectedRunSummary.runNumber}`,
+      });
+    }
+  };
+
+  const handleSendFailureToAgent = async () => {
+    if (!selectedRunSummary) return;
+    const prompt = buildFixPromptFromRun(
+      selectedRepo,
+      selectedRunSummary,
+      selectedStep,
+      stepLogsQuery.data?.lines ?? [],
+    );
+
+    const envProjects = selectedEnvironmentId
+      ? projects.filter(
+          (project) =>
+            project.environmentId === selectedEnvironmentId && project.archivedAt == null,
+        )
+      : [];
+    const matchedProject =
+      (selectedRepo ? matchAnkraRepositoryToProject([selectedRepo], activeProject) : null) !==
+        null && activeProject?.environmentId === selectedEnvironmentId
+        ? activeProject
+        : (envProjects.find(
+            (project) =>
+              selectedRepo !== null &&
+              matchAnkraRepositoryToProject([selectedRepo], project) !== null,
+          ) ??
+          envProjects[0] ??
+          null);
+
+    if (matchedProject) {
+      const session = await newThread(
+        scopeProjectRef(matchedProject.environmentId, matchedProject.id),
+        selectedRunSummary.headBranch ? { branch: selectedRunSummary.headBranch } : undefined,
+      ).then(
+        (res) => res,
+        () => null,
+      );
+      if (session !== null) {
+        writeHandoffToComposer(session.draftId, { prompt });
+        toastManager.add({
+          type: "success",
+          title: "Failure details added to composer",
+          description: `Opened a draft thread in ${matchedProject.title}.`,
+        });
+        return;
+      }
+    }
+
+    const copied = await writeTextToClipboard(prompt, "pipeline failure prompt").catch(() => false);
+    toastManager.add({
+      type: copied ? "success" : "error",
+      title: copied ? "Copied failure summary" : "Could not open a Kiln thread",
+      description: copied
+        ? "No matching project thread could be opened, so the prompt was copied to your clipboard."
+        : "Open a project in Kiln or copy the step logs manually.",
+    });
+  };
+
+  const handleCopyApproveCommand = (command: string) => {
+    void writeTextToClipboard(command, "Ankra approve command").then((ok) => {
+      if (!ok) return;
+      setCopiedCommand(true);
+      toastManager.add({ type: "success", title: "Copied approve command" });
+      window.setTimeout(() => setCopiedCommand(false), 2_000);
+    });
+  };
+
+  const authorityBanner = resolveAuthorityBannerInfo({
+    run: runDetail ?? selectedRunSummary,
+    authorityRequests: authorityQuery.data?.requests ?? [],
+    repositoryId: selectedRepo?.id ?? null,
+  });
+
+  const portalBaseUrl = repositoriesQuery.data?.baseUrl ?? "https://platform.ankra.app";
+  const isRefreshing =
+    repositoriesQuery.isPending ||
+    runsQuery.isPending ||
+    runDetailQuery.isPending ||
+    stepLogsQuery.isPending ||
+    runExtrasQuery.isPending;
+
+  const hasFailedSteps = (runDetail?.steps ?? []).some(
+    (step) => normalizeAnkraStepTone(step.status, step.outcome).tone === "failure",
+  );
+  const canSendFailure =
+    selectedRunSummary !== null && (isAnkraRunFailing(selectedRunSummary) || hasFailedSteps);
+
+  const selectedRunTone = selectedRunSummary
+    ? normalizeAnkraStepTone(
+        runDetail?.status ?? selectedRunSummary.status,
+        runDetail?.outcome ?? selectedRunSummary.outcome,
+      )
+    : null;
+
+  const extrasCounts = {
+    artifacts: runExtrasQuery.data?.artifacts.length,
+    tests: runExtrasQuery.data?.tests?.counts.total,
+    findings: runExtrasQuery.data?.findings.length,
+  };
+
+  return (
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
+        <WorkspacePageHeader electron={isElectron} className="border-b border-border">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <WorkspaceBreadcrumb ariaLabel="Pipelines breadcrumb" className="min-w-0">
+              <WorkspaceBreadcrumbItem>
+                <span className="inline-flex items-center gap-1.5">
+                  <WorkflowIcon className="size-4 text-muted-foreground" />
+                  <span>Pipelines</span>
+                </span>
+              </WorkspaceBreadcrumbItem>
+
+              {candidateEnvironments.length > 1 && selectedEnvironmentId ? (
+                <>
+                  <WorkspaceBreadcrumbSeparator />
+                  <WorkspaceBreadcrumbItem>
+                    <Select
+                      value={selectedEnvironmentId}
+                      onValueChange={(value) => {
+                        if (!value) return;
+                        updateSearch({
+                          environmentId: EnvironmentId.make(value),
+                          repoId: undefined,
+                          runId: undefined,
+                          stepId: undefined,
+                        });
+                      }}
+                    >
+                      <SelectTrigger
+                        aria-label="Pipeline environment"
+                        size="compact"
+                        variant="ghost"
+                        className="w-auto min-w-0"
+                      >
+                        <SelectValue>
+                          {candidateEnvironments.find(
+                            (env) => env.environmentId === selectedEnvironmentId,
+                          )?.label ?? selectedEnvironmentId}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup align="start">
+                        {candidateEnvironments.map((environment) => (
+                          <SelectItem
+                            key={environment.environmentId}
+                            value={environment.environmentId}
+                          >
+                            {environment.label}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                  </WorkspaceBreadcrumbItem>
+                </>
+              ) : null}
+
+              {selectedRepo ? (
+                <>
+                  <WorkspaceBreadcrumbSeparator />
+                  <WorkspaceBreadcrumbItem className="min-w-0">
+                    <Select
+                      value={selectedRepo.id}
+                      onValueChange={(value) => {
+                        if (!value) return;
+                        updateSearch({ repoId: value, runId: undefined, stepId: undefined });
+                      }}
+                    >
+                      <SelectTrigger
+                        aria-label="Ankra repository"
+                        size="compact"
+                        variant="ghost"
+                        className="w-auto min-w-0"
+                      >
+                        <SelectValue>
+                          {selectedRepo.owner}/{selectedRepo.name}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup align="start">
+                        {repositories.map((repo) => (
+                          <SelectItem key={repo.id} value={repo.id}>
+                            {repo.owner}/{repo.name}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                  </WorkspaceBreadcrumbItem>
+                </>
+              ) : null}
+            </WorkspaceBreadcrumb>
+
+            {selectedRepo ? (
+              <div className="hidden items-center gap-1.5 md:flex">
+                <Badge variant="outline" size="sm">
+                  {selectedRepo.defaultBranch}
+                </Badge>
+                {selectedRepo.clusterId ? (
+                  <Badge variant="secondary" size="sm">
+                    {selectedRepo.clusterId}
+                  </Badge>
+                ) : null}
+                {selectedRepo.mergeTrainEnabled ? (
+                  <Badge variant="info" size="sm">
+                    Merge train
+                  </Badge>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="ms-auto flex shrink-0 items-center gap-2">
+              {selectedRepo && !showUnconfiguredState ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant={livePollingEnabled ? "secondary" : "outline"}
+                  aria-pressed={livePollingEnabled}
+                  data-ankra-polling-indicator=""
+                  onClick={() => setLivePollingEnabled((enabled) => !enabled)}
+                >
+                  {livePollingEnabled
+                    ? anyRunActive
+                      ? "Live · 3s"
+                      : "Auto · 30s"
+                    : "Polling paused"}
+                </Button>
+              ) : null}
+
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                aria-label="Refresh pipelines"
+                disabled={!selectedEnvironmentId}
+                onClick={refreshAll}
+              >
+                <RefreshIcon size="sm" refreshing={isRefreshing} />
+              </Button>
+
+              {selectedRepo && !showUnconfiguredState ? (
+                <>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    disabled={!canDispatch}
+                    onClick={() => setDispatchOpen(true)}
+                  >
+                    <PlayIcon />
+                    Dispatch workflow
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() =>
+                      void openLink(
+                        ankraPortalRepoUrl(
+                          portalBaseUrl,
+                          selectedRepo.id,
+                          selectedRepo.organisationId,
+                        ),
+                      )
+                    }
+                  >
+                    Open in Ankra
+                    <ExternalLinkIcon />
+                  </Button>
+                </>
+              ) : null}
+            </div>
+          </div>
+        </WorkspacePageHeader>
+
+        {selectedRepo && !showUnconfiguredState ? (
+          <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
+            <div className="w-48">
+              <Input
+                type="search"
+                size="compact"
+                aria-label="Filter runs by branch"
+                placeholder="Filter branch..."
+                value={search.branch ?? ""}
+                onChange={(event) =>
+                  updateSearch({
+                    branch: event.target.value.trim().length > 0 ? event.target.value : undefined,
+                    runId: undefined,
+                    stepId: undefined,
+                  })
+                }
+              />
+            </div>
+
+            <Select
+              value={search.trigger ?? "all"}
+              onValueChange={(value) =>
+                updateSearch({
+                  trigger: value && value !== "all" ? value : undefined,
+                  runId: undefined,
+                  stepId: undefined,
+                })
+              }
+            >
+              <SelectTrigger aria-label="Filter by trigger" size="compact" className="w-36 min-w-0">
+                <SelectValue>
+                  {search.trigger ? `Trigger: ${search.trigger}` : "All triggers"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="start">
+                {TRIGGER_OPTIONS.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {option === "all" ? "All triggers" : option}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+
+            <Select
+              value={search.status ?? "all"}
+              onValueChange={(value) =>
+                updateSearch({
+                  status: value && value !== "all" ? value : undefined,
+                  runId: undefined,
+                  stepId: undefined,
+                })
+              }
+            >
+              <SelectTrigger aria-label="Filter by status" size="compact" className="w-36 min-w-0">
+                <SelectValue>
+                  {search.status ? `Status: ${search.status}` : "All statuses"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="start">
+                {STATUS_OPTIONS.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {option === "all" ? "All statuses" : option}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+        ) : null}
+
+        {selectedEnvironmentId === null ? (
+          <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
+            Connect a T3 Code environment to inspect Ankra pipelines.
+          </div>
+        ) : showUnconfiguredState ? (
+          <div className="flex flex-1 items-center justify-center p-6">
+            <div className="max-w-md space-y-4 rounded-xl border border-border bg-card p-6 text-center">
+              <div className="mx-auto flex size-10 items-center justify-center rounded-full bg-warning-surface text-warning">
+                <SettingsIcon className="size-5" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="font-semibold text-base text-foreground">
+                  Configure Ankra Pipelines
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  Add an Ankra API token in Settings to inspect pipeline runs, live DAG stages,
+                  logs, and authority approvals.
+                </p>
+              </div>
+              <Button
+                type="button"
+                onClick={() => void navigate({ to: "/settings/source-control" })}
+              >
+                <SettingsIcon />
+                Configure Ankra Token in Settings
+              </Button>
+            </div>
+          </div>
+        ) : repositoriesQuery.error ? (
+          <div className="p-6">
+            <Alert variant="error">
+              <AlertTitle>Failed to load Ankra repositories</AlertTitle>
+              <AlertDescription>{repositoriesQuery.error}</AlertDescription>
+              <AlertAction>
+                <Button type="button" size="xs" variant="outline" onClick={refreshAll}>
+                  Retry
+                </Button>
+              </AlertAction>
+            </Alert>
+          </div>
+        ) : repositoriesQuery.isPending && repositories.length === 0 ? (
+          <div className="grid flex-1 grid-cols-1 gap-4 p-6 md:grid-cols-[20rem_1fr]">
+            <div className="space-y-2">
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-16 w-full" />
+            </div>
+            <Skeleton className="h-72 w-full" />
+          </div>
+        ) : repositories.length === 0 ? (
+          <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
+            No Ankra repositories found for this environment.
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {authorityBanner ? (
+              <div className="border-b border-border px-4 py-2.5">
+                <Alert variant="warning" data-ankra-authority-banner="">
+                  <AlertTriangleIcon />
+                  <AlertTitle>
+                    Authority approval required
+                    {authorityBanner.definitionId ? ` · ${authorityBanner.definitionId}` : ""}
+                  </AlertTitle>
+                  <AlertDescription>
+                    <div className="space-y-2">
+                      <p>{authorityBanner.reasonLabel}</p>
+                      {authorityBanner.sections.length > 0 ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-medium">Protected sections:</span>
+                          {authorityBanner.sections.map((section) => (
+                            <Badge key={section} variant="warning" size="sm">
+                              {section}
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : null}
+                      {authorityBanner.approveCommand ? (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          <code className="rounded bg-background/80 px-2 py-1 font-mono text-xs text-foreground">
+                            {authorityBanner.approveCommand}
+                          </code>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            onClick={() =>
+                              authorityBanner.approveCommand &&
+                              handleCopyApproveCommand(authorityBanner.approveCommand)
+                            }
+                          >
+                            {copiedCommand ? <CheckIcon /> : <CopyIcon />}
+                            {copiedCommand ? "Copied" : "Copy command"}
+                          </Button>
+                          {authorityBanner.portalUrl ? (
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="warning-outline"
+                              onClick={() =>
+                                authorityBanner.portalUrl &&
+                                void openLink(authorityBanner.portalUrl)
+                              }
+                            >
+                              Open in Ankra Approvals
+                              <ExternalLinkIcon />
+                            </Button>
+                          ) : null}
+                        </div>
+                      ) : authorityBanner.portalUrl ? (
+                        <div>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="warning-outline"
+                            onClick={() =>
+                              authorityBanner.portalUrl && void openLink(authorityBanner.portalUrl)
+                            }
+                          >
+                            Open in Ankra Approvals
+                            <ExternalLinkIcon />
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  </AlertDescription>
+                </Alert>
+              </div>
+            ) : null}
+
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
+              <aside className="flex max-h-64 shrink-0 flex-col border-b border-border md:max-h-none md:w-80 md:border-r md:border-b-0 lg:w-96">
+                <div className="flex items-center justify-between border-b border-border px-3 py-2 text-xs font-medium text-muted-foreground">
+                  <span>Runs ({runs.length})</span>
+                  {search.branch || search.trigger || search.status ? (
+                    <button
+                      type="button"
+                      className="cursor-pointer text-xs text-foreground hover:underline"
+                      onClick={() =>
+                        updateSearch({
+                          branch: undefined,
+                          trigger: undefined,
+                          status: undefined,
+                        })
+                      }
+                    >
+                      Clear filters
+                    </button>
+                  ) : null}
+                </div>
+
+                <ScrollArea className="min-h-0 flex-1">
+                  {runsQuery.error ? (
+                    <div className="p-3">
+                      <Alert variant="error">
+                        <AlertDescription>{runsQuery.error}</AlertDescription>
+                      </Alert>
+                    </div>
+                  ) : runsQuery.isPending && runs.length === 0 ? (
+                    <div className="space-y-2 p-3">
+                      <Skeleton className="h-14 w-full" />
+                      <Skeleton className="h-14 w-full" />
+                      <Skeleton className="h-14 w-full" />
+                    </div>
+                  ) : runs.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-muted-foreground">
+                      No pipeline runs matched these filters.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-border" data-ankra-runs-list="">
+                      {runs.map((run) => {
+                        const isSelected = run.id === selectedRunSummary?.id;
+                        const duration = formatStepDuration(run.startedAt, run.finishedAt, nowMs);
+                        const title =
+                          run.displayTitle ??
+                          (run.pullRequestNumber !== null
+                            ? `PR #${run.pullRequestNumber}`
+                            : `Run #${run.runNumber}`);
+
+                        return (
+                          <button
+                            key={run.id}
+                            type="button"
+                            data-ankra-run-item={run.id}
+                            aria-current={isSelected ? "true" : undefined}
+                            onClick={() =>
+                              updateSearch({
+                                runId: run.id,
+                                stepId: undefined,
+                              })
+                            }
+                            className={cn(
+                              "flex w-full cursor-pointer items-start gap-2.5 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                              isSelected ? "bg-accent/70" : "hover:bg-accent/35",
+                            )}
+                          >
+                            <div className="mt-0.5">
+                              <AnkraPipelineStatusIcon status={run.status} outcome={run.outcome} />
+                            </div>
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="min-w-0 flex-1 truncate font-medium text-xs text-foreground">
+                                  {title}
+                                </span>
+                                <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                                  #{run.runNumber}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                                <Badge variant="outline" size="sm">
+                                  {run.trigger}
+                                </Badge>
+                                {run.pullRequestNumber !== null ? (
+                                  <Badge variant="secondary" size="sm">
+                                    PR #{run.pullRequestNumber}
+                                  </Badge>
+                                ) : null}
+                                <span className="truncate font-mono">
+                                  {run.headBranch ?? run.triggerRef}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                                <span className="truncate font-mono">
+                                  {run.headSha.slice(0, 7)}
+                                  {run.requestedBy ? ` · ${run.requestedBy}` : ""}
+                                </span>
+                                {duration ? (
+                                  <span className="shrink-0 tabular-nums">{duration}</span>
+                                ) : null}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </ScrollArea>
+              </aside>
+
+              <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                {selectedRunSummary === null ? (
+                  <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
+                    Select a pipeline run to inspect its DAG stages, logs, and artifacts.
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex flex-col gap-3 border-b border-border px-4 py-3">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <AnkraPipelineStatusIcon
+                              status={runDetail?.status ?? selectedRunSummary.status}
+                              outcome={runDetail?.outcome ?? selectedRunSummary.outcome}
+                            />
+                            <h2 className="font-semibold text-base text-foreground">
+                              #{selectedRunSummary.runNumber} ·{" "}
+                              {selectedRunSummary.displayTitle ?? selectedRunSummary.triggerRef}
+                            </h2>
+                            {selectedRunTone ? (
+                              <Badge
+                                variant={ankraToneBadgeVariant(selectedRunTone.tone)}
+                                size="sm"
+                              >
+                                {selectedRunTone.label}
+                              </Badge>
+                            ) : null}
+                            {selectedRunSummary.authorityState ? (
+                              <Badge variant="warning" size="sm">
+                                {selectedRunSummary.authorityState}
+                              </Badge>
+                            ) : null}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                            <span className="inline-flex items-center gap-1 font-mono">
+                              <GitBranchIcon className="size-3.5" />
+                              {selectedRunSummary.headBranch ?? selectedRunSummary.triggerRef}
+                            </span>
+                            <span className="inline-flex items-center gap-1 font-mono">
+                              <GitCommitHorizontalIcon className="size-3.5" />
+                              {selectedRunSummary.headSha.slice(0, 7)}
+                            </span>
+                            <span>Trigger: {selectedRunSummary.trigger}</span>
+                            {selectedRunSummary.requestedBy ? (
+                              <span>By {selectedRunSummary.requestedBy}</span>
+                            ) : null}
+                            {formatStepDuration(
+                              selectedRunSummary.startedAt,
+                              selectedRunSummary.finishedAt,
+                              nowMs,
+                            ) ? (
+                              <span className="tabular-nums">
+                                Duration:{" "}
+                                {formatStepDuration(
+                                  selectedRunSummary.startedAt,
+                                  selectedRunSummary.finishedAt,
+                                  nowMs,
+                                )}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            disabled={
+                              !canRerun ||
+                              mutatingAction !== null ||
+                              selectedRunActive ||
+                              !hasFailedSteps
+                            }
+                            onClick={() => void handleRerun(true)}
+                          >
+                            <RotateCcwIcon />
+                            Rerun failed
+                          </Button>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            disabled={!canRerun || mutatingAction !== null || selectedRunActive}
+                            onClick={() => void handleRerun(false)}
+                          >
+                            <RotateCcwIcon />
+                            Rerun all
+                          </Button>
+                          {selectedRunActive ? (
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="destructive-outline"
+                              disabled={!canCancel || mutatingAction !== null}
+                              onClick={() => void handleCancel()}
+                            >
+                              <SquareIcon />
+                              Cancel
+                            </Button>
+                          ) : null}
+                          {canSendFailure ? (
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="default"
+                              onClick={() => void handleSendFailureToAgent()}
+                            >
+                              <BotIcon />
+                              Send failure to Kiln agent
+                            </Button>
+                          ) : null}
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => void openLink(selectedRunSummary.portalUrl)}
+                          >
+                            <ExternalLinkIcon />
+                            Portal
+                          </Button>
+                        </div>
+                      </div>
+
+                      {selectedRunSummary.errorMessage || runDetail?.fullRunMessage ? (
+                        <p className="rounded-md border border-error/30 bg-error-surface/50 px-3 py-1.5 text-xs text-error-foreground">
+                          {runDetail?.fullRunMessage ?? selectedRunSummary.errorMessage}
+                        </p>
+                      ) : null}
+
+                      <div
+                        role="tablist"
+                        aria-label="Pipeline run views"
+                        className="flex flex-wrap gap-1"
+                      >
+                        {DETAIL_TABS.map((tab) => {
+                          const isActive = activeTab === tab.id;
+                          const count =
+                            tab.id === "artifacts"
+                              ? extrasCounts.artifacts
+                              : tab.id === "tests"
+                                ? extrasCounts.tests
+                                : tab.id === "findings"
+                                  ? extrasCounts.findings
+                                  : undefined;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={isActive}
+                              onClick={() => updateSearch({ tab: tab.id })}
+                              className={cn(
+                                "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                                isActive
+                                  ? "bg-accent text-accent-foreground"
+                                  : "text-muted-foreground hover:bg-accent/40 hover:text-foreground",
+                              )}
+                            >
+                              <span>{tab.label}</span>
+                              {count !== undefined && count > 0 ? (
+                                <Badge variant="secondary" size="sm">
+                                  {count}
+                                </Badge>
+                              ) : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {activeTab === "logs" ? (
+                      <div className="flex min-h-0 flex-1 flex-col p-4">
+                        <AnkraStepLogsPanel
+                          steps={runDetail?.steps ?? []}
+                          selectedStepId={selectedStep?.id ?? null}
+                          onSelectStep={(stepId) => updateSearch({ stepId, tab: "logs" })}
+                          logs={stepLogsQuery.data}
+                          isPending={stepLogsQuery.isPending || runDetailQuery.isPending}
+                          error={stepLogsQuery.error}
+                          onRetry={() => stepLogsQuery.refresh()}
+                          nowMs={nowMs}
+                          isRunActive={selectedRunActive}
+                        />
+                      </div>
+                    ) : (
+                      <ScrollArea className="min-h-0 flex-1">
+                        <div className="p-4">
+                          {activeTab === "summary" ? (
+                            runDetailQuery.error ? (
+                              <Alert variant="error">
+                                <AlertTitle>Failed to load run details</AlertTitle>
+                                <AlertDescription>{runDetailQuery.error}</AlertDescription>
+                                <AlertAction>
+                                  <Button
+                                    type="button"
+                                    size="xs"
+                                    variant="outline"
+                                    onClick={() => runDetailQuery.refresh()}
+                                  >
+                                    Retry
+                                  </Button>
+                                </AlertAction>
+                              </Alert>
+                            ) : runDetailQuery.isPending && runDetail === null ? (
+                              <Skeleton className="h-52 w-full" />
+                            ) : (
+                              <AnkraStageGraph
+                                steps={runDetail?.steps ?? []}
+                                selectedStepId={selectedStep?.id ?? null}
+                                onSelectStep={(stepId) => updateSearch({ stepId, tab: "logs" })}
+                                nowMs={nowMs}
+                              />
+                            )
+                          ) : (
+                            <AnkraRunExtrasTabs
+                              activeTab={activeTab}
+                              extras={runExtrasQuery.data}
+                              steps={runDetail?.steps ?? []}
+                              isPending={runExtrasQuery.isPending}
+                              error={runExtrasQuery.error}
+                              onRetry={() => runExtrasQuery.refresh()}
+                              onJumpToStep={(stepId) => updateSearch({ stepId, tab: "logs" })}
+                            />
+                          )}
+                        </div>
+                      </ScrollArea>
+                    )}
+                  </>
+                )}
+              </main>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <AnkraDispatchDialog
+        open={dispatchOpen}
+        onOpenChange={setDispatchOpen}
+        repository={selectedRepo}
+        defaultRef={search.branch ?? selectedRepo?.defaultBranch ?? "main"}
+        canDispatch={canDispatch}
+        onDispatch={handleDispatch}
+      />
+    </SidebarInset>
+  );
+}

@@ -37,6 +37,7 @@ import {
   type ProviderChangeRequest,
   type PullRequestProviderApi,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
+import * as AnkraPipelineService from "../ankra/AnkraPipelineService.ts";
 import * as PullRequestProviderRegistry from "./PullRequestProviderRegistry.ts";
 import * as PullRequestService from "./PullRequestService.ts";
 import * as PullRequestReadCache from "./PullRequestReadCache.ts";
@@ -325,54 +326,60 @@ function makeService(input: {
   readonly providers: ReadonlyArray<PullRequestProviderApi>;
   readonly resolveHandle?: SourceControlProviderRegistry.SourceControlProviderRegistry["Service"]["resolveHandle"];
   readonly resolveRepositoryIdentity?: RepositoryIdentityResolver.RepositoryIdentityResolver["Service"]["resolve"];
+  readonly ankraFindPullRequestBuild?: AnkraPipelineService.AnkraPipelineServiceShape["findPullRequestBuild"];
   readonly onProjectRead?: () => void;
 }) {
   // Build in the test scope; per-call Effect.provide would close the marks database on service acquisition.
-  return Effect.flatMap(
-    Layer.build(
-      Layer.mergeAll(
-        Layer.mock(ServerSettingsService.ServerSettingsService)({
-          getSettings: Effect.succeed(input.settings ?? DEFAULT_SERVER_SETTINGS),
-        }),
-        Layer.succeed(
-          PullRequestProviderRegistry.PullRequestProviderRegistry,
-          PullRequestProviderRegistry.fromProviders(input.providers),
-        ),
-        Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-          resolveLink: () => undefined,
-          resolveHandle:
-            input.resolveHandle ?? (() => Effect.die("Unexpected provider refinement")),
-          get: (kind) =>
-            Effect.succeed(
-              kind === "forgejo" ? sshAliasHost : ({} as SourceControlProvider["Service"]),
-            ),
-        }),
-        Layer.mock(ProjectService.ProjectService)({
-          listShells: (options) =>
-            Effect.sync(() => {
-              input.onProjectRead?.();
-              return input.projects.filter(
-                (project) => options?.projectIds?.includes(project.id) ?? true,
-              );
-            }),
-          getShell: (projectId) =>
-            Effect.sync(() => {
-              input.onProjectRead?.();
-              return Option.fromNullishOr(input.projects.find((p) => p.id === projectId));
-            }),
-        }),
-        Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
-          resolve: input.resolveRepositoryIdentity ?? (() => Effect.succeed(null)),
-        }),
-        SourceControlRateLimit.layer,
-        PullRequestFilesViewed.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
-        Layer.effect(PullRequestReadCache.PullRequestReadCache, PullRequestReadCache.make).pipe(
-          Layer.provide(KeyValueStore.layerMemory),
-          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-        ),
-      ),
+  const baseDeps = Layer.mergeAll(
+    Layer.mock(ServerSettingsService.ServerSettingsService)({
+      getSettings: Effect.succeed(input.settings ?? DEFAULT_SERVER_SETTINGS),
+    }),
+    Layer.succeed(
+      PullRequestProviderRegistry.PullRequestProviderRegistry,
+      PullRequestProviderRegistry.fromProviders(input.providers),
     ),
-    (context) => Effect.provideContext(PullRequestService.make, context),
+    Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
+      resolveLink: () => undefined,
+      resolveHandle: input.resolveHandle ?? (() => Effect.die("Unexpected provider refinement")),
+      get: (kind) =>
+        Effect.succeed(
+          kind === "forgejo" ? sshAliasHost : ({} as SourceControlProvider["Service"]),
+        ),
+    }),
+    Layer.mock(ProjectService.ProjectService)({
+      listShells: (options) =>
+        Effect.sync(() => {
+          input.onProjectRead?.();
+          return input.projects.filter(
+            (project) => options?.projectIds?.includes(project.id) ?? true,
+          );
+        }),
+      getShell: (projectId) =>
+        Effect.sync(() => {
+          input.onProjectRead?.();
+          return Option.fromNullishOr(input.projects.find((p) => p.id === projectId));
+        }),
+    }),
+    Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
+      resolve: input.resolveRepositoryIdentity ?? (() => Effect.succeed(null)),
+    }),
+    SourceControlRateLimit.layer,
+    PullRequestFilesViewed.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+    Layer.effect(PullRequestReadCache.PullRequestReadCache, PullRequestReadCache.make).pipe(
+      Layer.provide(KeyValueStore.layerMemory),
+      Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    ),
+  );
+  const deps = input.ankraFindPullRequestBuild
+    ? Layer.merge(
+        baseDeps,
+        Layer.mock(AnkraPipelineService.AnkraPipelineService)({
+          findPullRequestBuild: input.ankraFindPullRequestBuild,
+        }),
+      )
+    : baseDeps;
+  return Effect.flatMap(Layer.build(deps), (context) =>
+    Effect.provideContext(PullRequestService.make, context),
   );
 }
 
@@ -5034,5 +5041,82 @@ it.effect.each(["expiry", "commit expiry", "cache hit", "commit cache hit", "ref
       assert.strictEqual(error._tag, "PullRequestOperationError");
       assert.strictEqual(error.reason, "not-found");
       assert.strictEqual(diffReads, 2);
+    }),
+);
+
+it.effect(
+  "enriches pull request detail with Ankra pipeline builds without failing when empty",
+  () =>
+    Effect.gen(function* () {
+      const projectShell = project({
+        id: "p1",
+        title: "web",
+        workspaceRoot: "/a",
+        repository: "acme/web",
+      });
+      const baseCr = { ...hostedChangeRequest("PR body"), number: 12 };
+
+      const serviceWithAnkra = yield* makeService({
+        projects: [projectShell],
+        providers: [
+          fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+            getChangeRequest: () =>
+              Effect.succeed({
+                ...baseCr,
+                headSha: "abc1234",
+              }),
+          }),
+        ],
+        ankraFindPullRequestBuild: () =>
+          Effect.succeed({
+            system: "Ankra",
+            name: "CI #42",
+            status: "success",
+            url: "https://platform.ankra.app/org/org-1/pipelines/repo-1/runs/run-42",
+            number: 42,
+            durationMs: 12000,
+            commit: "verified",
+            jobs: [
+              {
+                id: "step-1",
+                name: "Unit tests",
+                status: "success",
+                durationMs: 5000,
+                url: "https://platform.ankra.app/org/org-1/pipelines/repo-1/runs/run-42",
+              },
+            ],
+            jobsSource: "ci",
+            jobsDetail: null,
+          }),
+      });
+
+      const enriched = yield* serviceWithAnkra.detail({
+        projectId: "p1" as ProjectId,
+        repository: "acme/web",
+        number: 12,
+      });
+      assert.deepStrictEqual(
+        enriched.pipeline?.builds.map((b) => [b.system, b.commit]),
+        [["Ankra", "verified"]],
+      );
+      assert.strictEqual(enriched.pipeline?.headSha, "abc1234");
+      assert.strictEqual(enriched.pipeline?.builds[0]?.jobs.length, 1);
+
+      const serviceNullAnkra = yield* makeService({
+        projects: [projectShell],
+        providers: [
+          fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+            getChangeRequest: () => Effect.succeed(baseCr),
+          }),
+        ],
+        ankraFindPullRequestBuild: () => Effect.succeed(null),
+      });
+
+      const plain = yield* serviceNullAnkra.detail({
+        projectId: "p1" as ProjectId,
+        repository: "acme/web",
+        number: 12,
+      });
+      assert.isUndefined(plain.pipeline);
     }),
 );

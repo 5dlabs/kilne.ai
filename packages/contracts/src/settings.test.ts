@@ -7,18 +7,24 @@ import {
   ProviderInstanceEnvironment,
   ProviderInstanceId,
 } from "./providerInstance.ts";
+import { SecretProviderId } from "./secretReference.ts";
+import { secretReferencesInSettings } from "./settingsSecretValue.ts";
 import {
+  AnkraSettings,
   ClientSettingsSchema,
   ClientSettingsPatch,
   ClaudeSettings,
+  DEFAULT_ANKRA_BASE_URL,
   DEFAULT_SERVER_SETTINGS,
   globalIdleCompaction,
   idleCompactionPatch,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   requiredScopesForProjectMutation,
+  requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
+  secretSettingsFields,
   ServerSettings,
   ServerSettingsPatch,
   withIdleCompaction,
@@ -569,5 +575,56 @@ describe("superbotThreadId server setting", () => {
     expect(decodeServerSettingsPatch({ superbotThreadId: null })).toEqual({
       superbotThreadId: null,
     });
+  });
+});
+
+describe("ankra server settings", () => {
+  it("provides defaults and preserves literal and secret-reference tokens", () => {
+    expect(decodeServerSettings({}).ankra).toEqual({
+      enabled: true,
+      baseUrl: DEFAULT_ANKRA_BASE_URL,
+      apiToken: "",
+    });
+    expect(secretSettingsFields(AnkraSettings)).toEqual(["apiToken"]);
+
+    const reference = {
+      provider: SecretProviderId.make("personal"),
+      reference: "op://Private/Ankra/token",
+    };
+    const decoded = decodeServerSettings({
+      ankra: {
+        enabled: false,
+        baseUrl: " https://ankra.internal.example/ ",
+        apiToken: reference,
+      },
+    });
+    expect(decoded.ankra).toEqual({
+      enabled: false,
+      baseUrl: "https://ankra.internal.example/",
+      apiToken: reference,
+    });
+    expect(secretReferencesInSettings(AnkraSettings, decoded.ankra)).toEqual([
+      { field: "apiToken", key: undefined, reference },
+    ]);
+    expect(encodeServerSettings(decoded).ankra).toEqual(decoded.ankra);
+
+    expect(
+      decodeServerSettingsPatch({
+        ankra: { apiToken: reference },
+      }).ankra,
+    ).toEqual({ apiToken: reference });
+    expect(
+      decodeServerSettingsPatch({
+        ankra: { apiToken: " ankra_tok_123 " },
+      }).ankra,
+    ).toEqual({ apiToken: "ankra_tok_123" });
+  });
+
+  it("requires settings:write scope for ankra patches", () => {
+    expect(
+      requiredScopesForServerSettingsPatch({
+        ankra: { enabled: true, baseUrl: "https://platform.ankra.app", apiToken: "secret" },
+      }),
+    ).toEqual(["settings:write"]);
   });
 });

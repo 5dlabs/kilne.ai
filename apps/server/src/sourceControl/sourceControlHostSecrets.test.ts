@@ -163,6 +163,7 @@ it.effect("reads a collected reference again once it is invalidated", () =>
         maxLeaseMinutes: 60,
       },
     ];
+    cache.set("ankra#token", "stale");
     cache.set("cliproxy#key", "stale");
     cache.set("voice#key", "stale");
     cache.set("expo#token", "stale");
@@ -175,6 +176,11 @@ it.effect("reads a collected reference again once it is invalidated", () =>
     yield* invalidateSettingsSecrets(
       resolver,
       Effect.succeed({
+        ankra: {
+          enabled: true,
+          baseUrl: "https://platform.ankra.app",
+          apiToken: source("ankra#token"),
+        },
         sourceControlHosts: hosts,
         cloudSpeechCredentials: { openai: source("voice#key"), xai: "", openrouter: "" },
         elevenLabs: {
@@ -191,6 +197,7 @@ it.effect("reads a collected reference again once it is invalidated", () =>
         simlockDeviceHosts,
       }),
     );
+    assert.isFalse(cache.has("ankra#token"));
     assert.isFalse(cache.has("cliproxy#key"));
     assert.isFalse(cache.has("voice#key"));
     assert.isFalse(cache.has("expo#token"));

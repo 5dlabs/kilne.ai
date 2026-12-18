@@ -59,6 +59,7 @@ import { voiceRealtimeRouteLayer } from "./voice/voiceRealtimeRoute.ts";
 import { voiceSessionRouteLayer } from "./voice/voiceSessionRoute.ts";
 import * as ComputerSpaceRoutes from "./computer/ComputerSpaceRoutes.ts";
 import * as ComputerSpaceTargetResolver from "./computer/ComputerSpaceTargetResolver.ts";
+import * as AnkraPipelineService from "./ankra/AnkraPipelineService.ts";
 import * as PullRequestProviderRegistry from "./pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
@@ -431,12 +432,17 @@ const layerRepositoryIdentityResolver = Layer.effect(
   }),
 ).pipe(Layer.provide(layerSourceControlProviderRegistry), Layer.provide(ProcessRunner.layer));
 
+const layerAnkraPipelineService = AnkraPipelineService.layer.pipe(
+  Layer.provide(SecretResolver.layer),
+);
+
 const layerPullRequestService = PullRequestService.layer.pipe(
   Layer.provide(PullRequestProviderRegistry.layer),
   Layer.provide(PullRequestFilesViewed.layer),
   Layer.provide(PullRequestReadCache.layer),
   Layer.provide(layerSourceControlProviderRegistry),
   Layer.provide(SourceControlRateLimit.layer),
+  Layer.provide(layerAnkraPipelineService),
 );
 
 const layerGitManager = GitManager.layer.pipe(
@@ -912,6 +918,7 @@ const layerMakeRoutes = Layer.mergeAll(
   // Merged with the watch list because `pipe` takes a bounded number of steps.
   Layer.provide(
     Layer.mergeAll(
+      layerAnkraPipelineService,
       MemoryService.layer.pipe(
         Layer.provide(ProjectionStoreV2.layer),
         Layer.provide(layerServerSettings),

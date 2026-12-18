@@ -335,6 +335,10 @@
       "types": "./src/state/shell.ts",
       "default": "./src/state/shell.ts"
     },
+    "./state/ankra-pipelines": {
+      "types": "./src/state/ankraPipelines.ts",
+      "default": "./src/state/ankraPipelines.ts"
+    },
     "./state/source-control": {
       "types": "./src/state/sourceControl.ts",
       "default": "./src/state/sourceControl.ts"

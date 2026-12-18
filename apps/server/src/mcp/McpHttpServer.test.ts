@@ -6,6 +6,7 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AnkraPipelineError,
   DeviceId,
   DeviceOperationError,
   EnvironmentId,
@@ -42,6 +43,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 
+import * as AnkraPipelineService from "../ankra/AnkraPipelineService.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as ServerConfig from "../config.ts";
@@ -1728,4 +1730,69 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       expect(yield* other.listed).toEqual(["delegate_task", "preview_open", "schedule_task"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("executes Ankra read MCP tools through AnkraPipelineService and maps errors", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const result = yield* server
+      .callTool({
+        name: "ankra_list_runs",
+        arguments: { repositoryId: "repo-1", limit: 5 },
+      })
+      .pipe(
+        Effect.provideService(McpSchema.McpServerClient, client),
+        Effect.provideService(McpInvocationContext.McpInvocationContext, {
+          ...invocation,
+          capabilities: new Set(["orchestration"] as const),
+        }),
+      );
+    expect(result.isError).toBe(false);
+    expect(result.structuredContent).toEqual({ runs: [], nextCursor: null });
+
+    const errorResult = yield* server
+      .callTool({
+        name: "ankra_get_run",
+        arguments: { repositoryId: "repo-1", runId: "missing" },
+      })
+      .pipe(
+        Effect.provideService(McpSchema.McpServerClient, client),
+        Effect.provideService(McpInvocationContext.McpInvocationContext, {
+          ...invocation,
+          capabilities: new Set(["orchestration"] as const),
+        }),
+      );
+    expect(errorResult.isError).toBe(true);
+    const firstContent = errorResult.content[0];
+    expect(firstContent?.type).toBe("text");
+    expect(
+      firstContent?.type === "text" ? decodeJsonText(firstContent.text) : undefined,
+    ).toMatchObject({
+      code: "run_not_found",
+      message: "Run not found.",
+    });
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerAnkraToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(AnkraPipelineService.AnkraPipelineService)({
+              listRuns: () => Effect.succeed({ runs: [], nextCursor: null }),
+              getRun: () =>
+                Effect.fail(
+                  new AnkraPipelineError({
+                    operation: "getRun",
+                    reason: "not-found",
+                    detail: "Run not found.",
+                  }),
+                ),
+            }),
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    ),
+  ),
 );

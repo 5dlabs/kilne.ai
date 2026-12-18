@@ -6,6 +6,7 @@ import {
   type PullRequestGate,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import { ExternalLinkIcon, ShieldCheckIcon, WorkflowIcon, WrenchIcon } from "lucide-react";
@@ -13,6 +14,7 @@ import type { ReactNode } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
 
+import { extractAnkraRefFromUrl } from "../pipelines/pipelines.logic";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { failingCiChecks } from "./pullRequestDetail.logic";
@@ -142,12 +144,16 @@ function BuildStage({
   build,
   last,
   onOpen,
+  onOpenPipelines,
 }: {
   build: PullRequestBuild;
   last: boolean;
   onOpen: (url: string) => void;
+  onOpenPipelines: (target: { readonly repoId?: string; readonly runId?: string }) => void;
 }) {
   const number = build.number === undefined ? "Build" : `Build #${build.number}`;
+  const ankraRef = extractAnkraRefFromUrl(build.url);
+  const isAnkra = build.system.trim().toLowerCase() === "ankra" || ankraRef !== null;
   return (
     <Stage
       icon={<WorkflowIcon className="size-4" />}
@@ -156,6 +162,29 @@ function BuildStage({
       tone={build.commit === "mismatched" ? "warning" : STATUS_TONE[build.status]}
       last={last}
     >
+      {isAnkra ? (
+        <Row>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() => onOpenPipelines(ankraRef ?? {})}
+          >
+            <WorkflowIcon />
+            Open in Pipelines
+          </Button>
+          {build.url ? (
+            <button
+              type="button"
+              className="ms-auto inline-flex items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
+              onClick={() => build.url && onOpen(build.url)}
+            >
+              Open in {build.system}
+              <ExternalLinkIcon className="size-3" />
+            </button>
+          ) : null}
+        </Row>
+      ) : null}
       {build.jobs.map((job) => (
         <Row key={job.id}>
           <PullRequestCheckStatusIcon status={job.status} />
@@ -211,10 +240,21 @@ export function PullRequestChecksTab({
   fixChecksPending?: boolean;
 }) {
   const openLink = useOpenLink(threadRef);
+  const navigate = useNavigate();
   const pipeline = detail.pipeline;
   if (pipeline === undefined) return null;
   const definition = sourceControlClients.get(detail.provider);
   const open = (url: string) => void openLink(url);
+  const openInPipelines = (target: { readonly repoId?: string; readonly runId?: string }) => {
+    void navigate({
+      to: "/pipelines",
+      search: {
+        ...(target.repoId ? { repoId: target.repoId } : {}),
+        ...(target.runId ? { runId: target.runId } : {}),
+        ...(detail.headBranch ? { branch: detail.headBranch } : {}),
+      },
+    });
+  };
   const gates = gatesSummary(pipeline.gates);
   const inspector = pipeline.builds.find((build) => build.url !== null)?.url ?? null;
   const failing = failingCiChecks(detail);
@@ -250,6 +290,7 @@ export function PullRequestChecksTab({
               build={build}
               last={index === pipeline.builds.length - 1}
               onOpen={open}
+              onOpenPipelines={openInPipelines}
             />
           ))}
           {pipeline.buildsDetail ? (

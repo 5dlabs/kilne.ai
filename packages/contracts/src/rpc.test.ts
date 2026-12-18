@@ -2,6 +2,17 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
+import {
+  AnkraListAuthorityRequestsResult,
+  AnkraListRepositoriesResult,
+  AnkraListRunsResult,
+  AnkraPipelineError,
+  AnkraPipelineRunDetail,
+  AnkraPipelineRunExtrasResult,
+  AnkraPipelineStepLogsResult,
+} from "./ankraPipeline.ts";
+import { AuthSourceControlWriteScope } from "./auth.ts";
+import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 
@@ -43,5 +54,157 @@ describe("WebSocket RPC contracts", () => {
 
     expect(Exit.isSuccess(decode({ ...request, path: null }))).toBe(true);
     expect(Exit.isFailure(decode({ ...request, path: "/repo/.git/hooks" }))).toBe(true);
+  });
+
+  it("registers Ankra pipeline RPCs and round-trips tolerant run statuses", () => {
+    const expectedMethods = [
+      WS_METHODS.ankraListRepositories,
+      WS_METHODS.ankraListRuns,
+      WS_METHODS.ankraGetRun,
+      WS_METHODS.ankraGetStepLogs,
+      WS_METHODS.ankraGetRunExtras,
+      WS_METHODS.ankraListAuthorityRequests,
+      WS_METHODS.ankraDispatchRun,
+      WS_METHODS.ankraRerun,
+      WS_METHODS.ankraCancel,
+    ] as const;
+
+    for (const method of expectedMethods) {
+      expect(WsRpcGroup.requests.get(method)).toBeDefined();
+    }
+
+    const getRun = WsRpcGroup.requests.get(WS_METHODS.ankraGetRun);
+    if (getRun === undefined) throw new Error("ankra.getRun is not registered");
+    expect(getRun.successSchema).toBe(AnkraPipelineRunDetail);
+
+    const runCodec = Schema.toCodecJson(AnkraPipelineRunDetail);
+    const rawDetail: unknown = {
+      id: "run-id-1",
+      runId: "umbrella-1",
+      organisationId: "org-1",
+      repositoryId: "repo-1",
+      applicationId: null,
+      definitionId: "def-1",
+      runNumber: 42,
+      trigger: "pull_request",
+      triggerRef: "refs/pull/7/merge",
+      headSha: "abcdef123456",
+      baseSha: "123456abcdef",
+      pullRequestNumber: 7,
+      status: "future_ankra_status",
+      outcome: null,
+      errorClass: null,
+      errorMessage: null,
+      requestedBy: "github:octocat",
+      authorityState: "approved",
+      authorityDefinitionId: "def-1",
+      queuedAt: "2026-12-11T00:00:00Z",
+      startedAt: null,
+      finishedAt: null,
+      displayTitle: "CI check",
+      headBranch: "feat/ankra",
+      portalUrl: "https://platform.ankra.app/org/org-1/pipelines/repo-1/runs/run-id-1",
+      steps: [],
+      fullRunMessage: null,
+    };
+    const decodedRun = Schema.decodeUnknownSync(runCodec)(rawDetail);
+    expect(decodedRun.status).toBe("unknown");
+    expect(Schema.decodeSync(runCodec)(Schema.encodeSync(runCodec)(decodedRun))).toEqual(
+      decodedRun,
+    );
+
+    const reposCodec = Schema.toCodecJson(AnkraListRepositoriesResult);
+    const reposPayload: AnkraListRepositoriesResult = {
+      configured: true,
+      baseUrl: "https://platform.ankra.app",
+      authSource: "settings",
+      repositories: [
+        {
+          id: "repo-1",
+          organisationId: "org-1",
+          provider: "github",
+          owner: "5dlabs",
+          name: "kilne.ai",
+          credentialName: "github-app",
+          defaultBranch: "main",
+          applicationId: null,
+          clusterId: "cluster-1",
+          mergeTrainEnabled: true,
+          workspacesOnly: false,
+          updatedAt: "2026-12-11T00:00:00Z",
+        },
+      ],
+    };
+    expect(Schema.decodeSync(reposCodec)(Schema.encodeSync(reposCodec)(reposPayload))).toEqual(
+      reposPayload,
+    );
+
+    const logsCodec = Schema.toCodecJson(AnkraPipelineStepLogsResult);
+    const logsPayload: AnkraPipelineStepLogsResult = {
+      stepId: "step-1",
+      source: "stream",
+      lines: [{ seq: 1, line: "ok", stream: "stdout" }],
+      nextSeq: 2,
+      retentionExpired: false,
+      note: null,
+    };
+    expect(Schema.decodeSync(logsCodec)(Schema.encodeSync(logsCodec)(logsPayload))).toEqual(
+      logsPayload,
+    );
+
+    const extrasCodec = Schema.toCodecJson(AnkraPipelineRunExtrasResult);
+    const extrasPayload: AnkraPipelineRunExtrasResult = {
+      artifacts: [],
+      tests: {
+        runId: "run-id-1",
+        hasReports: true,
+        counts: { total: 10, passed: 9, failed: 1, skipped: 0, flaky: 0 },
+        durationMs: 1200,
+        failed: [{ name: "should pass", suite: "unit", durationMs: 42, message: "boom" }],
+      },
+      findings: [],
+    };
+    expect(Schema.decodeSync(extrasCodec)(Schema.encodeSync(extrasCodec)(extrasPayload))).toEqual(
+      extrasPayload,
+    );
+
+    const runsCodec = Schema.toCodecJson(AnkraListRunsResult);
+    expect(
+      Schema.decodeSync(runsCodec)(Schema.encodeSync(runsCodec)({ runs: [], nextCursor: null })),
+    ).toEqual({ runs: [], nextCursor: null });
+
+    const authorityCodec = Schema.toCodecJson(AnkraListAuthorityRequestsResult);
+    expect(
+      Schema.decodeSync(authorityCodec)(Schema.encodeSync(authorityCodec)({ requests: [] })),
+    ).toEqual({ requests: [] });
+
+    const errCodec = Schema.toCodecJson(AnkraPipelineError);
+    const err = new AnkraPipelineError({
+      operation: "getRun",
+      detail: "Not found",
+      reason: "not-found",
+      statusCode: 404,
+    });
+    expect(Schema.decodeSync(errCodec)(Schema.encodeSync(errCodec)(err)).message).toBe("Not found");
+  });
+
+  it("guards Ankra pipeline mutations behind source-control write scope", () => {
+    for (const method of [
+      WS_METHODS.ankraDispatchRun,
+      WS_METHODS.ankraRerun,
+      WS_METHODS.ankraCancel,
+    ]) {
+      expect(clientRpcRequiredScopes(method, {})).toEqual([AuthSourceControlWriteScope]);
+    }
+    for (const method of [
+      WS_METHODS.ankraListRepositories,
+      WS_METHODS.ankraListRuns,
+      WS_METHODS.ankraGetRun,
+      WS_METHODS.ankraGetStepLogs,
+      WS_METHODS.ankraGetRunExtras,
+      WS_METHODS.ankraListAuthorityRequests,
+    ]) {
+      expect(clientRpcRequiredScopes(method, {})).toEqual([]);
+    }
   });
 });
