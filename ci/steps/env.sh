@@ -50,6 +50,7 @@ if [ -n "${ANKRA_RUN_ID:-}" ] || [ "$REPO_ROOT" = "/workspace" ]; then
   export pnpm_config_cache_dir="$_ankra_cache/pnpm-metadata"
   export npm_config_cache="$_ankra_cache/npm"
   export ELECTRON_CACHE="$_ankra_cache/electron"
+  export electron_config_cache="$_ankra_cache/electron"
   export VP_BIN_DIR="$_ankra_tools/vp/node_modules/.bin"
   export VP_DATA_DIR="$_ankra_tools/vp-data"
   export VP_CACHE_DIR="$_ankra_cache/vp"

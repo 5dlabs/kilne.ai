@@ -48,6 +48,7 @@ defaults:
     pnpm_config_cache_dir: "/workspace/.ankra-run/cache/pnpm-metadata"
     npm_config_cache: "/workspace/.ankra-run/cache/npm"
     ELECTRON_CACHE: "/workspace/.ankra-run/cache/electron"
+    electron_config_cache: "/workspace/.ankra-run/cache/electron"
     VP_BIN_DIR: "/workspace/.ankra-run/tools/vp/node_modules/.bin"
     VP_DATA_DIR: "/workspace/.ankra-run/tools/vp-data"
     VP_CACHE_DIR: "/workspace/.ankra-run/cache/vp"
@@ -111,22 +112,18 @@ stages:
       memory: "4Gi"
     timeout: "20m"
     cache:
-      - name: "pnpm store"
-        key: "pnpm-v1-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}"
+      # Archiving the unpacked store and toolchain exhausted Ankra's 900s save budget.
+      - name: "pnpm metadata"
+        key: "pnpm-meta-v1-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}"
         paths:
-          - ".ankra-run/cache/pnpm-store"
           - ".ankra-run/cache/pnpm-metadata"
         restore_keys:
-          - "pnpm-v1-"
+          - "pnpm-meta-v1-"
         fallback: "none"
-      - name: "CI tools and Electron"
-        key: "tools-linux-v1-${{ hashFiles('pnpm-workspace.yaml', 'apps/desktop/package.json', 'ci/steps/install.sh') }}"
+      - name: "Electron runtime"
+        key: "electron-linux-v1-${{ hashFiles('apps/desktop/package.json') }}"
         paths:
-          - ".ankra-run/tools"
           - ".ankra-run/cache/electron"
-          - ".ankra-run/cache/npm"
-        restore_keys:
-          - "tools-linux-v1-"
         fallback: "none"
     run: "bash ci/steps/install.sh"
 
