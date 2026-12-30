@@ -1,3 +1,4 @@
+import { VOICE_MESSAGE_ID_PREFIX, VOICE_UTTERANCE_PREFIX } from "@t3tools/contracts";
 import { ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment, ChatFileAttachment } from "@t3tools/contracts/chatAttachment";
 import type {

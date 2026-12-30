@@ -1,3 +1,4 @@
+import type { ThreadListStatusFilter } from "../../persistence/mobile-preferences";
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
@@ -111,4 +112,30 @@ export function buildHomeListFilterMenuItems(
   }
 
   return items;
+}
+
+export interface HomeListFilterMenuStatus {
+  readonly value: ThreadListStatusFilter;
+  readonly label: string;
+}
+
+export const THREAD_LIST_STATUS_FILTER_OPTIONS: ReadonlyArray<HomeListFilterMenuStatus> = [
+  { value: "running", label: "Running" },
+  { value: "completed", label: "Completed" },
+  { value: "stopped", label: "Stopped" },
+  { value: "failed", label: "Failed" },
+];
+
+export function threadListStatusFilterLabel(
+  status: ThreadListStatusFilter,
+  resolve: MessageResolver = mSource,
+): string {
+  return resolve(
+    {
+      running: msg("Running"),
+      completed: msg("Completed"),
+      stopped: msg("Stopped"),
+      failed: msg("Failed"),
+    }[status],
+  );
 }

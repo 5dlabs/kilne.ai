@@ -138,19 +138,19 @@ export function secretProviderUses(
               id: `voice:livekit:${field}`,
               label:
                 field === "projectUrl"
-                  ? m(msg("Voice · LiveKit project URL"))
+                  ? mSource(msg("Voice · LiveKit project URL"))
                   : field === "apiKey"
-                    ? m(msg("Voice · LiveKit API key"))
+                    ? mSource(msg("Voice · LiveKit API key"))
                     : field === "apiSecret"
-                      ? m(msg("Voice · LiveKit API secret"))
-                      : m(msg("Voice · Gemini Live API key")),
+                      ? mSource(msg("Voice · LiveKit API secret"))
+                      : mSource(msg("Voice · Gemini Live API key")),
             },
           ]
         : [];
     }),
     ...(isSecretReference(settings.elevenLabs.apiKey) &&
     settings.elevenLabs.apiKey.provider === providerId
-      ? [{ id: "voice:elevenlabs", label: m(msg("Voice · ElevenLabs")) }]
+      ? [{ id: "voice:elevenlabs", label: mSource(msg("Voice · ElevenLabs")) }]
       : []),
     ...(isSecretReference(settings.ankra.apiToken) &&
     settings.ankra.apiToken.provider === providerId

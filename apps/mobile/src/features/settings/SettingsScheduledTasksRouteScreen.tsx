@@ -25,7 +25,7 @@ import {
 } from "@t3tools/contracts/settings";
 import { readEnvironmentScope } from "../../state/session";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { DateTimePicker } from "@expo/ui/community/datetime-picker";
+import { OptionalDateTimePicker } from "../../native/optionalDateTimePicker";
 import {
   isAtomCommandInterrupted,
   atomCommandFailureMessage,

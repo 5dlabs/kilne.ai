@@ -30,7 +30,10 @@ import { useBroadcastModeEnabled } from "../../hooks/useBroadcastMode";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
-import { formatElapsedDurationLabel, formatExpiresInLabel } from "../../timestampFormat";
+import {
+  formatCompactRelativeTime,
+  formatExpiresInLabel,
+} from "@t3tools/client-runtime/relative-time";
 import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
 import {
   canRevokeOtherClients,
@@ -533,7 +536,7 @@ function ConnectedDurationTooltip({ lastConnectedAt }: { lastConnectedAt: string
   const gt = useGT();
   const m = useMessages();
   const nowMs = useNowSecond();
-  return gt`Connected for ${{ duration: formatElapsedDurationLabel(lastConnectedAt, nowMs, m) }}`;
+  return gt`Connected for ${{ duration: formatCompactRelativeTime(lastConnectedAt, m, nowMs) }}`;
 }
 
 type ConnectedClientListRowProps = {

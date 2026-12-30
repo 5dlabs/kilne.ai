@@ -1,3 +1,4 @@
+import { GiftIcon } from "lucide-react";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,

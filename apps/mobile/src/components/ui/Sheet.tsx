@@ -1,7 +1,7 @@
 import { T, useGT } from "gt-react-native";
 import { useId, useState } from "react";
 import { Modal, Platform, Pressable, View } from "react-native";
-import { FormSheet, ScreenStack } from "react-native-screens";
+import { ScreenStackHeaderRightView, FormSheet, ScreenStack } from "react-native-screens";
 import { useResolveClassNames } from "uniwind";
 
 import { AppText as Text } from "./AppText";

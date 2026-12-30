@@ -283,7 +283,7 @@ async function odfHtml(
     const fieldHidden = odfFieldHidden(node);
     if (fieldHidden) return "";
     if (fieldHidden === false && value !== undefined)
-      return hidden ? "" : Function.pipe(value, escape, decorate, boundedMarkup);
+      return hidden ? "" : Function.pipe(value, escape, decorate, (s) => boundedMarkup(budget, s));
   }
   if (node.name === "text:p" || node.name === "text:h") {
     // A frame or note anchored here holds its own paragraphs, whose fields do not hide this one.
@@ -316,12 +316,12 @@ async function odfHtml(
       archivePath("content.xml", node.attrs["xlink:href"] ?? ""),
       budget,
     );
-    const image = src ? `<img src="${src}" alt="${boundedMarkup(escape(imageAlt))}">` : "";
+    const image = src ? `<img src="${src}" alt="${boundedMarkup(budget, escape(imageAlt))}">` : "";
     // Impress saves words typed on a picture as paragraphs or lists inside it; most hold one empty paragraph.
     const words = node.children.filter((child) => child.name.startsWith("text:"));
     if (!words.some((child) => text(child).trim())) return image;
     const box = { ...node, name: "draw:text-box", children: words };
-    return `${image}${await odfHtml(box, archive, listStyles, "", false, list, undefined, listEnds, hidden, script, decorations, symbol, caps, subLists, boxLists)}`;
+    return `${image}${await odfHtml(box, archive, listStyles, budget, "", false, list, undefined, listEnds, hidden, script, decorations, symbol, caps, subLists, boxLists)}`;
   }
   if (
     [
@@ -597,7 +597,7 @@ async function odfHtml(
   // A line break that ends a paragraph gives it one more, empty line in Writer; a <br> that ends a block draws none.
   const endsInBreak = paragraph && /<br>(?:<\/(?:span|strong|em|u|s|sub|sup)>)*$/.test(content);
   const markup = `<${tag}${attributes}>${blank ? "<br>" : endsInBreak ? `${content}<br>` : content}</${tag}>`;
-  reserveMarkup(count * markup.length - children.length);
+  reserveMarkup(budget, count * markup.length - children.length);
   return markup.repeat(count);
 }
 // A drawing can contain paragraphs of its own, even when anchored inside cell text.
@@ -651,7 +651,7 @@ export async function openDocument(
   archive: JSZip,
   kind: "odt" | "ods" | "odp",
 ): Promise<Extract<OfficeWorkerResult, { type: "document" | "ods" }>> {
-  markupBytes = 0;
+  const budget: MarkupBudget = { bytes: 0 };
   odfNotes.length = 0;
   const content = await archive.file("content.xml")?.async("uint8array");
   if (!content?.length) throw new PreviewError({ code: "odf-no-content" });

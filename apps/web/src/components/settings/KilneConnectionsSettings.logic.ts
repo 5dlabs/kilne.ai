@@ -8,8 +8,13 @@ import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/re
 import { readHostedPairingRequest } from "../../hostedPairing";
 import type { MessageResolver } from "../../i18n/messages";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
-import {isLocalLoopbackHost as isLoopbackHostname} from "@t3tools/shared/hostClassification";
-import type {AuthSessionId,AuthConnectDeviceRequest,AuthEnvironmentScope,ServerAuthSessionMethod} from "@t3tools/contracts";
+import { isLocalLoopbackHost as isLoopbackHostname } from "@t3tools/shared/hostClassification";
+import type {
+  AuthSessionId,
+  AuthConnectDeviceRequest,
+  AuthEnvironmentScope,
+  ServerAuthSessionMethod,
+} from "@t3tools/contracts";
 import {
   type AdvertisedEndpoint,
   type AuthClientMetadata,
@@ -584,4 +589,3 @@ export interface ServerClientSessionRecord {
   readonly connected: boolean;
   readonly current: boolean;
 }
-
