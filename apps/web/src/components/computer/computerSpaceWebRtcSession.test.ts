@@ -235,9 +235,16 @@ describe("openComputerSpaceWebRtcSession", () => {
     t.state(1);
     t.room().onInterrupted();
     expect(t.session.sendInput(click)).toBe(false);
-    t.room().onRestored();
     t.state(2);
-    expect(t.phases).toEqual(["live", "interrupted", "live"]);
+    t.room().onRestored();
+    t.frame();
+    expect(t.session.sendInput(click)).toBe(false);
+    t.state(3);
+    expect(t.session.sendInput(click)).toBe(true);
+    t.room().onInterrupted();
+    t.room().onRestored();
+    t.state(4);
+    expect(t.phases).toEqual(["live", "interrupted", "live", "interrupted", "live"]);
     expect(t.session.sendInput(click)).toBe(false);
     t.frame();
     expect(t.session.sendInput(click)).toBe(true);

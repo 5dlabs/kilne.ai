@@ -104,6 +104,7 @@ export function openComputerSpaceWebRtcSession(
   let room: ComputerSpaceRoom | null = null;
   let canOperate = false;
   let interrupted = false;
+  let lastTick = -1;
   let observed: { readonly state: ComputerSpaceDataState; readonly receivedAt: number } | null =
     null;
   let latestFrame: ComputerSpaceRoomFrame | null = null;
@@ -192,7 +193,9 @@ export function openComputerSpaceWebRtcSession(
       }
       return;
     }
-    if (observed !== null && message.tick <= observed.state.tick) return;
+    if (message.tick <= lastTick) return;
+    lastTick = message.tick;
+    if (interrupted) return;
     const geometryChanged = observed?.state.geometry.epoch !== message.geometry.epoch;
     observed = { state: message, receivedAt: performance.now() };
     // An unchanging desktop may send no further frame to pick up the new size.
@@ -219,6 +222,7 @@ export function openComputerSpaceWebRtcSession(
         onInterrupted: () => {
           if (closed || interrupted) return;
           interrupted = true;
+          observed = null;
           latestFrame = null;
           shownSize = null;
           input.onInterrupted();

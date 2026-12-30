@@ -119,6 +119,8 @@ describe("desktop publisher", () => {
   it("becomes ready only once joined with a picture, and repeats it while the desktop is idle", async () => {
     const harness = setup();
     using _timers = harness.timers;
+    harness.publisher.receive(videoFrame(0, { session_id: "previous" }));
+    expect(harness.decoders).toHaveLength(0);
     harness.publisher.receive(videoFrame(1, { keyframe: false }));
     expect(harness.upstream.map(({ type }) => type)).toEqual(["frame_ack", "request_keyframe"]);
     harness.publisher.receive(videoFrame(2));
@@ -191,6 +193,9 @@ describe("desktop publisher", () => {
       [4, 2, true],
       [6, 4, false],
     ]);
+    await vi.advanceTimersByTimeAsync(COMPUTER_SPACE_STATE_INTERVAL_MS * 2);
+    expect(harness.published).toHaveLength(1);
+    expect(harness.sent).toHaveLength(1);
     harness.decoders[1]!.onFrame(Uint8Array.of(2));
     await vi.advanceTimersByTimeAsync(COMPUTER_SPACE_STATE_INTERVAL_MS);
     expect(harness.sent.at(-1)).toMatchObject({

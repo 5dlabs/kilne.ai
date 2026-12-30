@@ -114,7 +114,7 @@ export const openDesktopPublisher = (options: {
     // An idle desktop sends no frames, but a late or lossy viewer still needs a picture.
     if (!publishedSinceTick) publishLatest();
     publishedSinceTick = false;
-    if (ready && router !== undefined) peer?.send(router.nextState());
+    if (ready && latest !== undefined && router !== undefined) peer?.send(router.nextState());
   };
   // @effect-diagnostics-next-line globalTimers:off -- Callback-driven media peer, cleared by `stop`.
   const timer = setInterval(tick, COMPUTER_SPACE_STATE_INTERVAL_MS);
@@ -150,6 +150,7 @@ export const openDesktopPublisher = (options: {
   const startSource = (width: number, height: number, codecEpoch: number) => {
     source = { width, height, codecEpoch };
     decoder?.stop();
+    latest = undefined;
     decoding.length = 0;
     const geometry = { widthPx: width, heightPx: height };
     // I420 needs even dimensions.
@@ -189,7 +190,7 @@ export const openDesktopPublisher = (options: {
     const video = decodeComputerSpaceVideoFrame(bytes);
     if (video === undefined) return;
     const header = decodeFrameHeader(video.header);
-    if (Option.isNone(header)) return;
+    if (Option.isNone(header) || header.value.message.session_id !== options.mediaSessionId) return;
     const { width_px, height_px, codec_epoch, keyframe, sequence } = header.value.message;
     const changed =
       source === undefined ||
