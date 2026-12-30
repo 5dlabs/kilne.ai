@@ -59,6 +59,8 @@ import { voiceRealtimeRouteLayer } from "./voice/voiceRealtimeRoute.ts";
 import { voiceSessionRouteLayer } from "./voice/voiceSessionRoute.ts";
 import * as ComputerSpaceRoutes from "./computer/ComputerSpaceRoutes.ts";
 import * as ComputerSpaceTargetResolver from "./computer/ComputerSpaceTargetResolver.ts";
+import * as ComputerSpaceWebRtcRoutes from "./computer/ComputerSpaceWebRtcRoutes.ts";
+import * as DesktopRooms from "./computer/DesktopRooms.ts";
 import * as AnkraPipelineService from "./ankra/AnkraPipelineService.ts";
 import * as PullRequestProviderRegistry from "./pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -868,7 +870,10 @@ const layerMakeRoutes = Layer.mergeAll(
     GuestHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
-    ComputerSpaceRoutes.routeLayer.pipe(Layer.provide(ComputerSpaceTargetResolver.layerFromEnv)),
+    Layer.mergeAll(ComputerSpaceRoutes.routeLayer, ComputerSpaceWebRtcRoutes.routeLayer).pipe(
+      Layer.provide(ComputerSpaceTargetResolver.layerFromEnv),
+      Layer.provide(DesktopRooms.layer.pipe(Layer.provide(SecretResolver.layer))),
+    ),
     ServerHttp.layerStaticAndDevRoute,
     Ws.layer,
     speechStreamRouteLayer,

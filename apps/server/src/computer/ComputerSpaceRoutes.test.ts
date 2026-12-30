@@ -6,11 +6,14 @@ import {
   AuthOrchestrationReadScope,
   AuthSessionId,
   COMPUTER_SPACE_MEDIA_PATH,
+  COMPUTER_SPACE_REVOKED_CLOSE_CODE,
   COMPUTER_SPACE_STATUS_PATH,
   COMPUTER_SPACE_UNAVAILABLE_CLOSE_CODE,
+  EnvironmentId,
   type AuthEnvironmentScope,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -18,6 +21,7 @@ import * as Redacted from "effect/Redacted";
 import { HttpClient, HttpClientResponse, HttpRouter, HttpServer } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as ComputerSpaceRoutes from "./ComputerSpaceRoutes.ts";
 import { layerStatic, makeManualTarget } from "./ComputerSpaceTargetResolver.ts";
 import {
@@ -115,6 +119,7 @@ const startServer = Effect.fn("test.computerSpace.startServer")(function* (input
   readonly calls: SpaceCalls;
   readonly mediaOrigin: string;
   readonly grpcStatus?: number;
+  readonly invalidated?: Deferred.Deferred<void, SessionStore.SessionCredentialVerificationError>;
 }) {
   const space = input.configured
     ? makeManualTarget({ url: "https://space.test", token: Redacted.make(TOKEN) })
@@ -134,6 +139,15 @@ const startServer = Effect.fn("test.computerSpace.startServer")(function* (input
     ).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
       Layer.provide(authLayer(input.scopes)),
+      Layer.provide(
+        Layer.mock(SessionStore.SessionStore)({
+          environmentId: EnvironmentId.make("test"),
+          cookieName: "test",
+          legacyCookieName: undefined,
+          awaitInvalidation: () =>
+            input.invalidated === undefined ? Effect.never : Deferred.await(input.invalidated),
+        }),
+      ),
       Layer.provide(layerStatic(space)),
     ),
   );
@@ -292,6 +306,88 @@ describe("computer space media relay", () => {
         ]);
         expect(calls.authorizations).toEqual([`Bearer ${TOKEN}`, `Bearer ${TOKEN}`]);
       }).pipe(Effect.scoped),
+  );
+
+  it.live.each([
+    ["is revoked", Effect.void],
+    [
+      "can no longer be checked",
+      Effect.fail(
+        new SessionStore.SessionCredentialVerificationError({
+          sessionId: AuthSessionId.make("test"),
+          cause: "store unavailable",
+        }),
+      ),
+    ],
+  ] as const)("stops input and closes the Space session when the login %s", ([, outcome]) =>
+    Effect.gen(function* () {
+      const upstream = yield* upstreamSpace;
+      const address = upstream.address();
+      if (typeof address !== "object" || !address) throw new Error("Missing upstream port");
+      const upstreamReceived: string[] = [];
+      const firstInput = Promise.withResolvers<void>();
+      const upstreamClosed = Promise.withResolvers<void>();
+      upstream.on("connection", (socket) => {
+        socket.on("message", (data) => {
+          upstreamReceived.push(JSON.parse(String(data)).payload.events[0].text);
+          firstInput.resolve();
+        });
+        socket.on("close", () => upstreamClosed.resolve());
+      });
+      const calls = newCalls();
+      const invalidated = yield* Deferred.make<
+        void,
+        SessionStore.SessionCredentialVerificationError
+      >();
+      const origin = yield* startServer({
+        scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+        configured: true,
+        calls,
+        mediaOrigin: `ws://127.0.0.1:${address.port}`,
+        invalidated,
+      });
+      const client = yield* Effect.acquireRelease(
+        Effect.sync(
+          () =>
+            new WebSocket(
+              `${origin.replace(/^http/, "ws")}${COMPUTER_SPACE_MEDIA_PATH}?wsTicket=test`,
+            ),
+        ),
+        (socket) => Effect.sync(() => socket.close()),
+      );
+      const opened = Promise.withResolvers<void>();
+      const closed = Promise.withResolvers<number>();
+      client.addEventListener("open", () => opened.resolve());
+      client.addEventListener("close", ({ code }) => closed.resolve(code));
+      const type = (text: string, socket = client) =>
+        socket.send(
+          JSON.stringify({
+            type: "interactive_input",
+            payload: { first_sequence: 0, events: [{ kind: "text_commit", text }] },
+          }),
+        );
+      yield* Effect.promise(() => opened.promise);
+      type("before");
+      yield* Effect.promise(() => firstInput.promise);
+
+      yield* Deferred.complete(invalidated, outcome);
+      type("after");
+      expect(yield* Effect.promise(() => closed.promise)).toBe(COMPUTER_SPACE_REVOKED_CLOSE_CODE);
+      expect(yield* Effect.promise(() => calls.closed.promise)).toBe("media-1");
+      yield* Effect.promise(() => upstreamClosed.promise);
+
+      // A login that ended before the relay started never gets to send either.
+      const late = new WebSocket(
+        `${origin.replace(/^http/, "ws")}${COMPUTER_SPACE_MEDIA_PATH}?wsTicket=test`,
+      );
+      const lateClosed = Promise.withResolvers<number>();
+      late.addEventListener("open", () => type("late", late));
+      late.addEventListener("close", ({ code }) => lateClosed.resolve(code));
+      expect(yield* Effect.promise(() => lateClosed.promise)).toBe(
+        COMPUTER_SPACE_REVOKED_CLOSE_CODE,
+      );
+      expect(upstreamReceived).toEqual(["before"]);
+    }).pipe(Effect.scoped),
   );
 
   it.live("closes with the unavailable code when no Space is configured", () =>

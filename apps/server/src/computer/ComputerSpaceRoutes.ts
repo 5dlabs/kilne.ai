@@ -4,6 +4,7 @@ import {
   AuthOrchestrationReadScope,
   COMPUTER_SPACE_MAX_CLIENT_MESSAGE_BYTES,
   COMPUTER_SPACE_MEDIA_PATH,
+  COMPUTER_SPACE_REVOKED_CLOSE_CODE,
   COMPUTER_SPACE_SLOW_VIEWER_CLOSE_CODE,
   COMPUTER_SPACE_STATUS_PATH,
   COMPUTER_SPACE_UNAVAILABLE_CLOSE_CODE,
@@ -12,6 +13,7 @@ import {
   type ComputerSpaceStatus,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -25,19 +27,21 @@ import {
 import * as Socket from "effect/socket/Socket";
 
 import { authenticateMediaRequest } from "../auth/http.ts";
+import { SessionStore, type VerifiedSession } from "../auth/SessionStore.ts";
 import { upstreamWebSocketConstructor } from "../device/DeviceHubProxy.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { ComputerSpaceTargetResolver } from "./ComputerSpaceTargetResolver.ts";
 import * as CuaSpaceClient from "./CuaSpaceClient.ts";
+import { DesktopRooms } from "./DesktopRooms.ts";
 
-const RCDP_SUBPROTOCOL = "rcdp.v2";
+export const RCDP_SUBPROTOCOL = "rcdp.v2";
 const MAX_SOCKET_BUFFER_BYTES = 8 * 1024 * 1024;
 const textEncoder = new TextEncoder();
 const decodeClientMessage = Schema.decodeUnknownOption(
   Schema.fromJsonString(ComputerSpaceClientMessage),
 );
 
-const intParam = (params: URLSearchParams, name: string, fallback: number, max: number) => {
+export const intParam = (params: URLSearchParams, name: string, fallback: number, max: number) => {
   const value = Number(params.get(name));
   return Number.isFinite(value) && value > 0 ? Math.min(Math.round(value), max) : fallback;
 };
@@ -74,7 +78,8 @@ const relayedCloseCode = (error: Socket.SocketError) =>
     : 1011;
 
 export interface MediaRelayInput {
-  readonly client: Socket.Socket;
+  readonly toClient: Effect.Success<Socket.Socket["writer"]>;
+  readonly fromClient: Effect.Success<Socket.Socket["reader"]>["pull"];
   readonly upstream: Socket.Socket;
   readonly sessionId: string;
   readonly canOperate: boolean;
@@ -84,7 +89,7 @@ export interface MediaRelayInput {
 
 /** Frames run continuously; the request span covers the session. */
 const relayMedia = Effect.fnUntraced(function* (input: MediaRelayInput) {
-  const toClient = yield* input.client.writer;
+  const { toClient } = input;
   const toUpstream = yield* input.upstream.writer;
   const writeClient = (data: string | Uint8Array) =>
     Effect.suspend(() => {
@@ -107,9 +112,8 @@ const relayMedia = Effect.fnUntraced(function* (input: MediaRelayInput) {
     }),
   );
   const upstreamward = Effect.gen(function* () {
-    const { pull } = yield* input.client.reader;
     while (true) {
-      for (const frame of yield* pull) {
+      for (const frame of yield* input.fromClient) {
         if (typeof frame !== "string") continue;
         const result = toUpstreamMessage(frame, input.sessionId, input.canOperate);
         yield* "upstream" in result
@@ -121,15 +125,27 @@ const relayMedia = Effect.fnUntraced(function* (input: MediaRelayInput) {
   yield* Effect.raceFirst(downstream, upstreamward).pipe(Effect.ignoreCause);
 });
 
-const closeUnavailable = Effect.fnUntraced(function* (
+export const closeUnavailable = Effect.fnUntraced(function* (
   request: HttpServerRequest.HttpServerRequest,
   reason: string,
+  code: number = COMPUTER_SPACE_UNAVAILABLE_CLOSE_CODE,
 ) {
   const socket = yield* request.upgrade;
   // The upgrade completes when the read side is acquired.
   yield* socket.reader;
   const writer = yield* socket.writer;
-  yield* writer.write(new Socket.CloseEvent(COMPUTER_SPACE_UNAVAILABLE_CLOSE_CODE, reason));
+  yield* writer.write(new Socket.CloseEvent(code, reason));
+});
+
+/** Completes when the login ends; a check that cannot be made counts as an ended login. */
+export const awaitRevocation = Effect.fnUntraced(function* (
+  session: Pick<VerifiedSession, "sessionId" | "proofKeyThumbprint">,
+) {
+  const sessions = yield* SessionStore;
+  yield* sessions
+    .awaitInvalidation(session.sessionId, session.proofKeyThumbprint)
+    .pipe(Effect.ignoreCause);
+  return new Socket.CloseEvent(COMPUTER_SPACE_REVOKED_CLOSE_CODE, "session-revoked");
 });
 
 // Request middleware owns tracing, including the long-lived media socket.
@@ -152,12 +168,17 @@ const mediaHandler = Effect.fnUntraced(function* () {
   const space = resolved.value;
   yield* Effect.scoped(
     Effect.gen(function* () {
+      // Watched from the start, so a login that ends while the Space opens never sends input.
+      const revocation = yield* awaitRevocation(session).pipe(
+        Effect.forkScoped({ startImmediately: true }),
+      );
       const media = yield* Effect.acquireRelease(
         CuaSpaceClient.openMedia(space, {
           interactive: canOperate,
           maxFps: intParam(params, "maxFps", 30, 60),
           maxDimension: intParam(params, "maxDimension", 0, 7680),
         }),
+        // Also releases any input the Space still holds for this session.
         (opened) => CuaSpaceClient.closeMedia(space, opened.sessionId).pipe(Effect.ignore),
       ).pipe(Effect.result);
       if (media._tag === "Failure") return yield* closeUnavailable(request, media.failure.reason);
@@ -165,17 +186,25 @@ const mediaHandler = Effect.fnUntraced(function* () {
       // H.264 is already compressed; without deflate every queued byte shows in writableLength.
       delete incoming.headers["sec-websocket-extensions"];
       const client = yield* request.upgrade;
+      const toClient = yield* client.writer;
+      const { pull: fromClient } = yield* client.reader;
       const upstream = yield* Socket.makeWebSocket(media.success.mediaUrl, {
         openTimeout: "10 seconds",
         protocols: [RCDP_SUBPROTOCOL],
       });
-      yield* relayMedia({
-        client,
+      const relay = relayMedia({
+        toClient,
+        fromClient,
         upstream,
         sessionId: media.success.sessionId,
         canOperate,
         clientBufferedBytes: () => incoming.socket.writableLength,
       });
+      const close = yield* Effect.raceFirst(
+        Fiber.join(revocation),
+        relay.pipe(Effect.as(undefined)),
+      );
+      if (close !== undefined) yield* toClient.write(close);
     }),
   ).pipe(Effect.ignoreCause);
   return HttpServerResponse.empty();
@@ -198,14 +227,23 @@ const statusHandler = Effect.fnUntraced(function* () {
         ),
     }),
   );
-  const status: ComputerSpaceStatus = { health, target: resolved.value.target, canOperate };
+  const webrtc = yield* (yield* DesktopRooms).configured;
+  const status: ComputerSpaceStatus = {
+    health,
+    target: resolved.value.target,
+    canOperate,
+    ...(webrtc ? { webrtc } : {}),
+  };
   return HttpServerResponse.jsonUnsafe(status, { headers: { "cache-control": "no-store" } });
 });
 
 export const routeLayer = HttpRouter.use((router) =>
   Effect.gen(function* () {
     const context = yield* Effect.context<
-      ComputerSpaceTargetResolver | HttpClient.HttpClient | Socket.WebSocketConstructor
+      | ComputerSpaceTargetResolver
+      | HttpClient.HttpClient
+      | SessionStore
+      | Socket.WebSocketConstructor
     >();
     yield* router.add(
       "GET",
