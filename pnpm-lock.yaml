@@ -934,6 +934,9 @@ importers:
       '@napi-rs/keyring':
         specifier: ^1.3.0
         version: 1.3.0
+      '@t3tools/flashdrive':
+        specifier: workspace:*
+        version: link:../../packages/flashdrive
       '@t3tools/provider-acp':
         specifier: workspace:*
         version: link:../../packages/provider-acp
