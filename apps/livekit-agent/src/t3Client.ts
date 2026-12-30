@@ -30,13 +30,14 @@ import * as Stream from "effect/Stream";
 import { assertAuthorizedThreadId, assertLoopbackT3BaseUrl } from "./config.ts";
 import { type DiagnosticTrace, redactSecretText, registerRedactedSecret } from "./diagnostics.ts";
 
-import type {
-  T3ThreadSummary,
-  T3TurnSubmitInput,
-  T3TurnResult,
-  T3CancelRunInput,
-  T3CancelRunResult,
-  T3ThreadClient,
+import {
+  T3SteerRejectedError,
+  type T3ThreadSummary,
+  type T3TurnSubmitInput,
+  type T3TurnResult,
+  type T3CancelRunInput,
+  type T3CancelRunResult,
+  type T3ThreadClient,
 } from "./t3ThreadClientTypes.ts";
 export type {
   T3ThreadSummary,
@@ -58,6 +59,9 @@ const TERMINAL_RUN_STATUSES = new Set<OrchestrationV2RunStatus>([
 export function isTerminalRunStatus(status: OrchestrationV2RunStatus): boolean {
   return TERMINAL_RUN_STATUSES.has(status);
 }
+
+/** A missed steer gets its own run as it settles, which can be shortly after the steered run ends. */
+const STEER_FOLLOW_UP_GRACE_MS = 30_000;
 
 const makeWsRpcProtocolClient = RpcClient.make(WsRpcGroup);
 type WsRpcProtocolClient =
@@ -94,6 +98,7 @@ export class T3UnauthorizedError extends Error {
 }
 
 export class NativeT3ThreadClient implements T3ThreadClient {
+  readonly canSteer = true;
   private readonly baseUrl: string;
   private readonly authToken: string;
   private readonly authorizedThreadIds: ReadonlySet<string>;
@@ -315,6 +320,10 @@ export class NativeT3ThreadClient implements T3ThreadClient {
     let deltaCount = 0;
     let cancelledByWorker = false;
     let cancelPendingBeforeRunId = false;
+    const { steerRunId } = input;
+    let queuedForSteer = false;
+    let steerRunEnded = false;
+    let steerGrace: ReturnType<typeof setTimeout> | undefined;
 
     let resolveSynchronized!: () => void;
     let rejectSynchronized!: (error: unknown) => void;
@@ -329,6 +338,8 @@ export class NativeT3ThreadClient implements T3ThreadClient {
       resolveDone = resolve;
       rejectDone = reject;
     });
+    // A stream that fails before the dispatch rejects this while nothing awaits it yet.
+    void donePromise.catch(() => undefined);
     let settled = false;
 
     const finishSuccess = () => {
@@ -337,7 +348,7 @@ export class NativeT3ThreadClient implements T3ThreadClient {
       resolveDone({
         threadId: brandedThreadId,
         messageId,
-        runId: ownedRunId ?? "",
+        runId: ownedRunId ?? steerRunId ?? "",
         status: ownedRunStatus,
         text: fullText,
         modelSelection: runModelSelection ??
@@ -348,6 +359,11 @@ export class NativeT3ThreadClient implements T3ThreadClient {
         deltaCount,
         cancelledByWorker,
       });
+    };
+
+    const awaitSteerFollowUp = () => {
+      clearTimeout(steerGrace);
+      steerGrace = setTimeout(finishSuccess, STEER_FOLLOW_UP_GRACE_MS);
     };
 
     const finishError = (error: unknown) => {
@@ -444,12 +460,17 @@ export class NativeT3ThreadClient implements T3ThreadClient {
             providerInstanceId: event.payload.providerInstanceId,
           },
         });
-        input.onRunCreated?.({
-          runId: ownedRunId,
-          messageId,
-          modelSelection: runModelSelection,
-          status: ownedRunStatus,
-        });
+        clearTimeout(steerGrace);
+        // A steer sent before the target's turn starts is queued briefly, then moved into that run.
+        queuedForSteer = steerRunId !== undefined && ownedRunStatus === "queued";
+        if (!queuedForSteer) {
+          input.onRunCreated?.({
+            runId: ownedRunId,
+            messageId,
+            modelSelection: runModelSelection,
+            status: ownedRunStatus,
+          });
+        }
         if (cancelPendingBeforeRunId || input.signal?.aborted) {
           cancelPendingBeforeRunId = false;
           void triggerOwnedCancel("livekit_worker_interrupted_before_run_created");
@@ -461,6 +482,15 @@ export class NativeT3ThreadClient implements T3ThreadClient {
       }
 
       if (event.type === "run.updated") {
+        if (steerRunId !== undefined && event.payload.id === steerRunId) {
+          if (isTerminalRunStatus(event.payload.status)) {
+            steerRunEnded = true;
+            if (ownedRunId) return;
+            ownedRunStatus = event.payload.status;
+            awaitSteerFollowUp();
+          }
+          return;
+        }
         if (!ownedRunId || event.payload.id !== ownedRunId) {
           return;
         }
@@ -475,6 +505,20 @@ export class NativeT3ThreadClient implements T3ThreadClient {
           runId: ownedRunId,
           details: { status: ownedRunStatus },
         });
+        if (queuedForSteer && ownedRunStatus !== "queued") {
+          queuedForSteer = false;
+          if (ownedRunStatus === "cancelled" && !cancelledByWorker) {
+            ownedRunId = null;
+            if (steerRunEnded) awaitSteerFollowUp();
+            return;
+          }
+          input.onRunCreated?.({
+            runId: ownedRunId,
+            messageId,
+            modelSelection: event.payload.modelSelection,
+            status: ownedRunStatus,
+          });
+        }
         input.onRunUpdated?.({
           runId: ownedRunId,
           status: ownedRunStatus,
@@ -497,6 +541,10 @@ export class NativeT3ThreadClient implements T3ThreadClient {
       }
 
       if (event.type === "message.updated") {
+        if (event.payload.id === messageId && steerRunId && event.payload.runId === steerRunId) {
+          input.onSteered?.();
+          return;
+        }
         if (!ownedRunId) return;
         if (event.payload.role !== "assistant" || event.payload.runId !== ownedRunId) {
           return;
@@ -549,7 +597,12 @@ export class NativeT3ThreadClient implements T3ThreadClient {
     );
 
     try {
-      await synchronizedPromise;
+      await synchronizedPromise.catch((error: unknown) => {
+        // Nothing was sent yet, so the correction can safely run as a normal turn.
+        if (steerRunId !== undefined)
+          throw new T3SteerRejectedError({ message: "T3 thread stream failed." });
+        throw error;
+      });
 
       const observedModel = threadModelSelection as ModelSelection | null;
       this.diagnostics?.record("t3_turn_submitted", {
@@ -564,6 +617,8 @@ export class NativeT3ThreadClient implements T3ThreadClient {
         },
       });
 
+      // A dispatch failure does not prove the server never committed the message.
+      // Only a failure before this call is safe to resubmit as a separate turn.
       await Effect.runPromise(
         client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
           type: "message.dispatch",
@@ -574,13 +629,25 @@ export class NativeT3ThreadClient implements T3ThreadClient {
           attachments: [],
           createdBy: "user",
           creationSource: "web",
-          deliveryIntent: "auto",
-          dispatchMode: { type: "start_immediately" },
+          ...(steerRunId !== undefined
+            ? {
+                dispatchMode: {
+                  type: "steer_active" as const,
+                  targetRunId: RunId.make(steerRunId),
+                },
+              }
+            : input.queueAfterActive
+              ? { dispatchMode: { type: "queue_after_active" as const } }
+              : {
+                  deliveryIntent: "auto" as const,
+                  dispatchMode: { type: "start_immediately" as const },
+                }),
         }),
       );
 
       return await donePromise;
     } finally {
+      clearTimeout(steerGrace);
       input.signal?.removeEventListener("abort", onAbort);
       await Effect.runPromise(Fiber.interrupt(subscriptionFiber)).catch(() => undefined);
     }

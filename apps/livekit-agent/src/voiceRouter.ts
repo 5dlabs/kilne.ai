@@ -62,7 +62,17 @@ const CANCEL_COMMANDS = new Set([
 const WORK_VERB_PATTERN =
   /\b(?:fix|implement|run|search|open|send|create|delete|remove|change|check|look up|look into|update|add|write|deploy|refactor|install|debug|edit|rename|merge|push|commit|review|restart|investigate|find|draft|generate|migrate|rewrite|inspect|make|pause|resume|cancel|kill|abort)\b/;
 /** Also nouns ("the build task"), so they mark work for narration but never block a status question. */
-const NOUN_LIKE_WORK_VERB_PATTERN = /\b(?:build|test|start|ship)\b/;
+const NOUN_LIKE_WORK_VERB_PATTERN = /\b(?:build|test|start|ship|save|copy(?! that$))\b/;
+
+const CORRECTION_LEAD_PATTERN =
+  /^(?:(?:ok|okay|hey|please|superbot|oh|sorry|wait|hold on|actually|no|nope|scratch that|correction)\s+)+/;
+const CONTRAST_PATTERN = /\b(?:sorry|wait|hold on|actually|no|nope|scratch that|correction)\b/;
+/** Words that make a request additional or deferred, so it is a follow-up however it starts. */
+const FOLLOW_UP_WORDING_PATTERN =
+  /\b(?:also|too|as well|next|later|then|afterwards?|when you're|when you are|once you're|once you are|after that|after this)\b/;
+const ADJUSTMENT_START_PATTERN =
+  /^(?:use|call it|name it|save (?:it|as|to)|keep|leave|skip|don't|do not|go with|put it)\b/;
+const CHANGE_CURRENT_PATTERN = /^(?:change|switch|rename|move|make) (?:it|that|this) to\b/;
 
 const QUESTION_START_PATTERN =
   /^(?:what|what's|whats|which|who|who's|where|where's|when|how|how's|is|are|did|does|do|has|have|can|could|was|were|any)\b/;
@@ -229,6 +239,25 @@ function stripCourtesy(normalized: string): string {
     .replace(/\s+(?:please|now|right now)$/, "");
 }
 
+/**
+ * True only for wording that plainly changes the work already running. A bare new request, even
+ * after "actually", stays a follow-up: queueing it is safe, steering it into the wrong task is not.
+ */
+function isCorrection(text: string): boolean {
+  const normalized = normalizeSpokenText(text);
+  const core = normalized.replace(CORRECTION_LEAD_PATTERN, "");
+  const lead = normalized.slice(0, normalized.length - core.length);
+  if (isQuestion(core, text) || FOLLOW_UP_WORDING_PATTERN.test(core)) return false;
+  if (/^i meant\b/.test(core) || CHANGE_CURRENT_PATTERN.test(core)) return true;
+  if (CONTRAST_PATTERN.test(lead) && ADJUSTMENT_START_PATTERN.test(core)) return true;
+  if (/^instead\b/.test(core)) return true;
+  const startsWithAction =
+    ADJUSTMENT_START_PATTERN.test(core) ||
+    core.search(WORK_VERB_PATTERN) === 0 ||
+    core.search(NOUN_LIKE_WORK_VERB_PATTERN) === 0;
+  return startsWithAction && /\binstead\b/.test(core);
+}
+
 export type IdentityKind = "project" | "thread" | "branch" | "model" | "tasks";
 
 const IDENTITY_PATTERNS: ReadonlyArray<readonly [IdentityKind, RegExp]> = [
@@ -337,6 +366,9 @@ export function routeByRules(input: VoiceRouteRuleInput): VoiceRuleOutcome {
   }
 
   const handoff = handoffFor(classified.text);
+  if (input.hasActiveVoiceTurn && isCorrection(classified.text)) {
+    return { ...handoff, reason: "correction" };
+  }
   if (!isQuestion(normalized, classified.text) || WORK_VERB_PATTERN.test(normalized)) {
     return handoff;
   }

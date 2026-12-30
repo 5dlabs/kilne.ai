@@ -1,5 +1,13 @@
-import { ProviderInstanceId } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import {
+  CommandId,
+  ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2DispatchCommandError,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   assertAuthorizedThreadId,
   assertLoopbackT3BaseUrl,
@@ -14,6 +22,7 @@ import {
   registerRedactedSecret,
 } from "./diagnostics.ts";
 import { FixtureT3ThreadClient, NativeT3ThreadClient, T3UnauthorizedError } from "./t3Client.ts";
+import { isSteerRejected, T3SteerRejectedError } from "./t3ThreadClientTypes.ts";
 
 describe("T3 native adapter security & allowlist", () => {
   it("allows only loopback T3 URLs and rejects remote/wildcard endpoints", () => {
@@ -202,5 +211,182 @@ describe("T3 turn streaming & run-specific cancel isolation", () => {
     });
     expect(elevenLabsBlocked.provider).toBe("elevenlabs");
     expect(elevenLabsBlocked.allowMeteredSpeech).toBe(false);
+  });
+});
+
+describe("NativeT3ThreadClient steering", () => {
+  type DispatchedMessage = {
+    readonly messageId: string;
+    readonly commandId: string;
+    readonly deliveryIntent?: string;
+    readonly dispatchMode: unknown;
+  };
+
+  /** Stands in for the RPC connection: the test plays the server's thread events by hand. */
+  function connect(dispatch: () => Effect.Effect<unknown, Error> = () => Effect.void) {
+    let emit!: (item: unknown) => void;
+    let fail!: (cause: Error) => void;
+    const items = new ReadableStream<unknown>({
+      start: (controller) => {
+        emit = (item) => controller.enqueue(item);
+        // Erroring a stream discards what it still holds, so "synchronized" never arrives.
+        fail = (cause) => controller.error(cause);
+      },
+    });
+    const dispatched: DispatchedMessage[] = [];
+    const firstDispatch = Promise.withResolvers<DispatchedMessage>();
+    const client = new NativeT3ThreadClient({
+      baseUrl: "http://127.0.0.1:13773",
+      authToken: "unused",
+      authorizedThreadIds: new Set(["thread-1"]),
+    });
+    Object.assign(client, {
+      connection: {
+        scope: Scope.makeUnsafe(),
+        client: {
+          [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: () =>
+            Stream.fromAsyncIterable(items, (cause) => cause),
+          [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: DispatchedMessage) =>
+            Effect.suspend(() => {
+              dispatched.push(command);
+              firstDispatch.resolve(command);
+              return dispatch();
+            }),
+        },
+      },
+    });
+    emit({ kind: "synchronized" });
+    const event = (type: string, payload: object) =>
+      emit({ kind: "event", event: { type, payload } });
+    return { client, dispatched, firstDispatch: firstDispatch.promise, event, fail };
+  }
+
+  const run = (id: string, status: string, userMessageId: string) => ({
+    id,
+    status,
+    userMessageId,
+    providerInstanceId: "codex",
+    modelSelection: { instanceId: "codex", model: "selected" },
+  });
+
+  it("targets the exact run and reports the correction steered once its message joins that run", async () => {
+    using timers = new DisposableStack();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    timers.defer(() => vi.useRealTimers());
+    const { client, dispatched, firstDispatch, event } = connect();
+    const steered = Promise.withResolvers<void>();
+    const created: string[] = [];
+    const turn = client.submitTurn({
+      threadId: "thread-1",
+      text: "Save as revised.txt instead.",
+      steerRunId: "run-1",
+      onSteered: steered.resolve,
+      onRunCreated: (info) => created.push(info.runId),
+    });
+    const { messageId } = await firstDispatch;
+    expect(dispatched[0]).toMatchObject({
+      dispatchMode: { type: "steer_active", targetRunId: "run-1" },
+    });
+    expect(dispatched[0]).not.toHaveProperty("deliveryIntent");
+
+    event("message.updated", { id: messageId, role: "user", runId: "run-1", text: "" });
+    await steered.promise;
+    event("run.updated", run("run-1", "completed", "msg-original"));
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
+    vi.runAllTimers();
+    expect(await turn).toMatchObject({ runId: "run-1", text: "" });
+    expect(created).toEqual([]);
+    expect(dispatched).toHaveLength(1);
+  });
+
+  it("follows the run the server starts when the steer missed its turn", async () => {
+    const { client, dispatched, firstDispatch, event } = connect();
+    const created = Promise.withResolvers<string>();
+    const turn = client.submitTurn({
+      threadId: "thread-1",
+      text: "Save as revised.txt instead.",
+      steerRunId: "run-1",
+      onRunCreated: (info) => created.resolve(info.runId),
+    });
+    const { messageId } = await firstDispatch;
+    event("message.updated", { id: messageId, role: "user", runId: "run-1", text: "" });
+    event("run.updated", run("run-1", "completed", "msg-original"));
+    event("run.created", run("run-2", "starting", messageId));
+    expect(await created.promise).toBe("run-2");
+    event("message.updated", { id: "a", role: "assistant", runId: "run-2", text: "Saved." });
+    event("run.updated", run("run-2", "completed", messageId));
+
+    expect(await turn).toMatchObject({ runId: "run-2", status: "completed", text: "Saved." });
+    expect(dispatched).toHaveLength(1);
+  });
+
+  it("does not mistake the server's short-lived queue entry for the correction's own run", async () => {
+    using timers = new DisposableStack();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    timers.defer(() => vi.useRealTimers());
+    const { client, firstDispatch, event } = connect();
+    const created: string[] = [];
+    const steered = Promise.withResolvers<void>();
+    const turn = client.submitTurn({
+      threadId: "thread-1",
+      text: "Save as revised.txt instead.",
+      steerRunId: "run-1",
+      onSteered: steered.resolve,
+      onRunCreated: (info) => created.push(info.runId),
+    });
+    const { messageId } = await firstDispatch;
+    event("run.created", run("run-queued", "queued", messageId));
+    event("message.updated", { id: messageId, role: "user", runId: "run-1", text: "" });
+    await steered.promise;
+    // The entry can outlive the steered run, and nothing else would settle the turn then.
+    event("run.updated", run("run-1", "completed", "msg-original"));
+    event("run.updated", run("run-queued", "cancelled", messageId));
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
+    vi.runAllTimers();
+    expect(await turn).toMatchObject({ runId: "run-1" });
+    expect(created).toEqual([]);
+  });
+
+  it.each([
+    [
+      "a dispatch error does not prove the message was never committed",
+      new OrchestrationV2DispatchCommandError({
+        commandId: CommandId.make("cmd"),
+        commandType: "message.dispatch",
+        message: "Target run is stopping.",
+      }),
+      false,
+    ],
+    ["a dropped connection is not", new Error("socket closed"), false],
+  ] as const)("%s", async (_name, failure, definite) => {
+    const { client } = connect(() => Effect.fail(failure));
+    const error = await client
+      .submitTurn({ threadId: "thread-1", text: "Use tabs instead.", steerRunId: "run-1" })
+      .catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(Error);
+    expect(isSteerRejected(error)).toBe(definite);
+  });
+
+  it("treats a thread stream that fails before anything is sent as a definite rejection", async () => {
+    const { client, dispatched, fail } = connect();
+    fail(new Error("socket closed"));
+    await expect(
+      client.submitTurn({ threadId: "thread-1", text: "Use tabs instead.", steerRunId: "run-1" }),
+    ).rejects.toBeInstanceOf(T3SteerRejectedError);
+    expect(dispatched).toEqual([]);
+  });
+
+  it("queues a follow-up behind the active run instead of letting the server steer it", async () => {
+    const { client, dispatched, firstDispatch, event } = connect();
+    const turn = client.submitTurn({
+      threadId: "thread-1",
+      text: "Also check the error logs",
+      queueAfterActive: true,
+    });
+    const { messageId } = await firstDispatch;
+    event("run.created", run("run-2", "completed", messageId));
+    await turn;
+    expect(dispatched[0]).toMatchObject({ dispatchMode: { type: "queue_after_active" } });
+    expect(dispatched[0]).not.toHaveProperty("deliveryIntent");
   });
 });

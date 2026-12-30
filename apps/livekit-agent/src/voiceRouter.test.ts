@@ -196,6 +196,58 @@ describe("routeUtterance", () => {
       { text: "Can you hear me?", model: answer(["who"]) },
       { route: "handoff", effort: "light", narrate: false },
     ],
+    [
+      "a short save request is work",
+      { text: "Save it as revised.txt" },
+      { route: "handoff", effort: "heavy", narrate: true },
+    ],
+    [
+      "copy that is only an acknowledgement",
+      { text: "copy that" },
+      { route: "handoff", effort: "light", narrate: false },
+    ],
+    [
+      "a status question may mention a copy",
+      { text: "is there a copy of the repo", answerEnabled: false },
+      { route: "handoff", reason: "answer_model_unavailable" },
+    ],
+    ...(
+      [
+        ["Save as revised.txt instead.", "correction"],
+        ["Actually, use the staging server", "correction"],
+        ["No, don't touch the tests", "correction"],
+        ["wait, call it revised.txt", "correction"],
+        ["Sorry, I meant the staging server", "correction"],
+        ["Change it to revised.txt", "correction"],
+        ["Instead of main, use the release branch", "correction"],
+        ["Also check the error logs", "default"],
+        ["Actually, also check the error logs", "default"],
+        ["When you're done, run the tests instead", "default"],
+        ["Actually, fix the login page", "default"],
+        ["Fix the login page", "default"],
+        ["Okay, use the staging server", "default"],
+        ["I'll do it myself instead", "default"],
+        ["Should we use the staging server instead?", "default"],
+        ["no", "default"],
+      ] as const
+    ).map(
+      ([text, reason]) =>
+        [
+          `while a voice turn runs, ${reason}: ${text}`,
+          { text, hasActiveVoiceTurn: true },
+          { route: "handoff", reason },
+        ] as const,
+    ),
+    [
+      "correction wording with nothing running is a normal request",
+      { text: "Save as revised.txt instead." },
+      { route: "handoff", reason: "default" },
+    ],
+    [
+      "cancel wins over correction wording",
+      { text: "no, cancel that", hasActiveVoiceTurn: true },
+      { route: "command", target: { kind: "active_turn" } },
+    ],
   ] as const)("%s", async (_name, input, expected) => {
     const decision = await routeUtterance({
       nowMs: NOW,

@@ -1,5 +1,5 @@
 import { ProviderInstanceId } from "@t3tools/contracts";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import {
   FOLLOWUP_MARKER,
   PLAN_MARKER,
@@ -9,11 +9,12 @@ import {
   decodeFollowUpSegment,
 } from "./geminiAcknowledgment.ts";
 import { SuperbotTurnCoordinator, type VoiceRoutingHost } from "./superbotTurnCoordinator.ts";
-import type {
-  NowMap,
-  T3ThreadClient,
-  T3TurnResult,
-  T3TurnSubmitInput,
+import {
+  T3SteerRejectedError,
+  type NowMap,
+  type T3ThreadClient,
+  type T3TurnResult,
+  type T3TurnSubmitInput,
 } from "./t3ThreadClientTypes.ts";
 
 const modelSelection = { instanceId: ProviderInstanceId.make("fixture"), model: "selected" };
@@ -316,4 +317,180 @@ it("answers an identity question from the map with no harness turn and no plan l
   ).toEqual({ action: "answered", turnId: "t1" });
   expect(submitted).toEqual([]);
   expect(spoken).toEqual([`${RESULT_MARKER}I'm in the acme/app project.`]);
+});
+
+/** Holds every submission open so a test decides when each one lands. */
+function steerableClient(overrides: Partial<T3ThreadClient> = {}) {
+  const submissions: Array<{
+    readonly input: T3TurnSubmitInput;
+    readonly result: ReturnType<typeof Promise.withResolvers<T3TurnResult>>;
+  }> = [];
+  const waiting = new Map<number, () => void>();
+  const client: T3ThreadClient = {
+    canSteer: true,
+    submitTurn: (input) => {
+      const result = Promise.withResolvers<T3TurnResult>();
+      submissions.push({ input, result });
+      waiting.get(submissions.length)?.();
+      return result.promise;
+    },
+    verifyThreadAccess: () => Promise.reject(new Error("Unexpected verify call")),
+    cancelOwnedRun: () => Promise.reject(new Error("Unexpected cancel call")),
+    isOwnedRun: () => false,
+    close: async () => {},
+    ...overrides,
+  };
+  return {
+    client,
+    submissions,
+    texts: () => submissions.map(({ input }) => input.text),
+    submitted: (count: number) =>
+      submissions.length >= count
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => waiting.set(count, resolve)),
+    start: (index: number, runId: string) => {
+      submissions[index]!.input.onAccepted?.();
+      submissions[index]!.input.onRunCreated?.({
+        runId,
+        messageId: `${runId}-message`,
+        modelSelection,
+        status: "running",
+      });
+    },
+    finish: (index: number, runId: string, text = "Done.") =>
+      submissions[index]!.result.resolve({ ...completedTurn("thread-1", runId), text }),
+  };
+}
+
+const CORRECTION = "Save as revised.txt instead.";
+
+function busyCoordinator(steerable: ReturnType<typeof steerableClient>) {
+  const spoken: string[] = [];
+  const coordinator = coordinatorFor(steerable.client, spoken);
+  coordinator.handleFinalizedUtterance({ turnId: "t1", text: "Write the report" });
+  steerable.start(0, "run-1");
+  spoken.length = 0;
+  return { coordinator, spoken };
+}
+
+it("steers a correction into the running task and says so only once the server has placed it", async () => {
+  const steerable = steerableClient();
+  const { coordinator, spoken } = busyCoordinator(steerable);
+
+  coordinator.handleFinalizedUtterance({ turnId: "t2", text: "Also check the error logs" });
+  spoken.length = 0;
+  expect(coordinator.handleFinalizedUtterance({ turnId: "t3", text: CORRECTION })).toEqual({
+    action: "steering",
+    turnId: "t3",
+  });
+  expect(steerable.submissions[1]!.input).toMatchObject({ text: CORRECTION, steerRunId: "run-1" });
+  expect(spoken).toEqual([]);
+
+  steerable.submissions[1]!.input.onSteered?.();
+  expect(spoken).toEqual([`${RESULT_MARKER}Okay, I passed that to the task I'm working on.`]);
+  expect(coordinator.getProjection()).toMatchObject({
+    activeTurnId: "t1",
+    queuedTurnIds: ["t2"],
+  });
+
+  steerable.finish(0, "run-1");
+  steerable.finish(1, "run-1", "");
+  await steerable.submitted(3);
+  expect(steerable.texts()).toEqual(["Write the report", CORRECTION, "Also check the error logs"]);
+  expect(steerable.submissions[2]!.input).toMatchObject({ queueAfterActive: true });
+  coordinator.close();
+});
+
+it("queues a correction as usual when the client cannot steer", () => {
+  const steerable = steerableClient({ canSteer: undefined });
+  const { coordinator, spoken } = busyCoordinator(steerable);
+
+  expect(coordinator.handleFinalizedUtterance({ turnId: "t2", text: CORRECTION })).toMatchObject({
+    action: "queued_followup",
+    turnId: "t2",
+  });
+  expect(decodeLatestFollowUp(spoken)?.turnId).toBe("t2");
+  expect(steerable.texts()).toEqual(["Write the report"]);
+  coordinator.close();
+});
+
+it("runs a rejected correction once, as the next turn", async () => {
+  const steerable = steerableClient();
+  const { coordinator, spoken } = busyCoordinator(steerable);
+  coordinator.handleFinalizedUtterance({ turnId: "t2", text: "Also check the error logs" });
+  coordinator.handleFinalizedUtterance({ turnId: "t3", text: CORRECTION });
+  spoken.length = 0;
+
+  steerable.submissions[1]!.result.reject(
+    new T3SteerRejectedError({ message: "Run is stopping." }),
+  );
+  await vi.waitFor(() => expect(coordinator.getProjection().queuedTurnIds).toEqual(["t3", "t2"]));
+  expect(decodeLatestFollowUp(spoken)?.turnId).toBe("t3");
+
+  steerable.finish(0, "run-1");
+  await steerable.submitted(3);
+  steerable.start(2, "run-2");
+  steerable.finish(2, "run-2");
+  await steerable.submitted(4);
+  expect(steerable.texts()).toEqual([
+    "Write the report",
+    CORRECTION,
+    CORRECTION,
+    "Also check the error logs",
+  ]);
+  expect(steerable.submissions[2]!.input.steerRunId).toBeUndefined();
+  coordinator.close();
+});
+
+it("adopts the run the server starts for a late correction instead of submitting it again", async () => {
+  const steerable = steerableClient();
+  const { coordinator, spoken } = busyCoordinator(steerable);
+  coordinator.handleFinalizedUtterance({ turnId: "t2", text: CORRECTION });
+  steerable.finish(0, "run-1");
+  await coordinator.waitForIdle();
+  spoken.length = 0;
+
+  steerable.start(1, "run-2");
+  expect(coordinator.getProjection()).toMatchObject({ activeTurnId: "t2", activeRunId: "run-2" });
+  steerable.finish(1, "run-2", "Saved as revised.txt.");
+  await coordinator.waitForIdle();
+
+  expect(spoken).toEqual([`${RESULT_MARKER}Saved as revised.txt.`]);
+  expect(steerable.texts()).toEqual(["Write the report", CORRECTION]);
+  coordinator.close();
+});
+
+it("never repeats a correction whose delivery is unknown, and says it is unconfirmed", async () => {
+  const steerable = steerableClient();
+  const { coordinator, spoken } = busyCoordinator(steerable);
+  coordinator.handleFinalizedUtterance({ turnId: "t2", text: CORRECTION });
+
+  steerable.submissions[1]!.result.reject(new Error("socket closed"));
+  await vi.waitFor(() =>
+    expect(spoken).toEqual([
+      `${RESULT_MARKER}I couldn't confirm that change reached the task I'm working on.`,
+    ]),
+  );
+  steerable.finish(0, "run-1");
+  await coordinator.waitForIdle();
+  expect(steerable.texts()).toEqual(["Write the report", CORRECTION]);
+  coordinator.close();
+});
+
+it("cancel drops a correction that has not landed", async () => {
+  const steerable = steerableClient();
+  const { coordinator, spoken } = busyCoordinator(steerable);
+  coordinator.handleFinalizedUtterance({ turnId: "t2", text: CORRECTION });
+  coordinator.handleFinalizedUtterance({ turnId: "t3", text: "Cancel it" });
+
+  expect(steerable.submissions[1]!.input.signal?.aborted).toBe(true);
+  steerable.submissions[1]!.input.onSteered?.();
+  steerable.submissions[1]!.result.reject(
+    new T3SteerRejectedError({ message: "Run is stopping." }),
+  );
+  steerable.submissions[0]!.result.reject(new Error("aborted"));
+  await coordinator.waitForIdle();
+  expect(spoken).toEqual([]);
+  expect(steerable.texts()).toEqual(["Write the report", CORRECTION]);
+  coordinator.close();
 });

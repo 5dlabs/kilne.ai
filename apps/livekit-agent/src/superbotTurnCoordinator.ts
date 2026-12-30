@@ -14,11 +14,14 @@ import {
   DEFAULT_PROGRESS_MIN_INTERVAL_MS,
 } from "./t3Llm.ts";
 import { RecentSpeech } from "@t3tools/shared/voiceEcho";
-import type {
-  NowMap,
-  T3ThreadClient,
-  T3TurnEffort,
-  T3TurnProgressMilestone,
+import {
+  isSteerRejected,
+  type NowMap,
+  type T3ThreadClient,
+  type T3TurnEffort,
+  type T3TurnProgressMilestone,
+  type T3TurnResult,
+  type T3TurnSubmitInput,
 } from "./t3ThreadClientTypes.ts";
 import {
   NULL_MEMORY_RECALL,
@@ -49,7 +52,11 @@ export type CoordinatorProjectionEventType =
   | "explicit_cancel"
   | "echo_dropped"
   | "voice_command"
-  | "local_answer_scheduled";
+  | "local_answer_scheduled"
+  | "correction_sent"
+  | "correction_steered"
+  | "correction_requeued"
+  | "correction_unconfirmed";
 
 export interface CoordinatorProjectionEvent {
   readonly type: CoordinatorProjectionEventType;
@@ -121,13 +128,29 @@ export interface VoiceRouteLogEntry {
   readonly effort?: T3TurnEffort | undefined;
 }
 
+type RunCreatedInfo = Parameters<NonNullable<T3TurnSubmitInput["onRunCreated"]>>[0];
+
 interface QueuedTurn {
   readonly turnId: string;
   readonly text: string;
   readonly acknowledgedAsFollowUp: boolean;
   readonly narrate: boolean;
   readonly effort: T3TurnEffort;
+  /** A correction the server already gave its own run: follow that run, never submit again. */
+  readonly adopted?:
+    | {
+        readonly run: RunCreatedInfo;
+        readonly result: Promise<T3TurnResult>;
+        readonly controller: AbortController;
+      }
+    | undefined;
 }
+
+type TurnContent = Pick<QueuedTurn, "text" | "narrate" | "effort">;
+
+/** Says the message was delivered, not that the change was made. */
+const CORRECTION_DELIVERED = "Okay, I passed that to the task I'm working on.";
+const CORRECTION_UNCONFIRMED = "I couldn't confirm that change reached the task I'm working on.";
 
 export type HandleUtteranceResult =
   | { readonly action: "ignored"; readonly reason?: "echo" }
@@ -137,6 +160,7 @@ export type HandleUtteranceResult =
   | { readonly action: "duplicate" }
   | { readonly action: "acoustic_stop"; readonly command: string }
   | { readonly action: "dispatched"; readonly turnId: string }
+  | { readonly action: "steering"; readonly turnId: string }
   | { readonly action: "queued_followup"; readonly turnId: string; readonly queueDepth: number };
 
 /**
@@ -171,6 +195,8 @@ export class SuperbotTurnCoordinator {
 
   private readonly heard = new Set<string>();
   private readonly fifoQueue: QueuedTurn[] = [];
+  /** Corrections whose submission has not settled. */
+  private readonly corrections = new Set<AbortController>();
   private readonly dispatchedTurnIds: string[] = [];
   private readonly completedTurnIds: string[] = [];
   private readonly cancelledTurnIds: string[] = [];
@@ -361,10 +387,13 @@ export class SuperbotTurnCoordinator {
         return { action: "answered", turnId };
       case "handoff": {
         const entry = { text, narrate: decision.narrate, effort: decision.effort };
-        if (inOrder || this.pendingRoutes === 0) return this.enqueueTurn(turnId, entry);
+        const handOff = () =>
+          (decision.reason === "correction" ? this.steerActiveTurn(turnId, entry) : null) ??
+          this.enqueueTurn(turnId, entry);
+        if (inOrder || this.pendingRoutes === 0) return handOff();
         const generation = this.generation;
         this.routeTail = this.routeTail.then(() => {
-          if (!this.closed && generation === this.generation) this.enqueueTurn(turnId, entry);
+          if (!this.closed && generation === this.generation) handOff();
         });
         return { action: "routing", turnId };
       }
@@ -417,17 +446,71 @@ export class SuperbotTurnCoordinator {
     }
   }
 
-  private enqueueTurn(
-    turnId: string,
-    turn: { readonly text: string; readonly narrate: boolean; readonly effort: T3TurnEffort },
-  ): HandleUtteranceResult {
+  /** Sends a correction into the active run, or returns null when it has to wait its turn. */
+  private steerActiveTurn(turnId: string, turn: TurnContent): HandleUtteranceResult | null {
+    const steerRunId = this.activeTurn?.runId;
+    if (!this.client.canSteer || !steerRunId || this.activeTurn?.controller.signal.aborted) {
+      return null;
+    }
+    const generation = this.generation;
+    const controller = new AbortController();
+    const isCurrent = () => !this.closed && generation === this.generation;
+    let landed = false;
+    this.corrections.add(controller);
+    this.record("correction_sent", { turnId, runId: steerRunId });
+    const result = this.client.submitTurn({
+      threadId: this.threadId,
+      text: turn.text,
+      turnId,
+      effort: turn.effort,
+      correlationId: this.diagnostics?.correlationId,
+      signal: controller.signal,
+      steerRunId,
+      onSteered: () => {
+        if (landed || !isCurrent()) return;
+        landed = true;
+        this.record("correction_steered", { turnId, runId: steerRunId });
+        this.speakNotice(CORRECTION_DELIVERED);
+      },
+      onRunCreated: (run) => {
+        if (!isCurrent()) return;
+        landed = true;
+        this.fifoQueue.unshift({
+          turnId,
+          ...turn,
+          acknowledgedAsFollowUp: true,
+          adopted: { run, result, controller },
+        });
+        this.startDrainLoop();
+      },
+    });
+    void result
+      .catch((error: unknown) => {
+        if (landed || !isCurrent()) return;
+        if (isSteerRejected(error)) {
+          this.record("correction_requeued", { turnId });
+          this.enqueueTurn(turnId, turn, true);
+          return;
+        }
+        // It may have been delivered, so sending it again could run it twice.
+        this.record("correction_unconfirmed", { turnId });
+        this.speakNotice(CORRECTION_UNCONFIRMED);
+      })
+      .finally(() => this.corrections.delete(controller));
+    return { action: "steering", turnId };
+  }
+
+  private speakNotice(text: string): void {
+    this.recentSpeech.note(text);
+    this.scheduleSpeech(`${RESULT_MARKER}${text}`);
+  }
+
+  private enqueueTurn(turnId: string, turn: TurnContent, first = false): HandleUtteranceResult {
     const isFollowUpWhileBusy =
       this.activeTurn !== null && !this.activeTurn.controller.signal.aborted;
-    this.fifoQueue.push({
-      turnId,
-      ...turn,
-      acknowledgedAsFollowUp: isFollowUpWhileBusy,
-    });
+    const entry = { turnId, ...turn, acknowledgedAsFollowUp: isFollowUpWhileBusy };
+    if (first) this.fifoQueue.unshift(entry);
+    else this.fifoQueue.push(entry);
 
     if (isFollowUpWhileBusy) {
       this.record("followup_queued", { turnId });
@@ -478,6 +561,7 @@ export class SuperbotTurnCoordinator {
     this.fifoQueue.length = 0;
     this.routingController.abort();
     this.routingController = new AbortController();
+    for (const correction of this.corrections) correction.abort(new Error(reason));
     this.onPreemptNarration?.();
     const current = this.activeTurn;
     this.record("explicit_cancel", {
@@ -546,7 +630,8 @@ export class SuperbotTurnCoordinator {
 
   private async executeTurn(entry: QueuedTurn): Promise<void> {
     const runGeneration = this.generation;
-    const cancelController = new AbortController();
+    const { adopted } = entry;
+    const cancelController = adopted?.controller ?? new AbortController();
     const active = {
       turnId: entry.turnId,
       runId: null as string | null,
@@ -563,6 +648,7 @@ export class SuperbotTurnCoordinator {
       if (!timeoutController.signal.aborted) {
         this.onPreemptNarration?.(entry.turnId);
         timeoutController.abort(new Error("T3 turn wait timed out."));
+        adopted?.controller.abort(timeoutController.signal.reason);
       }
       timedOut.resolve(null);
     }, this.maxTurnWaitMs);
@@ -581,77 +667,86 @@ export class SuperbotTurnCoordinator {
       this.activeTurn === active &&
       !turnSignal.aborted;
 
+    const onRunCreated = (info: RunCreatedInfo) => {
+      if (!isStillValid()) return;
+      active.runId = info.runId;
+      this.onActiveRunChanged?.(info.runId);
+      this.onObservedModel?.(info.modelSelection.instanceId, info.modelSelection.model);
+    };
+
     try {
-      const submitPromise = this.client.submitTurn({
-        threadId: this.threadId,
-        text: entry.text,
-        turnId: entry.turnId,
-        effort: entry.effort,
-        correlationId: this.diagnostics?.correlationId,
-        signal: turnSignal,
-        onAccepted: () => {
-          if (accepted || finalArrived || !isStillValid()) return;
-          accepted = true;
-          acceptedAt = this.now();
-          this.record("turn_accepted", { turnId: entry.turnId });
-          if (!entry.acknowledgedAsFollowUp && entry.narrate) {
-            this.record("early_plan_scheduled", { turnId: entry.turnId });
-            this.scheduleSpeech(
-              this.earlyPlan ? encodePlanSegment(entry.turnId, entry.text) : ACK_MARKER,
-            );
-          }
-        },
-        onRunCreated: (info) => {
-          if (!isStillValid()) return;
-          active.runId = info.runId;
-          this.onActiveRunChanged?.(info.runId);
-          this.onObservedModel?.(info.modelSelection.instanceId, info.modelSelection.model);
-        },
-        onProgress: (event) => {
-          if (
-            !accepted ||
-            finalArrived ||
-            !active.runId ||
-            event.runId !== active.runId ||
-            event.turnId !== entry.turnId ||
-            !isStillValid()
-          ) {
-            return;
-          }
-          // Record the latest step immediately so a follow-up receipt can name it,
-          // even if spoken progress is still delayed or rate-limited.
-          this.lastProgressMilestone = event.milestone;
-          if (!entry.narrate || event.milestone === lastSpokenMilestone) {
-            return;
-          }
-          if (progressCount >= this.maxProgressUpdatesPerTurn) {
-            return;
-          }
-          const nowMs = this.now();
-          if (progressCount === 0) {
-            if (nowMs - acceptedAt < this.progressInitialDelayMs) {
+      if (adopted) {
+        accepted = true;
+        onRunCreated(adopted.run);
+      }
+      const submitPromise =
+        adopted?.result ??
+        this.client.submitTurn({
+          threadId: this.threadId,
+          text: entry.text,
+          turnId: entry.turnId,
+          effort: entry.effort,
+          correlationId: this.diagnostics?.correlationId,
+          signal: turnSignal,
+          queueAfterActive: entry.acknowledgedAsFollowUp || this.corrections.size > 0,
+          onAccepted: () => {
+            if (accepted || finalArrived || !isStillValid()) return;
+            accepted = true;
+            acceptedAt = this.now();
+            this.record("turn_accepted", { turnId: entry.turnId });
+            if (!entry.acknowledgedAsFollowUp && entry.narrate) {
+              this.record("early_plan_scheduled", { turnId: entry.turnId });
+              this.scheduleSpeech(
+                this.earlyPlan ? encodePlanSegment(entry.turnId, entry.text) : ACK_MARKER,
+              );
+            }
+          },
+          onRunCreated,
+          onProgress: (event) => {
+            if (
+              !accepted ||
+              finalArrived ||
+              !active.runId ||
+              event.runId !== active.runId ||
+              event.turnId !== entry.turnId ||
+              !isStillValid()
+            ) {
               return;
             }
-          } else if (nowMs - lastProgressAt < this.progressMinIntervalMs) {
-            return;
-          }
-          lastSpokenMilestone = event.milestone;
-          lastProgressAt = nowMs;
-          progressCount += 1;
-          this.record("milestone_scheduled", {
-            turnId: entry.turnId,
-            runId: active.runId,
-            milestone: event.milestone,
-          });
-          this.scheduleSpeech(
-            encodeProgressSegment({
+            // Record the latest step immediately so a follow-up receipt can name it,
+            // even if spoken progress is still delayed or rate-limited.
+            this.lastProgressMilestone = event.milestone;
+            if (!entry.narrate || event.milestone === lastSpokenMilestone) {
+              return;
+            }
+            if (progressCount >= this.maxProgressUpdatesPerTurn) {
+              return;
+            }
+            const nowMs = this.now();
+            if (progressCount === 0) {
+              if (nowMs - acceptedAt < this.progressInitialDelayMs) {
+                return;
+              }
+            } else if (nowMs - lastProgressAt < this.progressMinIntervalMs) {
+              return;
+            }
+            lastSpokenMilestone = event.milestone;
+            lastProgressAt = nowMs;
+            progressCount += 1;
+            this.record("milestone_scheduled", {
               turnId: entry.turnId,
               runId: active.runId,
               milestone: event.milestone,
-            }),
-          );
-        },
-      });
+            });
+            this.scheduleSpeech(
+              encodeProgressSegment({
+                turnId: entry.turnId,
+                runId: active.runId,
+                milestone: event.milestone,
+              }),
+            );
+          },
+        });
       void submitPromise.catch(() => undefined);
       const result = await Promise.race([submitPromise, timedOut.promise]);
       if (result === null || timeoutController.signal.aborted) {
