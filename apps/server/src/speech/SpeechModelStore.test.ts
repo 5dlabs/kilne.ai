@@ -151,6 +151,23 @@ it.effect("rejects a same-size download whose SHA-256 differs from the catalog",
   }).pipe(Effect.provide(dependencies)),
 );
 
+it.effect("fetches a pinned file from its exact source URL when one is given", () =>
+  Effect.gen(function* () {
+    const h = yield* harness;
+    h.bodies.current = () => Stream.succeed(bytes);
+    const runtime = {
+      ...h.model,
+      id: "fixture/tinyasr-runtime",
+      filename: "tinyasr.wasm",
+      url: "https://raw.githubusercontent.com/fixture/tinyasr/abc123/web/tinyasr.wasm",
+    };
+    const installed = yield* h.store.download(runtime);
+    expect(h.requests.map((request) => request.url)).toEqual([runtime.url]);
+    expect([...(yield* h.fs.readFile(installed))]).toEqual([...bytes]);
+    expect(yield* h.store.installedPath(runtime)).toBe(installed);
+  }).pipe(Effect.provide(dependencies)),
+);
+
 it.effect("cleans only download partials on cancellation or restart", () =>
   Effect.gen(function* () {
     const h = yield* harness;

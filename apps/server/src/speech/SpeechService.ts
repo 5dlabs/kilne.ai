@@ -29,9 +29,13 @@ import {
   effectiveSpeechLanguage,
   getSpeechModel,
   SPEECH_MODELS,
+  speechModelEngine,
+  speechModelRuntimeFiles,
+  TINYASR_RUNTIME,
   type SpeechModel,
 } from "./model.ts";
 import { listNativeSpeechGpuDevices, loadNativeSpeechModel } from "./native.ts";
+import { loadTinyAsrModelFiles, type TinyAsrModel } from "./tinyasr.ts";
 import { nativeSpeechLanguage } from "./nativeLanguage.ts";
 import { SILERO_VAD } from "./silero.ts";
 import { isSpeechPlatformSupported } from "./platform.ts";
@@ -119,7 +123,7 @@ const isSpeechError = Schema.is(
   ]),
 );
 
-type LoadedModel = Awaited<ReturnType<typeof loadNativeSpeechModel>>;
+type LoadedModel = Awaited<ReturnType<typeof loadNativeSpeechModel>> | TinyAsrModel;
 type SpeechModels = { readonly models: ReadonlyArray<EnvironmentSpeechModel> };
 
 export type SpeechStream = {
@@ -171,6 +175,24 @@ const make = Effect.gen(function* () {
   const architecture = yield* HostProcess.Architecture;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const store = yield* SpeechModelStore.SpeechModelStore;
+  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+  /** Ready only when the weights and any engine runtime files (TinyASR) are installed. */
+  const modelReady = (definition: SpeechModel) =>
+    Effect.forEach(
+      [definition, ...speechModelRuntimeFiles(definition, TINYASR_RUNTIME)],
+      (file) => store.isReady(file),
+      { concurrency: "unbounded" },
+    ).pipe(Effect.map((ready) => ready.every(Boolean)));
+  /** Verified runtime file paths, in `speechModelRuntimeFiles` order. */
+  const installedRuntimePaths = (definition: SpeechModel) =>
+    Effect.forEach(speechModelRuntimeFiles(definition, TINYASR_RUNTIME), (file) =>
+      store.installedPath(file).pipe(
+        Effect.filterOrFail(
+          (filePath) => filePath !== undefined,
+          () => new SpeechModelNotFoundError({ modelId: definition.id }),
+        ),
+      ),
+    );
   const scope = yield* Effect.scope;
   const clock = yield* Clock.Clock;
   const now = () => clock.currentTimeMillisUnsafe();
@@ -323,7 +345,20 @@ const make = Effect.gen(function* () {
       })
       .pipe(
         (modelDownload) =>
-          Effect.all([modelDownload, acquireSilenceModel("installation")], { concurrency: 2 }),
+          Effect.all(
+            [
+              modelDownload,
+              // TinyASR needs its engine and VAD; it does not use the transcribe.cpp Silero model.
+              speechModelEngine(definition) === "tinyasr"
+                ? Effect.forEach(
+                    speechModelRuntimeFiles(definition, TINYASR_RUNTIME),
+                    (file) => store.download(file),
+                    { concurrency: 2 },
+                  )
+                : acquireSilenceModel("installation"),
+            ],
+            { concurrency: 2 },
+          ),
         Effect.map(([modelPath]) => modelPath),
         Effect.mapError((cause) => speechError("model download", cause)),
         Effect.forkIn(scope),
@@ -351,7 +386,24 @@ const make = Effect.gen(function* () {
         (modelPath) => modelPath !== undefined,
         () => new SpeechModelNotFoundError({ modelId: definition.id }),
       ),
+      Effect.tap(() => installedRuntimePaths(definition)),
     );
+
+  const loadEngineModel = async (
+    modelPath: string,
+    definition: SpeechModel,
+    signal: AbortSignal,
+    acceleration: string,
+  ): Promise<LoadedModel> => {
+    if (speechModelEngine(definition) !== "tinyasr")
+      return loadNativeSpeechModel(modelPath, signal, undefined, acceleration);
+    signal.throwIfAborted();
+    if (!TINYASR_RUNTIME) throw new SpeechModelNotFoundError({ modelId: definition.id });
+    const [wasmPath, vadPath] = await runPromise(installedRuntimePaths(definition));
+    signal.throwIfAborted();
+    if (!wasmPath || !vadPath) throw new SpeechModelNotFoundError({ modelId: definition.id });
+    return loadTinyAsrModelFiles({ wasmPath, modelPath, vadPath });
+  };
 
   const loadModel = async (
     modelPath: string,
@@ -370,7 +422,7 @@ const make = Effect.gen(function* () {
     if (loading) return loading;
     await disposeModel();
     signal.throwIfAborted();
-    const pending = loadNativeSpeechModel(modelPath, signal, undefined, acceleration).then(
+    const pending = loadEngineModel(modelPath, definition, signal, acceleration).then(
       async (loaded) => {
         if (closing || signal.aborted) {
           await loaded.dispose();
@@ -453,7 +505,7 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<EnvironmentSpeechStatus> {
     if (unsupportedReason) return { supported: false, reason: unsupportedReason };
     const definition = selectedModel(settings);
-    const ready = yield* store.isReady(definition);
+    const ready = yield* modelReady(definition);
     const gpuDevices = yield* discoverGpuDevices.pipe(Effect.orElseSucceed(() => []));
     const autoUsesCpu =
       gpuDevices.length === 0 ||
@@ -492,7 +544,7 @@ const make = Effect.gen(function* () {
     const models = yield* Effect.forEach(
       SPEECH_MODELS,
       (definition) =>
-        Effect.all([store.isReady(definition), store.linkedFrom(definition)]).pipe(
+        Effect.all([modelReady(definition), store.linkedFrom(definition)]).pipe(
           Effect.map(([ready, linkedFrom]): EnvironmentSpeechModel => {
             const operation = downloading?.modelId === definition.id ? downloading : undefined;
             return {
@@ -583,6 +635,7 @@ const make = Effect.gen(function* () {
     loaded: LoadedModel,
     options: SpeechTranscriptionOptions,
   ) {
+    if ("internalVad" in loaded) return undefined;
     if (!options.speechSilenceFiltering && (loaded.supportsStreaming || loaded.supportsLongForm))
       return undefined;
     return yield* acquireSilenceModel("recording");
@@ -938,7 +991,7 @@ const make = Effect.gen(function* () {
               const candidates = yield* Effect.forEach(
                 SPEECH_MODELS.filter((candidate) => candidate.id !== modelId),
                 (candidate) =>
-                  store.isReady(candidate).pipe(Effect.map((ready) => ({ candidate, ready }))),
+                  modelReady(candidate).pipe(Effect.map((ready) => ({ candidate, ready }))),
                 { concurrency: "unbounded" },
               );
               return candidates.find(({ ready }) => ready)?.candidate.id;
@@ -966,7 +1019,7 @@ const make = Effect.gen(function* () {
       );
       const first = linked[0];
       if (first === undefined) return yield* new SpeechModelNotFoundError({ modelId: source });
-      if (!(yield* store.isReady(selectedModel(settings))))
+      if (!(yield* modelReady(selectedModel(settings))))
         yield* writeSettings("model linking", { speechModelId: first });
       return yield* modelsEffect;
     }),
