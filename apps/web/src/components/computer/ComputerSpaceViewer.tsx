@@ -146,7 +146,10 @@ export function ComputerSpaceViewer({
     }
 
     const transport =
-      externalTransport ?? createDefaultComputerSpaceTransport(hasAccess ? readAccess : null);
+      externalTransport ??
+      createDefaultComputerSpaceTransport(hasAccess ? readAccess : null, {
+        ownerDocument: () => containerRef.current?.ownerDocument ?? document,
+      });
     activeTransportRef.current = transport;
     frameTimestampsRef.current = [];
 
@@ -258,6 +261,11 @@ export function ComputerSpaceViewer({
 
   const handleInput = (event: ComputerSpaceInputEvent) => {
     activeTransportRef.current?.sendInput(event);
+  };
+
+  const handleFocusChange = (focused: boolean) => {
+    setKeyboardCaptured(focused);
+    if (!focused) activeTransportRef.current?.releaseInput?.();
   };
 
   const handleReconnect = () => {
@@ -446,7 +454,7 @@ export function ComputerSpaceViewer({
             interactive={phase === "live"}
             surfaceTone={surfaceTone}
             onInput={handleInput}
-            onFocusChange={setKeyboardCaptured}
+            onFocusChange={handleFocusChange}
           />
         ) : null}
 

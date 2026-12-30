@@ -1,3 +1,5 @@
+import { COMPUTER_SPACE_REVOKED_CLOSE_CODE } from "@t3tools/contracts";
+
 import { type ComputerSpaceAccess, withComputerSpaceQuery } from "~/state/computerSpace";
 
 import {
@@ -7,6 +9,12 @@ import {
   parseWireMessage,
   serializeInputEvent,
 } from "./computerSpaceCodec";
+import { toWireInputEvent } from "./computerSpaceRcdpInput";
+import {
+  type ComputerSpaceWebRtcSession,
+  type ConnectComputerSpaceRoom,
+  openComputerSpaceWebRtcSession,
+} from "./computerSpaceWebRtcSession";
 import type {
   ComputerSpaceInputEvent,
   ComputerSpaceMetadata,
@@ -33,7 +41,14 @@ export interface ComputerSpaceTransportOptions {
   readonly decoderFactory?: (
     options: ComputerSpaceFrameDecoderOptions,
   ) => ComputerSpaceFrameDecoder;
+  /** Loaded only when the server offers WebRTC, so other viewers never fetch the LiveKit client. */
+  readonly loadWebRtcRoom?: () => Promise<ConnectComputerSpaceRoom>;
+  /** The document the viewer is rendered in, which differs from the global one in a popout. */
+  readonly ownerDocument?: () => Document;
 }
+
+const loadLiveKitRoom = () =>
+  import("./computerSpaceLiveKitRoom").then((module) => module.connectComputerSpaceLiveKitRoom);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -94,6 +109,7 @@ function parseStatusResponse(body: unknown): ComputerSpaceStatusResponse | null 
     ...(resolution !== undefined ? { resolution } : {}),
     ...(message !== undefined ? { message } : {}),
     ...(wsPath !== undefined ? { wsPath } : {}),
+    ...(body.webrtc === true ? { webrtc: true } : {}),
     ...(isRecord(body.target) && typeof body.target.id === "string"
       ? { spaceId: body.target.id }
       : {}),
@@ -163,6 +179,9 @@ export function createDefaultComputerSpaceTransport(
   let decoder: ComputerSpaceFrameDecoder | null = null;
   let pingTimer: ReturnType<typeof setInterval> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let webRtcSession: ComputerSpaceWebRtcSession | null = null;
+  /** Set once WebRTC fails, so automatic retries stay on the relay until the user reconnects. */
+  let webRtcFailed = false;
   let inputSequence = 0;
   let inputAllowed = false;
   let frameWidth = 1;
@@ -184,6 +203,11 @@ export function createDefaultComputerSpaceTransport(
     if (fetchAbortController !== null) {
       fetchAbortController.abort();
       fetchAbortController = null;
+    }
+    inputAllowed = false;
+    if (webRtcSession !== null) {
+      webRtcSession.close();
+      webRtcSession = null;
     }
     if (socket !== null) {
       const current = socket;
@@ -217,79 +241,14 @@ export function createDefaultComputerSpaceTransport(
         return false;
       } else {
         if (!inputAllowed) return false;
-        const modifiers =
-          event.type === "key_down" || event.type === "key_up"
-            ? event.modifiers
-            : event.type === "text"
-              ? null
-              : event.type === "pointer_down" ||
-                  event.type === "pointer_up" ||
-                  event.type === "wheel"
-                ? (event.modifiers ?? null)
-                : null;
-        const modifierList =
-          modifiers === null
-            ? []
-            : [
-                ...(modifiers.shift ? ["shift"] : []),
-                ...(modifiers.ctrl ? ["control"] : []),
-                ...(modifiers.alt ? ["option"] : []),
-                ...(modifiers.meta ? ["command"] : []),
-              ];
-        let rcdpEvent: Record<string, unknown>;
-        if (
-          event.type === "pointer_move" ||
-          event.type === "pointer_down" ||
-          event.type === "pointer_up"
-        ) {
-          rcdpEvent = {
-            kind: "pointer",
-            phase:
-              event.type === "pointer_move"
-                ? "move"
-                : event.type === "pointer_down"
-                  ? "down"
-                  : "up",
-            button:
-              event.type === "pointer_down" || event.type === "pointer_up"
-                ? event.button === "left" || event.button === "middle" || event.button === "right"
-                  ? event.button
-                  : null
-                : null,
-            x_normalized: Math.max(0, Math.min(1, event.x / Math.max(1, frameWidth - 1))),
-            y_normalized: Math.max(0, Math.min(1, event.y / Math.max(1, frameHeight - 1))),
-            modifiers: modifierList,
-          };
-        } else if (event.type === "wheel") {
-          rcdpEvent = {
-            kind: "scroll",
-            x_normalized: Math.max(0, Math.min(1, event.x / Math.max(1, frameWidth - 1))),
-            y_normalized: Math.max(0, Math.min(1, event.y / Math.max(1, frameHeight - 1))),
-            delta_x: event.deltaX,
-            delta_y: event.deltaY,
-            phase: "none",
-            momentum_phase: "none",
-            precise: event.deltaMode === "pixel",
-          };
-        } else if (event.type === "text") {
-          rcdpEvent = { kind: "text_commit", text: event.text };
-        } else {
-          const key = event.key === " " ? "space" : event.key.toLowerCase();
-          if (key.length === 0 || key.length > 32) return false;
-          rcdpEvent = {
-            kind: "key",
-            key,
-            state: event.type === "key_down" ? "down" : "up",
-            modifiers: modifierList,
-            repeat: event.type === "key_down" && event.repeat,
-          };
-        }
+        const wireEvent = toWireInputEvent(event, { width: frameWidth, height: frameHeight });
+        if (wireEvent === null) return false;
         socket.send(
           serializeInputEvent({
             type: "interactive_input",
             payload: {
               first_sequence: inputSequence++,
-              events: [rcdpEvent],
+              events: [wireEvent],
             },
           }),
         );
@@ -527,6 +486,53 @@ export function createDefaultComputerSpaceTransport(
     };
   };
 
+  const openWebRtc = (access: ComputerSpaceAccess) => {
+    if (disconnected || callbacks === null) return;
+    const activeCallbacks = callbacks;
+    const fallBack = () => {
+      webRtcFailed = true;
+      // Checks status again: a ticket that worked at the start may have expired since.
+      void startAttempt(true);
+    };
+    try {
+      webRtcSession = openComputerSpaceWebRtcSession({
+        url: withComputerSpaceQuery(`${access.wsBaseUrl}/webrtc`, access.query),
+        WebSocketImpl: WebSocketCtor,
+        loadRoom: options.loadWebRtcRoom ?? loadLiveKitRoom,
+        ownerDocument: options.ownerDocument ?? (() => document),
+        onLive: () => {
+          backoffAttempt = 0;
+          unauthorizedAttempts = 0;
+          activeCallbacks.onPhaseChange("live");
+        },
+        onInterrupted: () => {
+          activeCallbacks.onPhaseChange("reconnecting", "Reconnecting to the desktop video...");
+        },
+        onFrame: (frame) => activeCallbacks.onFrame(frame),
+        onEnded: ({ detail, code }) => {
+          webRtcSession = null;
+          if (disconnected || stopReconnecting) return;
+          if (code === 4403) {
+            stopReconnecting = true;
+            activeCallbacks.onPhaseChange("error", detail);
+            return;
+          }
+          if (code === COMPUTER_SPACE_REVOKED_CLOSE_CODE) {
+            handleUnauthorizedFailure(
+              activeCallbacks,
+              "Session credentials expired. Reconnecting...",
+              detail,
+            );
+            return;
+          }
+          fallBack();
+        },
+      });
+    } catch {
+      fallBack();
+    }
+  };
+
   const startAttempt = async (isRetry: boolean) => {
     if (disconnected || callbacks === null) return;
     const activeCallbacks = callbacks;
@@ -645,6 +651,10 @@ export function createDefaultComputerSpaceTransport(
     }
 
     activeCallbacks.onMetadata?.(buildMetadataFromStatus(status));
+    if (status.webrtc === true && !webRtcFailed && typeof RTCPeerConnection !== "undefined") {
+      openWebRtc(access);
+      return;
+    }
     const wsUrl = resolveMediaWebSocketUrl(access, status.wsPath);
     openWebSocket(wsUrl);
   };
@@ -657,7 +667,7 @@ export function createDefaultComputerSpaceTransport(
       backoffAttempt = 0;
       unauthorizedAttempts = 0;
       inputSequence = 0;
-      inputAllowed = false;
+      webRtcFailed = false;
       void startAttempt(false);
     },
     disconnect() {
@@ -671,10 +681,14 @@ export function createDefaultComputerSpaceTransport(
       stopReconnecting = false;
       backoffAttempt = 0;
       unauthorizedAttempts = 0;
+      webRtcFailed = false;
       void startAttempt(false);
     },
     sendInput(event) {
-      return sendRawEvent(event);
+      return webRtcSession !== null ? webRtcSession.sendInput(event) : sendRawEvent(event);
+    },
+    releaseInput() {
+      webRtcSession?.releaseInput();
     },
   };
 }
