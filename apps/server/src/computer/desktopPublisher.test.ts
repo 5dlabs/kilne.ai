@@ -184,6 +184,22 @@ describe("desktop publisher", () => {
     expect(harness.onFailure).not.toHaveBeenCalled();
   });
 
+  it("releases the departing viewer’s keys and rejects delayed input until a new state", async () => {
+    const harness = setup();
+    using _timers = harness.timers;
+    await goLive(harness);
+    harness.viewerSends(holdKey(0));
+    harness.peerInput().onViewerLeft();
+    harness.viewerSends(holdKey(1));
+    expect(harness.upstream).toHaveLength(2);
+    expect(harness.upstream[1]).toMatchObject({ payload: { events: [{ state: "up" }] } });
+    expect(harness.sent.at(-1)).toMatchObject({ status: "rejected", code: "stale_observation" });
+    await vi.advanceTimersByTimeAsync(COMPUTER_SPACE_STATE_INTERVAL_MS);
+    harness.viewerSends({ ...holdKey(2), observedTick: 2 });
+    expect(harness.upstream).toHaveLength(3);
+    await harness.publisher.stop();
+  });
+
   it("restarts decoding and moves the geometry epoch when the display changes size", async () => {
     const harness = setup();
     using _timers = harness.timers;

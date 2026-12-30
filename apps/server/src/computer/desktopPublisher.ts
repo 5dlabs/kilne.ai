@@ -140,7 +140,7 @@ export const openDesktopPublisher = (options: {
       height,
       signal: controller.signal,
       onData: (packet) => router?.receive(packet),
-      onViewerLeft: () => router?.releaseHeld(),
+      onViewerLeft: () => router?.viewerLeft(),
       onEnd: fail,
     }).then((opened) => {
       peer = opened;

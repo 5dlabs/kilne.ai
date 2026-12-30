@@ -34,7 +34,7 @@ export interface DesktopInputRouter {
   /** Releases held input once the viewer has gone quiet. */
   readonly checkHeldInput: () => void;
   readonly setGeometry: (size: { readonly widthPx: number; readonly heightPx: number }) => void;
-  readonly releaseHeld: () => void;
+  readonly viewerLeft: () => void;
   /** Releases held input and refuses everything after. */
   readonly close: () => void;
 }
@@ -114,8 +114,8 @@ export const makeDesktopInputRouter = (options: {
     if (!options.canOperate) return "view_only";
     if (input.sequence <= lastSequence) return "stale_sequence";
     lastSequence = input.sequence;
-    if (!isRecent(input.observedTick)) return "stale_observation";
     if (input.geometryEpoch !== geometry.epoch) return "stale_geometry";
+    if (!isRecent(input.observedTick)) return "stale_observation";
     return undefined;
   };
 
@@ -172,10 +172,14 @@ export const makeDesktopInputRouter = (options: {
     },
     setGeometry: (size) => {
       if (size.widthPx === geometry.widthPx && size.heightPx === geometry.heightPx) return;
+      issuedAt.clear();
       releaseHeld();
       geometry = { epoch: geometry.epoch + 1, widthPx: size.widthPx, heightPx: size.heightPx };
     },
-    releaseHeld,
+    viewerLeft: () => {
+      issuedAt.clear();
+      releaseHeld();
+    },
     close: () => {
       if (closed) return;
       closed = true;

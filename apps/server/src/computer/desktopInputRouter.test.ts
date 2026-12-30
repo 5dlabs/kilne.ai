@@ -110,16 +110,19 @@ describe("desktop input router", () => {
     packet(input(6, [key("a", "up")], { observedTick: 99 }));
     router.setGeometry({ widthPx: 1920, heightPx: 1080 });
     packet(input(7, [key("a", "up")]));
-    advance(COMPUTER_SPACE_MAX_OBSERVATION_AGE_MS + 1);
-    router.nextState();
     packet(input(8, [key("a", "up")], { geometryEpoch: 1 }));
+    router.nextState();
+    advance(COMPUTER_SPACE_MAX_OBSERVATION_AGE_MS + 1);
     packet(input(9, [key("a", "up")], { geometryEpoch: 1, observedTick: 2 }));
-    expect(sent.map(({ sequence }) => sequence)).toEqual([5, 9]);
+    router.nextState();
+    packet(input(10, [key("a", "up")], { geometryEpoch: 1, observedTick: 3 }));
+    expect(sent.map(({ sequence }) => sequence)).toEqual([5, 10]);
     expect(codes(replies)).toEqual([
       "stale_sequence",
       "stale_sequence",
       "stale_observation",
       "stale_geometry",
+      "stale_observation",
       "stale_observation",
     ]);
   });
@@ -130,7 +133,7 @@ describe("desktop input router", () => {
   ];
   it.each([
     ["the viewer asks", ({ packet }: ReturnType<typeof setup>) => packet({ type: "release_all" })],
-    ["the viewer leaves", ({ router }: ReturnType<typeof setup>) => router.releaseHeld()],
+    ["the viewer leaves", ({ router }: ReturnType<typeof setup>) => router.viewerLeft()],
     ["the session closes", ({ router }: ReturnType<typeof setup>) => router.close()],
     [
       "the display changes size",
@@ -155,7 +158,7 @@ describe("desktop input router", () => {
     harness.packet(harness.input(0, [key("shift", "down"), pointer("down")]));
     harness.sent.length = 0;
     act(harness);
-    harness.router.releaseHeld();
+    harness.router.viewerLeft();
     expect(harness.sent).toEqual([{ events: release, sequence: undefined }]);
   });
 
