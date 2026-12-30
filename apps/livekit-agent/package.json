@@ -17,7 +17,6 @@
     "@google-cloud/text-to-speech": "7.2.0",
     "@google/genai": "3.6.1",
     "@livekit/agents": "1.11.0",
-    "@livekit/agents-plugin-elevenlabs": "1.11.0",
     "@livekit/rtc-node": "1.2.3",
     "@t3tools/contracts": "workspace:*",
     "@t3tools/shared": "workspace:*",

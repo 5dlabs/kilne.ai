@@ -70,7 +70,7 @@ export function parseDispatchMetadata(rawMetadata: string | undefined): Dispatch
         ? parsed.speechProvider.trim().toLowerCase()
         : undefined;
     const speechProvider: SpeechProviderKind | undefined =
-      rawSpeech === "fixture" || rawSpeech === "elevenlabs" ? rawSpeech : undefined;
+      rawSpeech === "fixture" ? rawSpeech : undefined;
     const correlationId =
       typeof parsed.correlationId === "string" && parsed.correlationId.trim()
         ? parsed.correlationId.trim()

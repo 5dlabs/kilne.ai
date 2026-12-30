@@ -6,7 +6,6 @@ import {
   type APIConnectOptions,
   type AudioBuffer,
 } from "@livekit/agents";
-import * as elevenlabs from "@livekit/agents-plugin-elevenlabs";
 import { AudioFrame } from "@livekit/rtc-node";
 import type { SpeechProviderConfig, SpeechProviderKind } from "./config.ts";
 import {
@@ -509,29 +508,5 @@ export function createSpeechProviders(
     };
   }
 
-  if (!config.allowMeteredSpeech) {
-    throw new MeteredSpeechBlockedError("elevenlabs");
-  }
-  if (!config.elevenlabsApiKey) {
-    throw new Error("ElevenLabs speech provider selected but ELEVENLABS_API_KEY is missing.");
-  }
-
-  const elStt = new elevenlabs.STT({
-    apiKey: config.elevenlabsApiKey,
-    model: config.elevenlabsSttModel ?? "scribe_v2_realtime",
-    useRealtime: true,
-  });
-  const elTts = new elevenlabs.TTS({
-    apiKey: config.elevenlabsApiKey,
-    model: config.elevenlabsTtsModel ?? "eleven_turbo_v2_5",
-    ...(config.elevenlabsVoiceId ? { voiceId: config.elevenlabsVoiceId } : {}),
-  });
-
-  return {
-    provider: "elevenlabs",
-    metered: true,
-    stt: elStt,
-    tts: elTts,
-    description: `elevenlabs (metered: stt=${elStt.model}, tts=${elTts.model})`,
-  };
+  throw new Error(`Unsupported speech provider "${String(config.provider)}".`);
 }

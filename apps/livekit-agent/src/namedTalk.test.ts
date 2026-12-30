@@ -84,17 +84,22 @@ describe("Named Dev Talk Gemini Live worker config and dynamic session binding",
     });
   });
 
-  it("forbids ElevenLabs, Chirp (google-split), fixture, and unset speech providers whenever named Dev Talk env is configured", () => {
-    for (const provider of [undefined, "fixture", "google-split", "elevenlabs"] as const) {
+  it("forbids Chirp (google-split), fixture, unset, and removed ElevenLabs speech providers whenever named Dev Talk env is configured", () => {
+    for (const provider of [undefined, "fixture", "google-split"] as const) {
       const env: NodeJS.ProcessEnv = {
         ...BASE_NAMED_ENV,
         ...(provider ? { T3_SPEECH_PROVIDER: provider } : {}),
-        ELEVENLABS_API_KEY: "sk_test_should_never_be_used",
       };
       expect(() => resolveSpeechProviderConfig(env)).toThrow(
         /Named Dev Talk only supports T3_SPEECH_PROVIDER="gemini-live"/i,
       );
     }
+    expect(() =>
+      resolveSpeechProviderConfig({
+        ...BASE_NAMED_ENV,
+        T3_SPEECH_PROVIDER: "elevenlabs",
+      }),
+    ).toThrow(/Unsupported speech provider/i);
   });
 
   it("fails closed for gemini-live when metered speech, socket dir, env id, worker key, or no-token invariant is violated", () => {

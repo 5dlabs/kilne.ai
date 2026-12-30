@@ -520,9 +520,6 @@ importers:
       '@livekit/agents':
         specifier: 1.11.0
         version: 1.11.0(@livekit/rtc-node@1.2.3)(@modelcontextprotocol/client@2.4.0)(@types/node@24.12.4)(bufferutil@4.1.0)(supports-color@8.1.1)(typescript@6.0.3)(utf-8-validate@6.0.6)(zod@4.6.7)
-      '@livekit/agents-plugin-elevenlabs':
-        specifier: 1.11.0
-        version: 1.11.0(@livekit/agents@1.11.0(@livekit/rtc-node@1.2.3)(@modelcontextprotocol/client@2.4.0)(@types/node@24.12.4)(bufferutil@4.1.0)(supports-color@8.1.1)(typescript@6.0.3)(utf-8-validate@6.0.6)(zod@4.6.7))(@livekit/rtc-node@1.2.3)(bufferutil@4.1.0)(utf-8-validate@6.0.6)
       '@livekit/rtc-node':
         specifier: 1.2.3
         version: 1.2.3
@@ -5144,12 +5141,6 @@ packages:
     resolution: {integrity: sha512-4/0CvEdhi6+KjMxMaVbFM2n2Z44escBRoEYpR+gZg64DdetzGnYm8mcNLcoySaDJZNaBd6wz5DNdgRmcI4hXcg==}
     cpu: [x64]
     os: [win32]
-
-  '@livekit/agents-plugin-elevenlabs@1.11.0':
-    resolution: {integrity: sha512-X+VUgwp1j2mmYqzLCKXMtDdWEe7hfoTuxzn8lfewo4KY/pIfkGWavSDOKsKTpX0T6jS60VY6C8XtE6YO/nNd0A==}
-    peerDependencies:
-      '@livekit/agents': 1.11.0
-      '@livekit/rtc-node': ^1.2.2
 
   '@livekit/agents@1.11.0':
     resolution: {integrity: sha512-srv/7SEYPeLwjOqnFQyI+rpLug8XI7Wru5I4DTdRia77zg+4HEIjFoSZ8Ay1BZqTmX5VHBUx5u/hc1zV1h1LyQ==}
@@ -16993,16 +16984,6 @@ snapshots:
 
   '@libsql/win32-x64-msvc@0.5.29':
     optional: true
-
-  '@livekit/agents-plugin-elevenlabs@1.11.0(@livekit/agents@1.11.0(@livekit/rtc-node@1.2.3)(@modelcontextprotocol/client@2.4.0)(@types/node@24.12.4)(bufferutil@4.1.0)(supports-color@8.1.1)(typescript@6.0.3)(utf-8-validate@6.0.6)(zod@4.6.7))(@livekit/rtc-node@1.2.3)(bufferutil@4.1.0)(utf-8-validate@6.0.6)':
-    dependencies:
-      '@livekit/agents': 1.11.0(@livekit/rtc-node@1.2.3)(@modelcontextprotocol/client@2.4.0)(@types/node@24.12.4)(bufferutil@4.1.0)(supports-color@8.1.1)(typescript@6.0.3)(utf-8-validate@6.0.6)(zod@4.6.7)
-      '@livekit/mutex': 1.1.1
-      '@livekit/rtc-node': 1.2.3
-      ws: 8.22.0(bufferutil@4.1.0)(utf-8-validate@6.0.6)
-    transitivePeerDependencies:
-      - bufferutil
-      - utf-8-validate
 
   '@livekit/agents@1.11.0(@livekit/rtc-node@1.2.3)(@modelcontextprotocol/client@2.4.0)(@types/node@24.12.4)(bufferutil@4.1.0)(supports-color@8.1.1)(typescript@6.0.3)(utf-8-validate@6.0.6)(zod@4.6.7)':
     dependencies:

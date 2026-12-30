@@ -16,28 +16,19 @@ import { T3ThreadLLM } from "./t3Llm.ts";
 initializeLogger({ pretty: false, level: "silent" });
 
 describe("Synthetic conversation pipeline (fixture speech + fixture T3)", () => {
-  it("blocks live metered ElevenLabs speech until explicitly authorized", () => {
-    const config = resolveSpeechProviderConfig({
-      T3_SPEECH_PROVIDER: "elevenlabs",
-      ELEVENLABS_API_KEY: "sk_test_blocked_key_123456",
-    });
-    expect(() => createSpeechProviders(config)).toThrow(MeteredSpeechBlockedError);
-  });
-
-  it("allows instantiating ElevenLabs speech provider option when explicitly authorized (without making network calls)", async () => {
-    const config = resolveSpeechProviderConfig({
-      T3_SPEECH_PROVIDER: "elevenlabs",
-      SUPERBOT_ALLOW_METERED_SPEECH: "1",
-      ELEVENLABS_API_KEY: "sk_test_authorized_key_123456",
-      ELEVENLABS_VOICE_ID: "21m00Tcm4TlvDq8ikWAM",
-    });
-    const bundle = createSpeechProviders(config);
-    expect(bundle.provider).toBe("elevenlabs");
-    expect(bundle.metered).toBe(true);
-    expect(bundle.stt.provider.toLowerCase()).toContain("elevenlabs");
-    expect(bundle.tts.provider.toLowerCase()).toContain("elevenlabs");
-    await bundle.stt.close();
-    await bundle.tts.close();
+  it("rejects removed ElevenLabs speech provider and blocks metered Google speech until authorized", () => {
+    expect(() =>
+      resolveSpeechProviderConfig({
+        T3_SPEECH_PROVIDER: "elevenlabs",
+      }),
+    ).toThrow(/Unsupported speech provider "elevenlabs"/);
+    expect(() =>
+      createSpeechProviders({
+        provider: "google-split",
+        allowMeteredSpeech: false,
+        fixtureFrameIntervalMs: 10,
+      }),
+    ).toThrow(MeteredSpeechBlockedError);
   });
 
   it("runs one utterance -> one T3 turn -> incremental streamed reply -> spoken PCM frames, then interrupts cleanly", async () => {
