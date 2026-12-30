@@ -23,12 +23,19 @@ const READ_CONCURRENCY = 8;
 export class WorkspaceCaptureError extends Schema.TaggedError<WorkspaceCaptureError>()(
   "WorkspaceCaptureError",
   {
-    reason: Schema.Literals(["still-changing", "unreadable", "too-large", "incomplete"]),
+    reason: Schema.Literals([
+      "still-changing",
+      "unreadable",
+      "too-large",
+      "incomplete",
+      "invalid-root",
+    ]),
     paths: Schema.Array(Schema.String),
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {
   override get message(): string {
+    if (this.reason === "invalid-root") return "Select a directory inside a Git checkout.";
     if (this.reason === "too-large")
       return "The workspace exceeds the preview size limit. Select a smaller folder.";
     if (this.reason === "incomplete")

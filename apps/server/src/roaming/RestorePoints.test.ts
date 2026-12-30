@@ -73,6 +73,13 @@ it.layer(layerTest)("RestorePoints", (it) => {
         const nested = yield* previewRoaming(NodePath.join(cwd, "nested"));
         expect(nested.files).toEqual([{ path: "inside.ts", kind: "file", sizeBytes: 4 }]);
         yield* Effect.promise(() => NodeFSP.rm(NodePath.join(cwd, "nested/inside.ts")));
+        expect(yield* Effect.flip(previewRoaming(""))).toMatchObject({ reason: "invalid-root" });
+        yield* write(".ssh/nested/config", "local only");
+        expect(yield* previewRoaming(NodePath.join(cwd, ".ssh/nested"))).toEqual({
+          files: [],
+          totalBytes: 0,
+          omitted: [{ path: ".", reason: "credentials" }],
+        });
         const large = NodePath.join(cwd, "large.bin");
         yield* Effect.promise(async () => {
           await NodeFSP.writeFile(large, "");
