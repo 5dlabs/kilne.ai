@@ -22,6 +22,7 @@ import {
 } from "./RestorePoints.ts";
 import { RoamingDrive } from "./RoamingDrive.ts";
 import { makeFakeDrive, makeWorkspace, PREFIX } from "./RoamingDrive.testkit.ts";
+import { previewRoaming } from "./previewRoaming.ts";
 import { captureWorkspace, sha256 } from "./workspaceCapture.ts";
 
 const DAY = 86_400_000;
@@ -52,6 +53,33 @@ it.layer(layerTest)("RestorePoints", (it) => {
         yield* write("untracked.ts", "untracked");
         yield* write("dist/bundle.js", "built");
         yield* Effect.promise(() => NodeFSP.rm(NodePath.join(cwd, "removed.ts")));
+
+        yield* write(".env", "CANARY=synthetic");
+        yield* write("notes.txt", "-----BEGIN OPENSSH PRIVATE KEY-----");
+        const preview = yield* previewRoaming(cwd);
+        expect(preview).toEqual({
+          files: [
+            { path: ".gitignore", kind: "file", sizeBytes: 6 },
+            { path: "edited.ts", kind: "file", sizeBytes: 11 },
+            { path: "untracked.ts", kind: "file", sizeBytes: 9 },
+          ],
+          totalBytes: 26,
+          omitted: [
+            { path: ".env", reason: "credentials" },
+            { path: "notes.txt", reason: "credentials" },
+          ],
+        });
+        yield* write("nested/inside.ts", "data");
+        const nested = yield* previewRoaming(NodePath.join(cwd, "nested"));
+        expect(nested.files).toEqual([{ path: "inside.ts", kind: "file", sizeBytes: 4 }]);
+        yield* Effect.promise(() => NodeFSP.rm(NodePath.join(cwd, "nested/inside.ts")));
+        const large = NodePath.join(cwd, "large.bin");
+        yield* Effect.promise(async () => {
+          await NodeFSP.writeFile(large, "");
+          await NodeFSP.truncate(large, 64 * 1024 * 1024);
+        });
+        expect(yield* Effect.flip(previewRoaming(cwd))).toMatchObject({ reason: "too-large" });
+        yield* Effect.promise(() => NodeFSP.rm(large));
 
         const listPaths = git.listWorkspaceFiles(cwd).pipe(Effect.map((listed) => listed.paths));
         const capture = yield* captureWorkspace({ cwd, listPaths });

@@ -23,12 +23,16 @@ const READ_CONCURRENCY = 8;
 export class WorkspaceCaptureError extends Schema.TaggedError<WorkspaceCaptureError>()(
   "WorkspaceCaptureError",
   {
-    reason: Schema.Literals(["still-changing", "unreadable"]),
+    reason: Schema.Literals(["still-changing", "unreadable", "too-large", "incomplete"]),
     paths: Schema.Array(Schema.String),
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {
   override get message(): string {
+    if (this.reason === "too-large")
+      return "The workspace exceeds the preview size limit. Select a smaller folder.";
+    if (this.reason === "incomplete")
+      return "Git returned an incomplete file list. Select a smaller folder.";
     return this.reason === "still-changing"
       ? `The workspace kept changing during the snapshot: ${this.paths.join(", ")}`
       : `Could not read ${this.paths.join(", ")} for the snapshot.`;
@@ -58,6 +62,7 @@ export const sha256 = (bytes: Uint8Array): string =>
   NodeCrypto.createHash("sha256").update(bytes).digest("hex");
 
 interface Seen {
+  readonly size: bigint;
   readonly signature: string;
   readonly changedAtNs: bigint;
   readonly kind: "file" | "link" | "other";
@@ -105,6 +110,7 @@ const look = async (cwd: string, path: string, folders: Folders): Promise<Seen |
   );
   if (stat === null) return null;
   return {
+    size: stat.size,
     signature: `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.mode}`,
     changedAtNs: stat.mtimeNs > stat.ctimeNs ? stat.mtimeNs : stat.ctimeNs,
     kind: stat.isFile() ? "file" : stat.isSymbolicLink() ? "link" : "other",
@@ -127,6 +133,7 @@ const readEntry = async (cwd: string, path: string, kind: "file" | "link") => {
  */
 export const captureWorkspace = Effect.fn("Roaming.captureWorkspace")(function* <E, R>(input: {
   readonly cwd: string;
+  readonly maxBytes?: number;
   /** Tracked and untracked paths that the project's ignore rules keep. */
   readonly listPaths: Effect.Effect<ReadonlyArray<string>, E, R>;
 }) {
@@ -159,6 +166,12 @@ export const captureWorkspace = Effect.fn("Roaming.captureWorkspace")(function* 
     const readable = [...before].flatMap(([path, seen]) =>
       seen === null || seen.kind === "other" ? [] : [{ path, seen, kind: seen.kind }],
     );
+    if (
+      input.maxBytes !== undefined &&
+      readable.reduce((sum, { seen }) => sum + seen.size, 0n) > BigInt(input.maxBytes)
+    ) {
+      return yield* new WorkspaceCaptureError({ reason: "too-large", paths: [] });
+    }
     const vanished = new Set<string>();
     yield* Effect.forEach(
       readable,
