@@ -57,7 +57,7 @@ export const speechModelRuntimeFiles = (
   speechModelEngine(model) === "tinyasr" && runtime ? [runtime.wasm, runtime.vad] : [];
 
 /** Drops TinyASR entries when the catalog does not pin a runtime to run them. */
-export const offeredSpeechModels = (
+const offeredSpeechModels = (
   models: readonly CatalogModel[],
   runtime: TinyAsrRuntime | undefined,
 ): readonly SpeechModel[] =>

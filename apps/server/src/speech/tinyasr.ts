@@ -11,10 +11,10 @@ import type { SpeechStreamText } from "@t3tools/contracts";
 /** `tinyasr_version()` documented by the header this adapter was written against. */
 export const TINYASR_API_VERSION = 10;
 /** TinyASR consumes mono float32 PCM at 16 kHz, matching Kiln's speech pipeline. */
-export const TINYASR_SAMPLE_RATE = 16_000;
+const TINYASR_SAMPLE_RATE = 16_000;
 const ERROR_BUFFER_BYTES = 512;
 /** Recorded-audio pushes are sliced like upstream's file worker (5 s). */
-const FILE_PUSH_SAMPLES = 80_000;
+const FILE_PUSH_SAMPLES = 5 * TINYASR_SAMPLE_RATE;
 /** Greedy decoding, as upstream's demo uses. */
 const BEAM = 1;
 
