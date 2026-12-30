@@ -47,6 +47,8 @@ export type RouteCheck = "answered" | "silent" | "unchecked";
 export type RoutePreflight = "ready" | "unprepared" | "silent" | "unchecked";
 
 const ROUTE_CHECK_TIMEOUT_MS = 2_500;
+// A first TLS handshake over a tailnet or the internet can outlast the shorter check.
+const HTTPS_ROUTE_CHECK_TIMEOUT_MS = 6_000;
 // Preferred direct routes share one head start, so a relay connection does not
 // wait the full probe timeout for a LAN the device has already left. A route
 // that misses it connects over relay, then upgrades with a second reconnect.
@@ -149,11 +151,13 @@ export const make = Effect.gen(function* () {
 
   // The descriptor is public, so this sends no credential to whatever
   // answers at a saved LAN address on a different network.
-  const checkDescriptor = (httpBaseUrl: string, environmentId: string, keepsItsHost: boolean) =>
-    fetchRemoteEnvironmentDescriptor({
-      httpBaseUrl,
-      timeoutMs: ROUTE_CHECK_TIMEOUT_MS,
-    }).pipe(
+  const checkDescriptor = (
+    httpBaseUrl: string,
+    environmentId: string,
+    keepsItsHost: boolean,
+    timeoutMs = ROUTE_CHECK_TIMEOUT_MS,
+  ) =>
+    fetchRemoteEnvironmentDescriptor({ httpBaseUrl, timeoutMs }).pipe(
       Effect.option,
       // The connect this check leads to skips its own read. Every answer, even a
       // failure, replaces what an older check remembered.
@@ -170,10 +174,19 @@ export const make = Effect.gen(function* () {
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
 
-  const checkRoute = (entry: ConnectionCatalogEntry, route: ConnectionRoute) => {
+  const checkRoute = (
+    entry: ConnectionCatalogEntry,
+    route: ConnectionRoute,
+    timeoutMs = ROUTE_CHECK_TIMEOUT_MS,
+  ) => {
     const httpBaseUrl = routeHttpBaseUrl(route);
     if (httpBaseUrl === null) return Effect.succeed<RouteCheck>("unchecked");
-    return checkDescriptor(httpBaseUrl, entry.target.environmentId, routeKeepsItsHost(route)).pipe(
+    return checkDescriptor(
+      httpBaseUrl,
+      entry.target.environmentId,
+      routeKeepsItsHost(route),
+      timeoutMs,
+    ).pipe(
       Effect.withSpan("ConnectionDriver.checkRoute", {
         attributes: { "connection.target.kind": route.target._tag },
       }),
@@ -202,9 +215,16 @@ export const make = Effect.gen(function* () {
       "connection.route.count": connectionRoutes(entry).length,
     });
     yield* reportProgress({ stage: "preparing" });
+    // Late descriptor probes are joined together. Never let a slow TLS handshake
+    // delay another late answer, or trigger a background upgrade off a working relay.
+    const probes = usableRoutes(entry).filter((route) => routeHttpBaseUrl(route) !== null);
+    const timeoutMs =
+      probes.length === 1 && routeHttpBaseUrl(probes[0]!)?.startsWith("https:")
+        ? HTTPS_ROUTE_CHECK_TIMEOUT_MS
+        : ROUTE_CHECK_TIMEOUT_MS;
     return yield* connectOverRoutes(
       entry,
-      (route) => checkRoute(entry, route),
+      (route) => checkRoute(entry, route, timeoutMs),
       Effect.fnUntraced(function* (route) {
         yield* reportProgress({ stage: "preparing" });
         const prepared = yield* resolver.prepare(routeEntry(entry, route));
