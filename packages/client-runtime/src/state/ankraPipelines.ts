@@ -160,5 +160,31 @@ export function createAnkraPipelineEnvironmentAtoms<R, E>(
       onSuccess: (target, registry) =>
         bumpRevisions(registry, target.environmentId, target.input.repositoryId),
     }),
+    getMergeTrain: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:ankra:get-merge-train",
+      tag: WS_METHODS.ankraGetMergeTrain,
+      staleTimeMs: 3_000,
+      revalidateOnRemount: true,
+      refreshTrigger: ({ environmentId, input }) =>
+        repoRevisionByKey(repoRevisionKey(environmentId, input.repositoryId)),
+    }),
+    addToMergeTrain: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:ankra:add-to-merge-train",
+      tag: WS_METHODS.ankraAddToMergeTrain,
+      onSuccess: (target, registry) =>
+        bumpRevisions(registry, target.environmentId, target.input.repositoryId),
+    }),
+    removeFromMergeTrain: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:ankra:remove-from-merge-train",
+      tag: WS_METHODS.ankraRemoveFromMergeTrain,
+      onSuccess: (target, registry) =>
+        bumpRevisions(registry, target.environmentId, target.input.repositoryId),
+    }),
+    moveToMergeTrainFront: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:ankra:move-to-merge-train-front",
+      tag: WS_METHODS.ankraMoveToMergeTrainFront,
+      onSuccess: (target, registry) =>
+        bumpRevisions(registry, target.environmentId, target.input.repositoryId),
+    }),
   };
 }

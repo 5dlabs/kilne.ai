@@ -1,8 +1,11 @@
+import "~/index.css";
 import {
   EnvironmentId,
   PositiveInt,
   ProjectId,
   SourceControlProviderKind,
+  type AnkraMergeTrain,
+  type AnkraMergeTrainEntry,
   type AnkraPipelineAuthorityRequest,
   type AnkraPipelineRunDetail,
   type AnkraPipelineRunSummary,
@@ -22,6 +25,10 @@ const state = vi.hoisted(() => ({
   runDetails: {} as Record<string, AnkraPipelineRunDetail>,
   stepLogs: {} as Record<string, AnkraPipelineStepLogsResult>,
   authorityRequests: [] as ReadonlyArray<AnkraPipelineAuthorityRequest>,
+  mergeTrain: null as AnkraMergeTrain | null,
+  addToTrainSpy: vi.fn(),
+  removeFromTrainSpy: vi.fn(),
+  moveSpy: vi.fn(),
   dispatchSpy: vi.fn(),
   rerunSpy: vi.fn(),
   cancelSpy: vi.fn(),
@@ -87,6 +94,13 @@ vi.mock(import("~/state/ankraPipelines"), async () => {
         label: "cancel",
         permissionAtom: () => (state.canWrite ? allowedAtom : deniedAtom),
       } as never,
+      getMergeTrain: (target: unknown) => ({ __ankraQuery: "getMergeTrain", target }) as never,
+      addToMergeTrain: {
+        label: "addToMergeTrain",
+        permissionAtom: () => (state.canWrite ? allowedAtom : deniedAtom),
+      } as never,
+      removeFromMergeTrain: { label: "removeFromMergeTrain" } as never,
+      moveToMergeTrainFront: { label: "moveToMergeTrainFront" } as never,
     },
   };
 });
@@ -132,6 +146,8 @@ vi.mock(import("~/state/query"), async (original) => ({
       data = { artifacts: [], tests: null, findings: [] };
     } else if (q.__ankraQuery === "listAuthorityRequests") {
       data = { requests: state.authorityRequests };
+    } else if (q.__ankraQuery === "getMergeTrain") {
+      data = state.mergeTrain;
     }
 
     return {
@@ -152,12 +168,16 @@ vi.mock(import("~/state/use-atom-command"), async (original) => ({
     if (cmd.label === "dispatchRun") return state.dispatchSpy;
     if (cmd.label === "rerun") return state.rerunSpy;
     if (cmd.label === "cancel") return state.cancelSpy;
+    if (cmd.label === "addToMergeTrain") return state.addToTrainSpy;
+    if (cmd.label === "removeFromMergeTrain") return state.removeFromTrainSpy;
+    if (cmd.label === "moveToMergeTrainFront") return state.moveSpy;
     return () => Promise.resolve({ _tag: "Initial", waiting: false });
   }) as never,
 }));
 
 import { render } from "../../../test/render";
 import { PullRequestChecksTab } from "../pullRequest/PullRequestChecksTab";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { SidebarProvider } from "../ui/sidebar";
 import { PipelinesPage } from "./PipelinesPage";
 
@@ -282,6 +302,10 @@ function setup(overrides: Partial<TestScenarioState> = {}) {
       portalUrl: "https://platform.ankra.app/approvals/auth-1",
     },
   ];
+  state.mergeTrain = null;
+  state.addToTrainSpy.mockReset();
+  state.removeFromTrainSpy.mockReset();
+  state.moveSpy.mockReset();
   state.dispatchSpy.mockReset();
   state.rerunSpy.mockReset();
   state.cancelSpy.mockReset();
@@ -365,6 +389,163 @@ it("disables mutation controls when sourceControl:write permission is absent", a
   await expect.element(screen.getByRole("button", { name: "Rerun failed" })).toBeDisabled();
   await expect.element(screen.getByRole("button", { name: "Rerun all" })).toBeDisabled();
   await expect.element(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+});
+
+function makeTrainEntry(overrides: Partial<AnkraMergeTrainEntry>): AnkraMergeTrainEntry {
+  return {
+    id: `entry-${overrides.pullRequestNumber}`,
+    pullRequestNumber: 101,
+    title: "feat: pipelines ui",
+    author: "octocat",
+    headSha: "deadbeef123456",
+    baseBranch: "main",
+    parentPullRequestNumber: null,
+    status: "testing",
+    attempt: 1,
+    testedByRunId: null,
+    testedByPullRequestNumber: null,
+    mergeCommitSha: null,
+    reason: null,
+    reasonText: null,
+    detail: null,
+    isInSideLane: false,
+    enqueuedAt: "2026-12-11T10:00:00.000Z",
+    finishedAt: null,
+    ...overrides,
+  };
+}
+
+function makeTrain(overrides: Partial<AnkraMergeTrain> = {}): AnkraMergeTrain {
+  return {
+    repositoryId: "repo-1",
+    enabled: true,
+    maxCars: 2,
+    isMaxCarsAuto: false,
+    autoAdmit: "off",
+    isBaseRed: false,
+    baseRedSummary: null,
+    entries: [],
+    recent: [],
+    ...overrides,
+  };
+}
+
+it.each([false, true])(
+  "never changes the train on load or cancellation (write %s)",
+  async (canWrite) => {
+    setup({
+      canWrite,
+      mergeTrain: makeTrain({
+        entries: [
+          makeTrainEntry({ pullRequestNumber: 101 }),
+          makeTrainEntry({ pullRequestNumber: 102, status: "queued" }),
+        ],
+      }),
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <PipelinesPage />
+        <ConfirmDialogHost />
+      </SidebarProvider>,
+      { router: "/pipelines" },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Merge train", exact: true }));
+    const move = screen.getByRole("button", { name: "Move to front" });
+    if (!canWrite) {
+      await expect.element(move).toBeDisabled();
+      await expect.element(screen.getByRole("button", { name: "Remove" }).first()).toBeDisabled();
+      await expect.element(screen.getByRole("button", { name: "Add pull request" })).toBeDisabled();
+    } else {
+      await userEvent.click(move);
+      await expect
+        .element(page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }))
+        .toHaveFocus();
+      await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }));
+      await expect.element(move).toBeEnabled();
+    }
+    expect(state.addToTrainSpy).not.toHaveBeenCalled();
+    expect(state.removeFromTrainSpy).not.toHaveBeenCalled();
+    expect(state.moveSpy).not.toHaveBeenCalled();
+    expect(state.dispatchSpy).not.toHaveBeenCalled();
+  },
+);
+
+it("shows the merge train, confirms a removal, and opens a test run missing from the run list", async () => {
+  const trainRun = { ...makeFailedDetail(), id: "run-old", runNumber: 7, displayTitle: "car 101" };
+  setup({
+    runDetails: { "run-old": trainRun },
+    mergeTrain: makeTrain({
+      entries: [
+        makeTrainEntry({
+          pullRequestNumber: 101,
+          testedByRunId: "run-old",
+          testedByPullRequestNumber: 102,
+        }),
+        makeTrainEntry({ pullRequestNumber: 102, title: "fix: cache", status: "queued" }),
+      ],
+      recent: [
+        makeTrainEntry({
+          pullRequestNumber: 90,
+          status: "evicted",
+          reasonText: "Its test run failed",
+        }),
+      ],
+    }),
+  });
+  state.removeFromTrainSpy.mockResolvedValue({ _tag: "Success", value: null });
+  await using screen = await render(
+    <SidebarProvider>
+      <PipelinesPage />
+      <ConfirmDialogHost />
+    </SidebarProvider>,
+    { router: "/pipelines" },
+  );
+
+  await userEvent.click(screen.getByRole("button", { name: "Merge train", exact: true }));
+  const queue = screen.getByRole("region", { name: "Merge train queue" });
+  await expect.element(queue.getByText("Tested with #102")).toBeInTheDocument();
+  await expect.element(screen.getByText("Its test run failed")).toBeInTheDocument();
+
+  await userEvent.click(queue.getByRole("button", { name: "Remove" }).nth(1));
+  expect(state.removeFromTrainSpy).not.toHaveBeenCalled();
+  await expect
+    .element(page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }))
+    .toHaveFocus();
+  await userEvent.keyboard("{Tab}{Enter}");
+  await vi.waitFor(() =>
+    expect(state.removeFromTrainSpy).toHaveBeenCalledWith({
+      environmentId: EnvironmentId.make(state.envId),
+      input: { repositoryId: "repo-1", entryId: "entry-102" },
+    }),
+  );
+
+  await userEvent.click(queue.getByRole("button", { name: "View test run" }));
+  await expect.element(screen.getByRole("heading", { name: /#7 · car 101/ })).toBeInTheDocument();
+});
+
+it("keeps the add dialog open with Ankra's refusal", async () => {
+  setup({ mergeTrain: makeTrain() });
+  const { AsyncResult } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
+  state.addToTrainSpy.mockResolvedValue(
+    AsyncResult.failure(Cause.fail(new Error("pull request #412 carries needs-human"))),
+  );
+  await using screen = await render(
+    <SidebarProvider>
+      <PipelinesPage />
+    </SidebarProvider>,
+    { router: "/pipelines?view=train" },
+  );
+
+  await userEvent.click(screen.getByRole("button", { name: "Add pull request" }));
+  await userEvent.type(page.getByLabelText("Pull request number"), "412{Enter}");
+  await expect
+    .element(page.getByRole("dialog").getByText("pull request #412 carries needs-human"))
+    .toBeInTheDocument();
+  expect(state.addToTrainSpy).toHaveBeenCalledWith({
+    environmentId: EnvironmentId.make(state.envId),
+    input: { repositoryId: "repo-1", pullRequestNumber: 412 },
+  });
 });
 
 it("shows Settings CTA when Ankra API token is unconfigured", async () => {

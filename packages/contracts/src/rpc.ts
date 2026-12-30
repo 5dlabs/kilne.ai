@@ -429,8 +429,10 @@ import {
   SourceControlSignInResult,
 } from "./sourceControl.ts";
 import {
+  AnkraAddToMergeTrainInput,
   AnkraCancelInput,
   AnkraDispatchRunInput,
+  AnkraGetMergeTrainInput,
   AnkraGetRunExtrasInput,
   AnkraGetRunInput,
   AnkraGetStepLogsInput,
@@ -440,6 +442,9 @@ import {
   AnkraListRepositoriesResult,
   AnkraListRunsInput,
   AnkraListRunsResult,
+  AnkraMergeTrain,
+  AnkraMergeTrainEntry,
+  AnkraMergeTrainEntryInput,
   AnkraPipelineError,
   AnkraPipelineRunDetail,
   AnkraPipelineRunExtrasResult,
@@ -649,6 +654,10 @@ export const WS_METHODS = {
   ankraDispatchRun: "ankra.dispatchRun",
   ankraRerun: "ankra.rerun",
   ankraCancel: "ankra.cancel",
+  ankraGetMergeTrain: "ankra.getMergeTrain",
+  ankraAddToMergeTrain: "ankra.addToMergeTrain",
+  ankraRemoveFromMergeTrain: "ankra.removeFromMergeTrain",
+  ankraMoveToMergeTrainFront: "ankra.moveToMergeTrainFront",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -1390,6 +1399,30 @@ const WsAnkraRerunRpc = Rpc.make(WS_METHODS.ankraRerun, {
 const WsAnkraCancelRpc = Rpc.make(WS_METHODS.ankraCancel, {
   payload: AnkraCancelInput,
   success: AnkraPipelineRunSummary,
+  error: AnkraPipelineRpcError,
+});
+
+const WsAnkraGetMergeTrainRpc = Rpc.make(WS_METHODS.ankraGetMergeTrain, {
+  payload: AnkraGetMergeTrainInput,
+  success: AnkraMergeTrain,
+  error: AnkraPipelineRpcError,
+});
+
+const WsAnkraAddToMergeTrainRpc = Rpc.make(WS_METHODS.ankraAddToMergeTrain, {
+  payload: AnkraAddToMergeTrainInput,
+  success: AnkraMergeTrainEntry,
+  error: AnkraPipelineRpcError,
+});
+
+const WsAnkraRemoveFromMergeTrainRpc = Rpc.make(WS_METHODS.ankraRemoveFromMergeTrain, {
+  payload: AnkraMergeTrainEntryInput,
+  success: AnkraMergeTrainEntry,
+  error: AnkraPipelineRpcError,
+});
+
+const WsAnkraMoveToMergeTrainFrontRpc = Rpc.make(WS_METHODS.ankraMoveToMergeTrainFront, {
+  payload: AnkraMergeTrainEntryInput,
+  success: AnkraMergeTrainEntry,
   error: AnkraPipelineRpcError,
 });
 
@@ -2340,6 +2373,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsAnkraDispatchRunRpc,
   WsAnkraRerunRpc,
   WsAnkraCancelRpc,
+  WsAnkraGetMergeTrainRpc,
+  WsAnkraAddToMergeTrainRpc,
+  WsAnkraRemoveFromMergeTrainRpc,
+  WsAnkraMoveToMergeTrainFrontRpc,
   WsSourceControlLookupRepositoryRpc,
   WsSourceControlCloneRepositoryRpc,
   WsSourceControlPublishRepositoryRpc,

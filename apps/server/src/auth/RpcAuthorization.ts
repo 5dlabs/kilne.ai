@@ -155,6 +155,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.ankraGetStepLogs]: AuthOrchestrationReadScope,
   [WS_METHODS.ankraGetRunExtras]: AuthOrchestrationReadScope,
   [WS_METHODS.ankraListAuthorityRequests]: AuthOrchestrationReadScope,
+  [WS_METHODS.ankraGetMergeTrain]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeProjectClones]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsListEntries]: AuthFilesystemReadScope,
   [WS_METHODS.projectsListIgnoredFiles]: AuthFilesystemReadScope,

@@ -5,9 +5,11 @@ import {
   requireSettingsSecretLiteral,
   isSecretReference,
   SettingsSecretUnresolvedError,
+  type AnkraAddToMergeTrainInput,
   type AnkraAuthSource,
   type AnkraCancelInput,
   type AnkraDispatchRunInput,
+  type AnkraGetMergeTrainInput,
   type AnkraGetRunExtrasInput,
   type AnkraGetRunInput,
   type AnkraGetStepLogsInput,
@@ -17,6 +19,10 @@ import {
   type AnkraListRepositoriesResult,
   type AnkraListRunsInput,
   type AnkraListRunsResult,
+  type AnkraMergeTrain,
+  type AnkraMergeTrainEntry,
+  type AnkraMergeTrainEntryInput,
+  AnkraMergeTrainEntryStatus,
   type AnkraPipelineArtifact,
   type AnkraPipelineAuthorityRequest,
   type AnkraPipelineErrorReason,
@@ -63,6 +69,7 @@ const PULL_REQUEST_BUILD_TIMEOUT = Duration.seconds(4);
 const API_REQUEST_TIMEOUT = Duration.seconds(15);
 const MANUAL_REDIRECT: RequestInit = { redirect: "manual" };
 const MAX_DOWNLOAD_REDIRECTS = 4;
+const MAX_REFUSAL_DETAIL_LENGTH = 500;
 
 interface ResolvedAnkraConfig {
   readonly enabled: boolean;
@@ -250,12 +257,16 @@ function statusToDetail(status: number): string {
   }
 }
 
-function statusToError(operation: string, status: number): AnkraPipelineError {
+function statusToError(
+  operation: string,
+  status: number,
+  refusal: string | null = null,
+): AnkraPipelineError {
   return new AnkraPipelineError({
     operation,
     reason: statusToReason(status),
     statusCode: status,
-    detail: statusToDetail(status),
+    detail: refusal ?? statusToDetail(status),
   });
 }
 
@@ -456,6 +467,65 @@ function decodeAuthorityRequest(
     sections: stringArray(raw.sections),
     createdAt: asString(raw.created_at ?? raw.createdAt),
     portalUrl,
+  };
+}
+
+const isMergeTrainEntryStatus = Schema.is(AnkraMergeTrainEntryStatus);
+
+function decodeMergeTrainEntry(raw: unknown): AnkraMergeTrainEntry | null {
+  if (!isRecord(raw)) return null;
+  const id = nullableString(raw.id);
+  const pullRequestNumber = nullableInt(raw.pull_request_number);
+  if (id === null || pullRequestNumber === null) return null;
+  return {
+    id,
+    pullRequestNumber,
+    title: asString(raw.pull_request_title),
+    author: nullableString(raw.pull_request_author_login),
+    headSha: asString(raw.pull_request_head_sha),
+    baseBranch: asString(raw.base_branch),
+    parentPullRequestNumber: nullableInt(raw.parent_pull_request_number),
+    status: isMergeTrainEntryStatus(raw.status) ? raw.status : "unknown",
+    attempt: intOrDefault(raw.attempt, 0),
+    testedByRunId: nullableString(raw.tested_by_run_id) ?? nullableString(raw.pipeline_run_id),
+    testedByPullRequestNumber: nullableInt(raw.tested_by_pull_request_number),
+    mergeCommitSha: nullableString(raw.merge_commit_sha),
+    reason: nullableString(raw.reason),
+    reasonText: nullableString(raw.reason_text),
+    detail: nullableString(raw.detail),
+    isInSideLane: nullableString(raw.side_lane_since) !== null,
+    enqueuedAt: asString(raw.enqueued_at),
+    finishedAt: nullableString(raw.finished_at),
+  };
+}
+
+function decodeMergeTrain(raw: unknown, repositoryId: string): AnkraMergeTrain | null {
+  if (
+    !isRecord(raw) ||
+    !isRecord(raw.settings) ||
+    typeof raw.settings.enabled !== "boolean" ||
+    !Array.isArray(raw.entries)
+  ) {
+    return null;
+  }
+  const entries = raw.entries.map(decodeMergeTrainEntry);
+  // A silently shortened queue would show the wrong merge order.
+  if (entries.includes(null)) return null;
+  const main = isRecord(raw.main) ? raw.main : {};
+  const isEntry = (entry: AnkraMergeTrainEntry | null): entry is AnkraMergeTrainEntry =>
+    entry !== null;
+  return {
+    repositoryId,
+    enabled: raw.settings.enabled,
+    maxCars: intOrDefault(raw.settings.max_cars, 1),
+    isMaxCarsAuto: asBoolean(raw.settings.max_cars_auto),
+    autoAdmit: asString(raw.settings.auto_admit, "off"),
+    isBaseRed: asBoolean(main.is_red),
+    baseRedSummary: nullableString(main.summary),
+    entries: entries.filter(isEntry),
+    recent: (Array.isArray(raw.recent) ? raw.recent : [])
+      .map(decodeMergeTrainEntry)
+      .filter(isEntry),
   };
 }
 
@@ -676,6 +746,18 @@ export interface AnkraPipelineServiceShape {
   readonly cancel: (
     input: AnkraCancelInput,
   ) => Effect.Effect<AnkraPipelineRunSummary, AnkraPipelineError>;
+  readonly getMergeTrain: (
+    input: AnkraGetMergeTrainInput,
+  ) => Effect.Effect<AnkraMergeTrain, AnkraPipelineError>;
+  readonly addToMergeTrain: (
+    input: AnkraAddToMergeTrainInput,
+  ) => Effect.Effect<AnkraMergeTrainEntry, AnkraPipelineError>;
+  readonly removeFromMergeTrain: (
+    input: AnkraMergeTrainEntryInput,
+  ) => Effect.Effect<AnkraMergeTrainEntry, AnkraPipelineError>;
+  readonly moveToMergeTrainFront: (
+    input: AnkraMergeTrainEntryInput,
+  ) => Effect.Effect<AnkraMergeTrainEntry, AnkraPipelineError>;
   readonly findPullRequestBuild: (input: {
     readonly repository: string;
     readonly headSha: string | null;
@@ -881,7 +963,7 @@ const make = Effect.gen(function* () {
   const requestJson = Effect.fn("AnkraPipelineService.requestJson")(function* (
     operation: string,
     config: { readonly baseUrl: string; readonly token: string },
-    method: "GET" | "POST",
+    method: "GET" | "POST" | "DELETE",
     pathSuffix: string,
     options?: {
       readonly query?: Readonly<Record<string, string | undefined>>;
@@ -890,9 +972,10 @@ const make = Effect.gen(function* () {
     },
   ): Effect.fn.Return<unknown | null, AnkraPipelineError> {
     const url = buildQueryUrl(config.baseUrl, pathSuffix, options?.query);
-    let request = (
-      method === "GET" ? HttpClientRequest.get(url) : HttpClientRequest.post(url)
-    ).pipe(HttpClientRequest.bearerToken(config.token), HttpClientRequest.acceptJson);
+    let request = HttpClientRequest.make(method)(url).pipe(
+      HttpClientRequest.bearerToken(config.token),
+      HttpClientRequest.acceptJson,
+    );
     if (options?.body !== undefined) {
       request = request.pipe(HttpClientRequest.bodyJsonUnsafe(options.body));
     }
@@ -902,7 +985,19 @@ const make = Effect.gen(function* () {
       return null;
     }
     if (response.status < 200 || response.status >= 300) {
-      return yield* statusToError(operation, response.status);
+      // Ankra explains a refused action in `detail`, such as the hold label or missing role.
+      const refusal =
+        method === "GET" || response.status === 401
+          ? null
+          : yield* readJsonResponse(operation, response).pipe(
+              Effect.map((body) =>
+                isRecord(body)
+                  ? (nullableString(body.detail)?.slice(0, MAX_REFUSAL_DETAIL_LENGTH) ?? null)
+                  : null,
+              ),
+              Effect.orElseSucceed(() => null),
+            );
+      return yield* statusToError(operation, response.status, refusal);
     }
     return yield* readJsonResponse(operation, response);
   });
@@ -1375,6 +1470,70 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const mergeTrainPath = (repositoryId: string) =>
+    `/api/v1/org/pipeline-repositories/${encodeURIComponent(repositoryId)}/merge-train`;
+
+  const getMergeTrain: AnkraPipelineServiceShape["getMergeTrain"] = Effect.fn(
+    "AnkraPipelineService.getMergeTrain",
+  )(function* (input) {
+    const config = yield* requireConfigured("getMergeTrain");
+    const body = yield* requestJson(
+      "getMergeTrain",
+      config,
+      "GET",
+      mergeTrainPath(input.repositoryId),
+    );
+    const train = decodeMergeTrain(body, input.repositoryId);
+    if (train === null) {
+      return yield* new AnkraPipelineError({
+        operation: "getMergeTrain",
+        reason: "invalid-response",
+        detail: "Ankra returned an unexpected merge train response.",
+      });
+    }
+    return train;
+  });
+
+  const mutateMergeTrain = Effect.fn("AnkraPipelineService.mutateMergeTrain")(function* (
+    operation: "addToMergeTrain" | "removeFromMergeTrain" | "moveToMergeTrainFront",
+    method: "POST" | "DELETE",
+    pathSuffix: string,
+    body?: unknown,
+  ): Effect.fn.Return<AnkraMergeTrainEntry, AnkraPipelineError> {
+    const config = yield* requireConfigured(operation);
+    const response = yield* requestJson(operation, config, method, pathSuffix, { body });
+    const entry = decodeMergeTrainEntry(response);
+    if (entry === null) {
+      return yield* new AnkraPipelineError({
+        operation,
+        reason: "invalid-response",
+        detail: "Ankra accepted the request but returned an unexpected merge train entry.",
+      });
+    }
+    return entry;
+  });
+
+  const addToMergeTrain: AnkraPipelineServiceShape["addToMergeTrain"] = (input) =>
+    mutateMergeTrain("addToMergeTrain", "POST", `${mergeTrainPath(input.repositoryId)}/entries`, {
+      pull_request_number: input.pullRequestNumber,
+      ...(input.headSha !== undefined ? { head_sha: input.headSha } : {}),
+      ...(input.readdReason !== undefined ? { readd_reason: input.readdReason } : {}),
+    });
+
+  const removeFromMergeTrain: AnkraPipelineServiceShape["removeFromMergeTrain"] = (input) =>
+    mutateMergeTrain(
+      "removeFromMergeTrain",
+      "DELETE",
+      `${mergeTrainPath(input.repositoryId)}/entries/${encodeURIComponent(input.entryId)}`,
+    );
+
+  const moveToMergeTrainFront: AnkraPipelineServiceShape["moveToMergeTrainFront"] = (input) =>
+    mutateMergeTrain(
+      "moveToMergeTrainFront",
+      "POST",
+      `${mergeTrainPath(input.repositoryId)}/entries/${encodeURIComponent(input.entryId)}/front`,
+    );
+
   const resolveRepositoryBySlug = Effect.fn("AnkraPipelineService.resolveRepositoryBySlug")(
     function* (baseUrl: string, owner: string, name: string) {
       const normalizedOwner = owner.trim();
@@ -1547,6 +1706,10 @@ const make = Effect.gen(function* () {
     dispatchRun,
     rerun,
     cancel,
+    getMergeTrain,
+    addToMergeTrain,
+    removeFromMergeTrain,
+    moveToMergeTrainFront,
     findPullRequestBuild,
   } satisfies AnkraPipelineServiceShape;
 });

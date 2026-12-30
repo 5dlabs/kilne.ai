@@ -58,6 +58,8 @@ export const ComputerSpaceStatus = Schema.Struct({
   target: Schema.NullOr(ComputerSpaceTarget),
   /** Whether this session's scopes allow sending input (orchestration:operate). */
   canOperate: Schema.Boolean,
+  /** True when `COMPUTER_SPACE_WEBRTC_PATH` is worth trying before the media relay. */
+  webrtc: Schema.optionalKey(Schema.Boolean),
 });
 export type ComputerSpaceStatus = typeof ComputerSpaceStatus.Type;
 

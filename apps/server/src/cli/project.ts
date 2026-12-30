@@ -7,6 +7,7 @@ import {
   type ProjectSnapshot,
   ProjectId,
 } from "@t3tools/contracts";
+import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
@@ -594,7 +595,31 @@ const projectRenameCommand = Command.make("rename", {
   ),
 );
 
+const previewRoamingCommand = Command.make("preview-roaming", {
+  directory: Argument.String("path").pipe(
+    Argument.withDescription("Local Git workspace or subdirectory to inspect."),
+  ),
+}).pipe(
+  Command.withDescription(
+    "Preview roaming files and exclusions locally without uploading anything.",
+  ),
+  Command.withHandler(
+    Effect.fn("projectPreviewRoaming")(function* ({ directory }) {
+      const { previewRoaming } = yield* Effect.promise(
+        () => import("../roaming/previewRoaming.ts"),
+      );
+      const result = yield* previewRoaming(directory);
+      yield* Console.log(yield* Schema.encodeEffect(fromJsonStringPretty(Schema.Unknown))(result));
+    }),
+  ),
+);
+
 export const projectCommand = Command.make("project").pipe(
   Command.withDescription("Manage projects."),
-  Command.withSubcommands([projectAddCommand, projectRemoveCommand, projectRenameCommand]),
+  Command.withSubcommands([
+    projectAddCommand,
+    projectRemoveCommand,
+    projectRenameCommand,
+    previewRoamingCommand,
+  ]),
 );

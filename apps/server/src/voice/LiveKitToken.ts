@@ -21,11 +21,12 @@ export interface LiveKitTokenInput {
   readonly canPublish?: boolean;
   readonly canSubscribe?: boolean;
   readonly canPublishData?: boolean;
+  readonly canPublishSources?: ReadonlyArray<"microphone" | "screen_share">;
 }
 
 /**
  * Signs a short-lived, room-scoped LiveKit HS256 access token without pulling in a full JWT package.
- * Grants are restricted to joining a single ephemeral room and publishing/subscribing microphone audio.
+ * Grants are restricted to joining a single ephemeral room and, unless `canPublishSources` says otherwise, microphone audio.
  */
 export function mintLiveKitAccessToken(input: LiveKitTokenInput): string {
   const now = Math.floor(input.nowSeconds);
@@ -48,7 +49,7 @@ export function mintLiveKitAccessToken(input: LiveKitTokenInput): string {
       canPublish: input.canPublish ?? true,
       canSubscribe: input.canSubscribe ?? true,
       canPublishData: input.canPublishData ?? false,
-      canPublishSources: ["microphone"],
+      canPublishSources: input.canPublishSources ?? ["microphone"],
     },
   });
   const signingInput = `${header}.${payload}`;

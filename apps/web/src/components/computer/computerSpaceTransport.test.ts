@@ -459,4 +459,128 @@ describe("createDefaultComputerSpaceTransport", () => {
     expect(frames).toHaveLength(frameCountBeforeDisconnect);
     expect(fetchMock).toHaveBeenCalledTimes(fetchCountBeforeDisconnect);
   });
+
+  const statusBody = (webrtc: boolean) => ({
+    health: "ok",
+    canOperate: true,
+    target: { kind: "manual", id: "manual", label: "Omarchy", origin: "https://s", displayId: "1" },
+    ...(webrtc ? { webrtc: true } : {}),
+  });
+  const sessionOpened = (policy: string) =>
+    JSON.stringify({
+      type: "session_opened",
+      payload: { policy, geometry: { width_px: 1280, height_px: 800 } },
+    });
+  const click = { type: "pointer_down", x: 0, y: 0, button: "left" } as const;
+
+  it("sends relay input only while the current connection's policy allows it", async () => {
+    vi.useFakeTimers();
+    const transport = createDefaultComputerSpaceTransport(makeAccess(), {
+      fetchImpl: async () => makeJsonResponse(200, statusBody(false)),
+      WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
+      initialBackoffMs: 100,
+    });
+    transport.connect({ onPhaseChange: vi.fn(), onFrame: vi.fn() });
+    await vi.advanceTimersByTimeAsync(0);
+    const first = FakeWebSocket.instances[0]!;
+    first.simulateOpen();
+    expect(transport.sendInput(click)).toBe(false);
+    first.simulateMessage(sessionOpened("allow_activation"));
+    expect(transport.sendInput(click)).toBe(true);
+
+    first.simulateClose();
+    await vi.advanceTimersByTimeAsync(100);
+    const second = FakeWebSocket.instances[1]!;
+    second.simulateOpen();
+    expect(transport.sendInput(click)).toBe(false);
+    second.simulateMessage(sessionOpened("view_only"));
+    expect(transport.sendInput(click)).toBe(false);
+    transport.disconnect();
+  });
+
+  it.each([
+    { label: "does not offer WebRTC", webrtc: false, supported: true },
+    { label: "offers WebRTC to a browser without it", webrtc: true, supported: false },
+  ])("goes straight to the relay when the server $label", async ({ webrtc, supported }) => {
+    vi.useFakeTimers();
+    vi.stubGlobal("RTCPeerConnection", supported ? vi.fn() : undefined);
+    const transport = createDefaultComputerSpaceTransport(makeAccess(), {
+      fetchImpl: async () => makeJsonResponse(200, statusBody(webrtc)),
+      WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
+    });
+    transport.connect({ onPhaseChange: vi.fn(), onFrame: vi.fn() });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeWebSocket.instances.map((socket) => new URL(socket.url).pathname)).toEqual([
+      "/ws/computer-space/media",
+    ]);
+    transport.disconnect();
+  });
+
+  it("falls back from WebRTC to the relay, stays there on retries, and tries WebRTC again on reconnect()", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("RTCPeerConnection", vi.fn());
+    const transport = createDefaultComputerSpaceTransport(makeAccess(), {
+      fetchImpl: async () => makeJsonResponse(200, statusBody(true)),
+      WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
+      initialBackoffMs: 100,
+    });
+    const paths = () => FakeWebSocket.instances.map((socket) => new URL(socket.url).pathname);
+    transport.connect({ onPhaseChange: vi.fn(), onFrame: vi.fn() });
+    await vi.advanceTimersByTimeAsync(0);
+    const webRtc = FakeWebSocket.instances[0]!;
+    expect(paths()).toEqual(["/ws/computer-space/webrtc"]);
+    expect(new URL(webRtc.url).searchParams.get("wsTicket")).toBe("ticket-xyz-123");
+
+    webRtc.simulateClose(4501, "webrtc off");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(webRtc.closeCount).toBe(1);
+    expect(paths().slice(1)).toEqual(["/ws/computer-space/media"]);
+    const relay = FakeWebSocket.instances[1]!;
+    relay.simulateOpen();
+    relay.simulateMessage(sessionOpened("allow_activation"));
+    expect(transport.sendInput(click)).toBe(true);
+
+    relay.simulateClose();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(paths().slice(2)).toEqual(["/ws/computer-space/media"]);
+
+    transport.reconnect();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(paths().slice(3)).toEqual(["/ws/computer-space/webrtc"]);
+
+    const live = FakeWebSocket.instances[3]!;
+    transport.disconnect();
+    expect(live.closeCount).toBe(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(FakeWebSocket.instances).toHaveLength(4);
+  });
+
+  it("refreshes credentials instead of falling back when a WebRTC session is revoked", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("RTCPeerConnection", vi.fn());
+    const onUnauthorized = vi.fn();
+    const phases: string[] = [];
+    const transport = createDefaultComputerSpaceTransport(makeAccess(), {
+      fetchImpl: async () => makeJsonResponse(200, statusBody(true)),
+      WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
+      initialBackoffMs: 100,
+      maxUnauthorizedRetries: 1,
+    });
+    transport.connect({
+      onPhaseChange: (phase) => phases.push(phase),
+      onFrame: vi.fn(),
+      onUnauthorized,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    FakeWebSocket.instances[0]!.simulateClose(4401, "revoked");
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(new URL(FakeWebSocket.instances[1]!.url).pathname).toBe("/ws/computer-space/webrtc");
+    FakeWebSocket.instances[1]!.simulateClose(4401, "revoked");
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(phases.at(-1)).toBe("error");
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
 });

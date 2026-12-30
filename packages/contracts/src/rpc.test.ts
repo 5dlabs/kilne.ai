@@ -67,6 +67,10 @@ describe("WebSocket RPC contracts", () => {
       WS_METHODS.ankraDispatchRun,
       WS_METHODS.ankraRerun,
       WS_METHODS.ankraCancel,
+      WS_METHODS.ankraGetMergeTrain,
+      WS_METHODS.ankraAddToMergeTrain,
+      WS_METHODS.ankraRemoveFromMergeTrain,
+      WS_METHODS.ankraMoveToMergeTrainFront,
     ] as const;
 
     for (const method of expectedMethods) {
@@ -193,6 +197,9 @@ describe("WebSocket RPC contracts", () => {
       WS_METHODS.ankraDispatchRun,
       WS_METHODS.ankraRerun,
       WS_METHODS.ankraCancel,
+      WS_METHODS.ankraAddToMergeTrain,
+      WS_METHODS.ankraRemoveFromMergeTrain,
+      WS_METHODS.ankraMoveToMergeTrainFront,
     ]) {
       expect(clientRpcRequiredScopes(method, {})).toEqual([AuthSourceControlWriteScope]);
     }
@@ -203,6 +210,7 @@ describe("WebSocket RPC contracts", () => {
       WS_METHODS.ankraGetStepLogs,
       WS_METHODS.ankraGetRunExtras,
       WS_METHODS.ankraListAuthorityRequests,
+      WS_METHODS.ankraGetMergeTrain,
     ]) {
       expect(clientRpcRequiredScopes(method, {})).toEqual([]);
     }

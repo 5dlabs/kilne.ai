@@ -30,6 +30,7 @@ export interface AnkraPipelineSearch {
   status?: string;
   trigger?: string;
   tab?: AnkraPipelineTab;
+  view?: "train";
 }
 
 export type AnkraPipelineSearchPatch = {
@@ -68,6 +69,7 @@ export function validateAnkraPipelineSearch(search: Record<string, unknown>): An
     ...(status !== undefined ? { status } : {}),
     ...(trigger !== undefined ? { trigger } : {}),
     ...(tab !== undefined ? { tab } : {}),
+    ...(search.view === "train" ? { view: "train" as const } : {}),
   };
 }
 

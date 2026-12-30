@@ -19,6 +19,7 @@ export interface ComputerSpaceStatusResponse {
   readonly resolution?: ComputerSpaceResolution;
   readonly message?: string;
   readonly wsPath?: string;
+  readonly webrtc?: boolean;
 }
 
 export interface ComputerSpaceMetadata {
@@ -145,7 +146,7 @@ export type ComputerSpaceWireFrame =
     };
 
 export interface ComputerSpaceDecodedFrame {
-  readonly source: VideoFrame | ImageBitmap | ImageData | HTMLCanvasElement;
+  readonly source: VideoFrame | ImageBitmap | ImageData | HTMLCanvasElement | HTMLVideoElement;
   readonly width: number;
   readonly height: number;
   readonly codec: string;
@@ -167,4 +168,6 @@ export interface ComputerSpaceTransport {
   disconnect(): void;
   reconnect(): void;
   sendInput(event: ComputerSpaceInputEvent): boolean;
+  /** Lets go of every held key and button, for when the viewer loses focus. */
+  releaseInput?(): void;
 }

@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema";
 import type { ModelSelection, OrchestrationV2RunStatus } from "@t3tools/contracts";
 
 export interface T3ThreadSummary {
@@ -84,12 +85,29 @@ export interface NowMap {
   readonly who: NowMapWho | null;
 }
 
+/** The correction failed before dispatch, so submitting it again cannot run it twice. */
+export class T3SteerRejectedError extends Schema.TaggedError<T3SteerRejectedError>()(
+  "T3SteerRejectedError",
+  { message: Schema.String },
+) {}
+
+export const isSteerRejected = Schema.is(T3SteerRejectedError);
+
 export interface T3TurnSubmitInput {
   readonly threadId: string;
   readonly text: string;
   readonly effort?: T3TurnEffort | undefined;
   readonly correlationId?: string | undefined;
   readonly turnId?: string;
+  /**
+   * Deliver into this running run instead of starting one. If the run ends first the server gives
+   * the message its own run, reported through `onRunCreated` when it starts.
+   */
+  readonly steerRunId?: string | undefined;
+  /** The server placed the message in `steerRunId`. It does not mean the agent acted on it. */
+  readonly onSteered?: (() => void) | undefined;
+  /** Wait behind the active run; without it the server may steer the text into that run. */
+  readonly queueAfterActive?: boolean | undefined;
   readonly onAccepted?: () => void;
   readonly onProgress?: ((event: T3TurnProgressEvent) => void) | undefined;
   readonly signal?: AbortSignal | undefined;
@@ -139,6 +157,8 @@ export interface T3CancelRunResult {
 }
 
 export interface T3ThreadClient {
+  /** Set when `submitTurn` honours `steerRunId`. Without it corrections wait their turn. */
+  readonly canSteer?: true | undefined;
   verifyThreadAccess(threadId: string): Promise<T3ThreadSummary>;
   submitTurn(input: T3TurnSubmitInput): Promise<T3TurnResult>;
   cancelOwnedRun(input: T3CancelRunInput): Promise<T3CancelRunResult>;

@@ -6,8 +6,10 @@ import {
   isAnkraPipelineRunActive,
   matchAnkraRepositoryToProject,
 } from "@t3tools/client-runtime/state/ankra-pipelines";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import {
+  type AnkraMergeTrainEntry,
   type AnkraPipelineRunSummary,
   type AnkraRepository,
   EnvironmentId,
@@ -62,11 +64,14 @@ import {
   WorkspaceBreadcrumbSeparator,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import type { AddToMergeTrainInput } from "./AnkraAddToMergeTrainDialog";
 import { AnkraDispatchDialog } from "./AnkraDispatchDialog";
+import { AnkraMergeTrainView } from "./AnkraMergeTrainView";
 import { AnkraPipelineStatusIcon } from "./AnkraPipelineStatusIcon";
 import { AnkraRunExtrasTabs } from "./AnkraRunExtrasTabs";
 import { AnkraStageGraph } from "./AnkraStageGraph";
 import { AnkraStepLogsPanel } from "./AnkraStepLogsPanel";
+import { isMergeTrainActive } from "./mergeTrain.logic";
 import {
   type AnkraPipelineSearchPatch,
   type AnkraPipelineTab,
@@ -82,8 +87,16 @@ import {
 } from "./pipelines.logic";
 
 const LIVE_RUNNING_POLL_MS = 3_000;
-const TRIGGER_OPTIONS = ["all", "pull_request", "push", "schedule", "manual", "rerun"] as const;
-const STATUS_OPTIONS = ["all", "queued", "running", "concluded", "blocked"] as const;
+const TRIGGER_OPTIONS = [
+  "all",
+  "pull_request",
+  "merge_train",
+  "push",
+  "schedule",
+  "manual",
+  "rerun",
+] as const;
+const STATUS_OPTIONS = ["all", "queued", "running", "concluded"] as const;
 
 const DETAIL_TABS: ReadonlyArray<{ readonly id: AnkraPipelineTab; readonly label: string }> = [
   { id: "summary", label: "Summary" },
@@ -93,9 +106,10 @@ const DETAIL_TABS: ReadonlyArray<{ readonly id: AnkraPipelineTab; readonly label
   { id: "findings", label: "Findings" },
 ];
 
-function commandErrorMessage(cause: unknown): string {
-  if (cause instanceof Error && cause.message.trim().length > 0) {
-    return cause.message;
+function commandErrorMessage(result: Parameters<typeof squashAtomCommandFailure>[0]): string {
+  const error = squashAtomCommandFailure(result);
+  if (error instanceof Error && error.message.trim().length > 0) {
+    return error.message;
   }
   return "Pipeline action failed.";
 }
@@ -184,8 +198,18 @@ export function PipelinesPage() {
     requestedRepoId: search.repoId ?? null,
   });
 
+  const isTrainView = search.view === "train";
+  const mergeTrainQuery = useEnvironmentQuery(
+    selectedEnvironmentId && selectedRepo && isTrainView
+      ? ankraPipelinesEnvironment.getMergeTrain({
+          environmentId: selectedEnvironmentId,
+          input: { repositoryId: selectedRepo.id },
+        })
+      : null,
+  );
+
   const runsQuery = useEnvironmentQuery(
-    selectedEnvironmentId && selectedRepo
+    selectedEnvironmentId && selectedRepo && !isTrainView
       ? ankraPipelinesEnvironment.listRuns({
           environmentId: selectedEnvironmentId,
           input: {
@@ -200,20 +224,23 @@ export function PipelinesPage() {
   );
 
   const runs = runsQuery.data?.runs ?? [];
-  const selectedRunSummary: AnkraPipelineRunSummary | null =
-    (search.runId ? runs.find((run) => run.id === search.runId) : undefined) ?? runs[0] ?? null;
+  const selectedRunId = search.runId ?? runs[0]?.id ?? null;
 
   const runDetailQuery = useEnvironmentQuery(
-    selectedEnvironmentId && selectedRepo && selectedRunSummary
+    selectedEnvironmentId && selectedRepo && selectedRunId && !isTrainView
       ? ankraPipelinesEnvironment.getRun({
           environmentId: selectedEnvironmentId,
           input: {
             repositoryId: selectedRepo.id,
-            runId: selectedRunSummary.id,
+            runId: selectedRunId,
           },
         })
       : null,
   );
+  // A linked run can be older than the listed page or outside its filters.
+  const selectedRunSummary: AnkraPipelineRunSummary | null =
+    runs.find((run) => run.id === selectedRunId) ??
+    (runDetailQuery.data?.id === selectedRunId ? runDetailQuery.data : null);
 
   const authorityQuery = useEnvironmentQuery(
     selectedEnvironmentId && selectedRepo && configured
@@ -274,8 +301,15 @@ export function PipelinesPage() {
   const runDispatch = useAtomCommand(ankraPipelinesEnvironment.dispatchRun);
   const runRerun = useAtomCommand(ankraPipelinesEnvironment.rerun);
   const runCancel = useAtomCommand(ankraPipelinesEnvironment.cancel);
+  const canChangeTrain = useAtomValue(
+    ankraPipelinesEnvironment.addToMergeTrain.permissionAtom(selectedEnvironmentId),
+  );
+  const runAddToTrain = useAtomCommand(ankraPipelinesEnvironment.addToMergeTrain);
+  const runRemoveFromTrain = useAtomCommand(ankraPipelinesEnvironment.removeFromMergeTrain);
+  const runMoveToTrainFront = useAtomCommand(ankraPipelinesEnvironment.moveToMergeTrainFront);
 
   const anyRunActive =
+    isMergeTrainActive(mergeTrainQuery.data) ||
     runs.some((run) => isAnkraPipelineRunActive(run.status)) ||
     (runDetail !== null && isAnkraPipelineRunActive(runDetail.status));
   const selectedRunActive = isAnkraRunRunning(runDetail?.status ?? selectedRunSummary?.status);
@@ -294,6 +328,7 @@ export function PipelinesPage() {
     runsQuery.refresh();
     runDetailQuery.refresh();
     authorityQuery.refresh();
+    mergeTrainQuery.refresh();
     if (activeTab === "logs") {
       stepLogsQuery.refresh();
     }
@@ -312,6 +347,7 @@ export function PipelinesPage() {
       runsQuery.refresh();
       runDetailQuery.refresh();
       authorityQuery.refresh();
+      mergeTrainQuery.refresh();
       if (activeTab === "logs") {
         stepLogsQuery.refresh();
       }
@@ -322,6 +358,7 @@ export function PipelinesPage() {
     anyRunActive,
     authorityQuery,
     livePollingEnabled,
+    mergeTrainQuery,
     runDetailQuery,
     runsQuery,
     selectedEnvironmentId,
@@ -357,9 +394,7 @@ export function PipelinesPage() {
       return { ok: true as const, run: result.value };
     }
     const causeError =
-      result._tag === "Failure"
-        ? commandErrorMessage(result.cause)
-        : "Failed to dispatch workflow.";
+      result._tag === "Failure" ? commandErrorMessage(result) : "Failed to dispatch workflow.";
     return { ok: false as const, error: causeError };
   };
 
@@ -385,6 +420,12 @@ export function PipelinesPage() {
           ? `Rerunning failed steps (#${result.value.runNumber})`
           : `Rerunning all steps (#${result.value.runNumber})`,
       });
+    } else if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: "Could not rerun the pipeline",
+        description: commandErrorMessage(result),
+      });
     }
   };
 
@@ -406,7 +447,52 @@ export function PipelinesPage() {
         type: "info",
         title: `Cancelled run #${selectedRunSummary.runNumber}`,
       });
+    } else if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: "Could not cancel the run",
+        description: commandErrorMessage(result),
+      });
     }
+  };
+
+  const handleAddToTrain = async (input: AddToMergeTrainInput): Promise<string | null> => {
+    if (!selectedEnvironmentId || !selectedRepo) return "No connected environment selected.";
+    const result = await runAddToTrain({
+      environmentId: selectedEnvironmentId,
+      input: { repositoryId: selectedRepo.id, ...input },
+    });
+    if (result._tag === "Failure") {
+      mergeTrainQuery.refresh();
+      return commandErrorMessage(result);
+    }
+    toastManager.add({
+      type: "success",
+      title: `#${input.pullRequestNumber} is on the merge train`,
+    });
+    return null;
+  };
+
+  const handleTrainEntryAction = async (
+    entry: AnkraMergeTrainEntry,
+    run: typeof runRemoveFromTrain,
+    titles: { readonly success: string; readonly failure: string },
+  ) => {
+    if (!selectedEnvironmentId || !selectedRepo) return;
+    const result = await run({
+      environmentId: selectedEnvironmentId,
+      input: { repositoryId: selectedRepo.id, entryId: entry.id },
+    });
+    if (result._tag === "Failure") {
+      mergeTrainQuery.refresh();
+      toastManager.add({
+        type: "error",
+        title: titles.failure,
+        description: commandErrorMessage(result),
+      });
+      return;
+    }
+    toastManager.add({ type: "success", title: titles.success });
   };
 
   const handleSendFailureToAgent = async () => {
@@ -485,6 +571,7 @@ export function PipelinesPage() {
     repositoriesQuery.isPending ||
     runsQuery.isPending ||
     runDetailQuery.isPending ||
+    mergeTrainQuery.isPending ||
     stepLogsQuery.isPending ||
     runExtrasQuery.isPending;
 
@@ -681,6 +768,31 @@ export function PipelinesPage() {
 
         {selectedRepo && !showUnconfiguredState ? (
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
+            <div role="group" aria-label="Pipelines view" className="flex gap-1">
+              <Button
+                type="button"
+                size="xs"
+                variant={isTrainView ? "ghost" : "secondary"}
+                aria-pressed={!isTrainView}
+                onClick={() => updateSearch({ view: undefined })}
+              >
+                Runs
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant={isTrainView ? "secondary" : "ghost"}
+                aria-pressed={isTrainView}
+                onClick={() => updateSearch({ view: "train" })}
+              >
+                Merge train
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {selectedRepo && !showUnconfiguredState && !isTrainView ? (
+          <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
             <div className="w-48">
               <Input
                 type="search"
@@ -801,6 +913,51 @@ export function PipelinesPage() {
           <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
             No Ankra repositories found for this environment.
           </div>
+        ) : isTrainView && selectedRepo ? (
+          <AnkraMergeTrainView
+            key={`${selectedEnvironmentId}:${selectedRepo.id}`}
+            repository={selectedRepo}
+            train={mergeTrainQuery.data}
+            isPending={mergeTrainQuery.isPending}
+            error={mergeTrainQuery.error}
+            nowMs={Math.max(nowMs, mergeTrainQuery.dataUpdatedAt)}
+            canChange={canChangeTrain}
+            onRetry={() => mergeTrainQuery.refresh()}
+            onAdd={handleAddToTrain}
+            onRemove={(entry) =>
+              handleTrainEntryAction(entry, runRemoveFromTrain, {
+                success: `Removed #${entry.pullRequestNumber} from the merge train`,
+                failure: `Could not remove #${entry.pullRequestNumber}`,
+              })
+            }
+            onMoveToFront={(entry) =>
+              handleTrainEntryAction(entry, runMoveToTrainFront, {
+                success: `Moved #${entry.pullRequestNumber} to the front`,
+                failure: `Could not move #${entry.pullRequestNumber}`,
+              })
+            }
+            onOpenRun={(runId) =>
+              updateSearch({
+                view: undefined,
+                runId,
+                stepId: undefined,
+                tab: "summary",
+                branch: undefined,
+                trigger: undefined,
+                status: undefined,
+              })
+            }
+            onOpenPullRequest={(number) =>
+              void openLink(
+                `https://github.com/${encodeURIComponent(selectedRepo.owner)}/${encodeURIComponent(selectedRepo.name)}/pull/${number}`,
+              )
+            }
+            onOpenPortal={() =>
+              void openLink(
+                ankraPortalRepoUrl(portalBaseUrl, selectedRepo.id, selectedRepo.organisationId),
+              )
+            }
+          />
         ) : (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {authorityBanner ? (
@@ -989,7 +1146,10 @@ export function PipelinesPage() {
               <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 {selectedRunSummary === null ? (
                   <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
-                    Select a pipeline run to inspect its DAG stages, logs, and artifacts.
+                    {runDetailQuery.error ??
+                      (runDetailQuery.isPending
+                        ? "Loading run..."
+                        : "Select a pipeline run to inspect its DAG stages, logs, and artifacts.")}
                   </div>
                 ) : (
                   <>

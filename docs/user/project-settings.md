@@ -272,3 +272,15 @@ On mobile, use **Settings → Source control** to change selected environment de
 Kiln only pulls when it can fast-forward and the checkout has no changed files, untracked files,
 or local commits. It skips checkouts on another branch or without an upstream. If a checkout has
 local work, resolve it yourself before automatic pulls can resume.
+
+## Preview roaming files locally
+
+On the machine with your Git checkout, run `t3 project preview-roaming ./my-project`.
+You can also pass a subdirectory to narrow the preview. The command prints JSON with relative
+paths, file or link types, byte counts and exclusion reasons. It reads local files without
+uploading them, saving a snapshot or connecting to a drive.
+
+Git-ignored untracked files are absent from the list. Kiln excludes common credential files,
+private keys, dependencies and caches. Review the selection yourself because ordinary source
+files can still contain secrets. If the Git listing is incomplete or the selected data exceeds
+64 MiB before content filtering, choose a smaller folder.
