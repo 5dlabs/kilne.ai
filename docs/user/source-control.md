@@ -315,6 +315,17 @@ apps connected to that server, but the host's own site will not show them, and t
 On mobile, open a changed file and mark it viewed from its header. Viewed files collapse,
 and their marks follow the same rules as on web and desktop.
 
+## Ankra pipelines and merge train
+
+Open **Pipelines** to follow [Ankra](https://docs.ankra.ai/pipelines/merge-train) CI runs and the
+merge train for a repository. Add an Ankra API token under **Settings > Source Control** first.
+
+**Merge train** lists the pull requests waiting to merge, first to merge at the top, and why others
+recently left. Adding a pull request lets Ankra merge it without asking again once its test passes.
+Changing the train needs your own personal Ankra token: Ankra refuses to add pull requests or move them to the front
+with a service token, and only organisation administrators can move one to the front. Turn the train on or off, or change its
+settings, in Ankra.
+
 ## Troubleshooting
 
 - **Not authenticated:** run the provider's login command on the server, then rescan. For Bitbucket,

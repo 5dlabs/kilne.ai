@@ -46,6 +46,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.ankraDispatchRun]: AuthSourceControlWriteScope,
   [WS_METHODS.ankraRerun]: AuthSourceControlWriteScope,
   [WS_METHODS.ankraCancel]: AuthSourceControlWriteScope,
+  [WS_METHODS.ankraAddToMergeTrain]: AuthSourceControlWriteScope,
+  [WS_METHODS.ankraRemoveFromMergeTrain]: AuthSourceControlWriteScope,
+  [WS_METHODS.ankraMoveToMergeTrainFront]: AuthSourceControlWriteScope,
   // Writing a guide runs a model on this environment's providers, which reading one does not.
   [WS_METHODS.pullRequestsGenerateReviewGuide]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,

@@ -2870,6 +2870,12 @@ export const layerWsRpc = (
         [WS_METHODS.ankraDispatchRun]: (input) => ankraPipelines.dispatchRun(input),
         [WS_METHODS.ankraRerun]: (input) => ankraPipelines.rerun(input),
         [WS_METHODS.ankraCancel]: (input) => ankraPipelines.cancel(input),
+        [WS_METHODS.ankraGetMergeTrain]: (input) => ankraPipelines.getMergeTrain(input),
+        [WS_METHODS.ankraAddToMergeTrain]: (input) => ankraPipelines.addToMergeTrain(input),
+        [WS_METHODS.ankraRemoveFromMergeTrain]: (input) =>
+          ankraPipelines.removeFromMergeTrain(input),
+        [WS_METHODS.ankraMoveToMergeTrainFront]: (input) =>
+          ankraPipelines.moveToMergeTrainFront(input),
         [WS_METHODS.sourceControlLookupRepository]: (input) =>
           sourceControlRepositories.lookupRepository(input),
         [WS_METHODS.sourceControlCloneRepository]: (input) =>

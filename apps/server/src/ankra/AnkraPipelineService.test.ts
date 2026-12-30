@@ -789,3 +789,168 @@ it.effect(
       assert.isNull(failedGracefully);
     }),
 );
+
+// Shaped after PipelineMergeTrain in https://platform.ankra.app/openapi.json; not captured traffic.
+const trainEntry = (overrides: Record<string, unknown> = {}) => ({
+  id: "entry-412",
+  pull_request_number: 412,
+  pull_request_head_sha: "a".repeat(40),
+  pull_request_title: "fix: cache",
+  pull_request_author_login: "octocat",
+  base_branch: "main",
+  parent_pull_request_number: null,
+  status: "testing",
+  position: 7,
+  attempt: 2,
+  pipeline_run_id: null,
+  tested_by_run_id: "run-415",
+  tested_by_pull_request_number: 415,
+  merge_commit_sha: null,
+  reason: null,
+  reason_text: null,
+  detail: null,
+  requested_by: "user:1",
+  requested_via: "portal",
+  enqueued_at: "2026-12-27T10:00:00Z",
+  finished_at: null,
+  updated_at: "2026-12-27T10:01:00Z",
+  side_lane_since: null,
+  ...overrides,
+});
+
+const trainBody = (entries: ReadonlyArray<unknown>) => ({
+  repository_id: "repo-1",
+  settings: { enabled: true, max_cars: 3, max_cars_auto: true, auto_admit: "shadow" },
+  entries,
+  front_car: null,
+  recent: [
+    trainEntry({
+      id: "entry-400",
+      pull_request_number: 400,
+      status: "evicted",
+      reason: "run_failed",
+      reason_text: "Its test run failed",
+      finished_at: "2026-12-27T09:00:00Z",
+    }),
+  ],
+  auto_admit_decisions: [],
+  main: { is_red: true, summary: "main is red since 09:00" },
+});
+
+it.effect("reads the merge train in Ankra's order and rejects a queue it cannot fully read", () =>
+  Effect.gen(function* () {
+    const read = (body: unknown) =>
+      runWithService(
+        Effect.flatMap(AnkraPipelineService.AnkraPipelineService, (s) =>
+          s.getMergeTrain({ repositoryId: "repo/1" }),
+        ),
+        {
+          settings: makeSettings({ apiToken: "ak_test" }),
+          httpHandler: (req) =>
+            Effect.sync(() => {
+              expect(`${req.method} ${req.url}`).toBe(
+                `GET ${DEFAULT_ANKRA_BASE_URL}/api/v1/org/pipeline-repositories/repo%2F1/merge-train`,
+              );
+              return Response.json(body);
+            }),
+        },
+      );
+
+    const train = yield* read(
+      trainBody([
+        trainEntry(),
+        trainEntry({ id: "entry-9", pull_request_number: 9, status: "future_status" }),
+      ]),
+    );
+    expect(train).toMatchObject({
+      enabled: true,
+      maxCars: 3,
+      isMaxCarsAuto: true,
+      isBaseRed: true,
+      baseRedSummary: "main is red since 09:00",
+    });
+    expect(train.entries.map((entry) => [entry.pullRequestNumber, entry.status])).toEqual([
+      [412, "testing"],
+      [9, "unknown"],
+    ]);
+    expect(train.entries[0]).toMatchObject({
+      testedByRunId: "run-415",
+      testedByPullRequestNumber: 415,
+    });
+    expect(train.recent[0]).toMatchObject({ status: "evicted", reasonText: "Its test run failed" });
+
+    for (const body of [{ entries: [] }, trainBody([trainEntry(), { id: "entry-broken" }])]) {
+      const error = yield* read(body).pipe(Effect.flip);
+      expect(error.reason).toBe("invalid-response");
+    }
+  }),
+);
+
+it.effect("sends merge train actions and surfaces Ankra's refusal without leaking a 401 body", () =>
+  Effect.gen(function* () {
+    const requests: Array<{ readonly line: string; readonly body: unknown }> = [];
+    const responses: Array<Response> = [
+      Response.json(trainEntry({ status: "queued" }), { status: 201 }),
+      Response.json(trainEntry()),
+      Response.json(trainEntry({ status: "cancelled" })),
+      Response.json(
+        { detail: "pull request #412 carries needs-human; remove the label to add it" },
+        { status: 409 },
+      ),
+      new Response("<html>bad gateway</html>", { status: 502 }),
+      Response.json({ detail: "token ak_test is invalid" }, { status: 401 }),
+    ];
+    yield* runWithService(
+      Effect.gen(function* () {
+        const svc = yield* AnkraPipelineService.AnkraPipelineService;
+        const target = { repositoryId: "repo-1", entryId: "entry-412" };
+        const add = { repositoryId: "repo-1", pullRequestNumber: 412 };
+        yield* svc.addToMergeTrain({
+          ...add,
+          headSha: "a".repeat(40),
+          readdReason: "main was fixed in #7380",
+        });
+        yield* svc.moveToMergeTrainFront(target);
+        const removed = yield* svc.removeFromMergeTrain(target);
+        expect(removed.status).toBe("cancelled");
+
+        const held = yield* svc.addToMergeTrain(add).pipe(Effect.flip);
+        expect(held.reason).toBe("conflict");
+        expect(held.message).toBe(
+          "pull request #412 carries needs-human; remove the label to add it",
+        );
+        const gateway = yield* svc.addToMergeTrain(add).pipe(Effect.flip);
+        expect(gateway.message).toBe("Ankra API request failed with HTTP 502.");
+        const denied = yield* svc.addToMergeTrain(add).pipe(Effect.flip);
+        expect(denied.message).toBe("Ankra rejected the API token.");
+      }),
+      {
+        settings: makeSettings({ apiToken: "ak_test" }),
+        httpHandler: (req) =>
+          Effect.sync(() => {
+            const body =
+              req.body._tag === "Uint8Array" ? new TextDecoder().decode(req.body.body) : "";
+            requests.push({
+              line: `${req.method} ${new URL(req.url).pathname}`,
+              body: body === "" ? null : JSON.parse(body),
+            });
+            return responses.shift() ?? new Response(null, { status: 500 });
+          }),
+      },
+    );
+    const base = "/api/v1/org/pipeline-repositories/repo-1/merge-train/entries";
+    expect(requests.slice(0, 4)).toEqual([
+      {
+        line: `POST ${base}`,
+        body: {
+          pull_request_number: 412,
+          head_sha: "a".repeat(40),
+          readd_reason: "main was fixed in #7380",
+        },
+      },
+      { line: `POST ${base}/entry-412/front`, body: null },
+      { line: `DELETE ${base}/entry-412`, body: null },
+      { line: `POST ${base}`, body: { pull_request_number: 412 } },
+    ]);
+  }),
+);

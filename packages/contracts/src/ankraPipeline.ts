@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const AnkraPipelineStatus = Schema.Literals([
   "queued",
@@ -212,6 +212,80 @@ export const AnkraPipelineRunExtrasResult = Schema.Struct({
   findings: Schema.Array(AnkraPipelineFinding),
 });
 export type AnkraPipelineRunExtrasResult = typeof AnkraPipelineRunExtrasResult.Type;
+
+export const AnkraMergeTrainEntryStatus = Schema.Literals([
+  "queued",
+  "building",
+  "testing",
+  "passed",
+  "merging",
+  "merged",
+  "evicted",
+  "cancelled",
+  "unknown",
+]);
+export type AnkraMergeTrainEntryStatus = typeof AnkraMergeTrainEntryStatus.Type;
+
+export const AnkraMergeTrainEntry = Schema.Struct({
+  id: Schema.String,
+  pullRequestNumber: Schema.Int,
+  title: Schema.String,
+  author: Schema.NullOr(Schema.String),
+  headSha: Schema.String,
+  baseBranch: Schema.String,
+  parentPullRequestNumber: Schema.NullOr(Schema.Int),
+  status: AnkraMergeTrainEntryStatus,
+  attempt: Schema.Int,
+  /** The run testing this car, which belongs to another entry when the car rides in a batch. */
+  testedByRunId: Schema.NullOr(Schema.String),
+  testedByPullRequestNumber: Schema.NullOr(Schema.Int),
+  mergeCommitSha: Schema.NullOr(Schema.String),
+  reason: Schema.NullOr(Schema.String),
+  reasonText: Schema.NullOr(Schema.String),
+  detail: Schema.NullOr(Schema.String),
+  isInSideLane: Schema.Boolean,
+  enqueuedAt: Schema.String,
+  finishedAt: Schema.NullOr(Schema.String),
+});
+export type AnkraMergeTrainEntry = typeof AnkraMergeTrainEntry.Type;
+
+export const AnkraMergeTrain = Schema.Struct({
+  repositoryId: Schema.String,
+  enabled: Schema.Boolean,
+  maxCars: Schema.Int,
+  isMaxCarsAuto: Schema.Boolean,
+  autoAdmit: Schema.String,
+  isBaseRed: Schema.Boolean,
+  baseRedSummary: Schema.NullOr(Schema.String),
+  /** First car first. */
+  entries: Schema.Array(AnkraMergeTrainEntry),
+  /** Entries that already left the train, newest first. */
+  recent: Schema.Array(AnkraMergeTrainEntry),
+});
+export type AnkraMergeTrain = typeof AnkraMergeTrain.Type;
+
+export const AnkraGetMergeTrainInput = Schema.Struct({
+  repositoryId: TrimmedNonEmptyString,
+});
+export type AnkraGetMergeTrainInput = typeof AnkraGetMergeTrainInput.Type;
+
+export const AnkraAddToMergeTrainInput = Schema.Struct({
+  repositoryId: TrimmedNonEmptyString,
+  pullRequestNumber: PositiveInt,
+  headSha: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)),
+  ),
+  readdReason: Schema.optional(
+    TrimmedNonEmptyString.check(Schema.isMinLength(10), Schema.isMaxLength(500)),
+  ),
+});
+export type AnkraAddToMergeTrainInput = typeof AnkraAddToMergeTrainInput.Type;
+
+export const AnkraMergeTrainEntryInput = Schema.Struct({
+  repositoryId: TrimmedNonEmptyString,
+  entryId: TrimmedNonEmptyString,
+});
+export type AnkraMergeTrainEntryInput = typeof AnkraMergeTrainEntryInput.Type;
 
 export const AnkraAuthSource = Schema.Literals(["settings", "env", "cli-config", "none"]);
 export type AnkraAuthSource = typeof AnkraAuthSource.Type;
