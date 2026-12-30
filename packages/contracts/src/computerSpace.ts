@@ -233,3 +233,102 @@ export const decodeComputerSpaceVideoFrame = (
   }
   return { header, payload: bytes.subarray(8 + headerLength) };
 };
+
+// LiveKit WebRTC desktop streaming + DataChannel control contracts.
+// Split by delivery semantics:
+// - pointer moves: lossy/unordered (< 1300 B MTU ceiling), latest position wins.
+// - clicks/keys/actions/state: reliable/ordered (<= 15 KiB).
+
+export const COMPUTER_SPACE_LIVEKIT_TOPICS = {
+  pointer: "desktop.pointer",
+  input: "desktop.input",
+  action: "desktop.action",
+  state: "desktop.state",
+} as const;
+export type ComputerSpaceLiveKitTopic =
+  (typeof COMPUTER_SPACE_LIVEKIT_TOPICS)[keyof typeof COMPUTER_SPACE_LIVEKIT_TOPICS];
+
+/** LiveKit recommends keeping lossy data packets under 1300 bytes to avoid IP fragmentation. */
+export const COMPUTER_SPACE_LOSSY_MAX_BYTES = 1300;
+/** Reliable LiveKit data packets carry up to 15 KiB of user payload. */
+export const COMPUTER_SPACE_RELIABLE_MAX_BYTES = 15 * 1024;
+
+export const ComputerSpaceLiveKitPointerPacket = Schema.Struct({
+  v: Schema.Literal(1),
+  /** Monotonic per-sender sequence used to discard late out-of-order UDP moves. */
+  seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** Sender epoch ms for objective input-latency benchmarking. */
+  t: Schema.Finite,
+  x: Normalized,
+  y: Normalized,
+});
+export type ComputerSpaceLiveKitPointerPacket = typeof ComputerSpaceLiveKitPointerPacket.Type;
+
+export const ComputerSpaceLiveKitInputPacket = Schema.Struct({
+  v: Schema.Literal(1),
+  seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  t: Schema.Finite,
+  events: Schema.Array(ComputerSpaceInputEvent).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(COMPUTER_SPACE_MAX_INPUT_BATCH),
+  ),
+});
+export type ComputerSpaceLiveKitInputPacket = typeof ComputerSpaceLiveKitInputPacket.Type;
+
+export const ComputerSpaceDesktopAction = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("click"),
+    x: Normalized,
+    y: Normalized,
+    button: Schema.optionalKey(Schema.Literals(["left", "middle", "right"])),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("hotkey"),
+    keys: Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32))).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(8),
+    ),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("hyprctl"),
+    args: Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(16),
+    ),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("type"),
+    text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+  }),
+]);
+export type ComputerSpaceDesktopAction = typeof ComputerSpaceDesktopAction.Type;
+
+export const ComputerSpaceLiveKitActionPacket = Schema.Struct({
+  v: Schema.Literal(1),
+  id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+  t: Schema.Finite,
+  action: ComputerSpaceDesktopAction,
+});
+export type ComputerSpaceLiveKitActionPacket = typeof ComputerSpaceLiveKitActionPacket.Type;
+
+export const ComputerSpaceWindowNode = Schema.Struct({
+  id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+  cls: Schema.String.check(Schema.isMaxLength(128)),
+  title: Schema.String.check(Schema.isMaxLength(200)),
+  workspace: Schema.Int,
+  focused: Schema.Boolean,
+  /** Normalized `[x, y, w, h]` bounds relative to the display. */
+  bounds: Schema.Tuple([Normalized, Normalized, Normalized, Normalized]),
+});
+export type ComputerSpaceWindowNode = typeof ComputerSpaceWindowNode.Type;
+
+/** Compact structured desktop state snapshot for fast agent perception without full-frame decoding. */
+export const ComputerSpaceLiveKitStatePacket = Schema.Struct({
+  v: Schema.Literal(1),
+  t: Schema.Finite,
+  workspace: Schema.Int,
+  geometry: ComputerSpaceGeometry,
+  activeWindowId: Schema.NullOr(Schema.String),
+  windows: Schema.Array(ComputerSpaceWindowNode).check(Schema.isMaxLength(64)),
+});
+export type ComputerSpaceLiveKitStatePacket = typeof ComputerSpaceLiveKitStatePacket.Type;

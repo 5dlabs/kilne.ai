@@ -1,6 +1,11 @@
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { decodeComputerSpaceVideoFrame } from "./computerSpace.ts";
+import {
+  ComputerSpaceLiveKitActionPacket,
+  ComputerSpaceLiveKitPointerPacket,
+  decodeComputerSpaceVideoFrame,
+} from "./computerSpace.ts";
 
 const frame = (header: string, payload: Uint8Array, declaredPayload = payload.byteLength) => {
   const headerBytes = new TextEncoder().encode(header);
@@ -28,5 +33,33 @@ describe("decodeComputerSpaceVideoFrame", () => {
     expect(decodeComputerSpaceVideoFrame(audio)).toBeUndefined();
     expect(decodeComputerSpaceVideoFrame(frame("{}", Uint8Array.of(1), 5))).toBeUndefined();
     expect(decodeComputerSpaceVideoFrame(frame("{", Uint8Array.of(1)))).toBeUndefined();
+  });
+});
+
+describe("LiveKit desktop DataChannel contracts", () => {
+  it("validates normalized pointer coordinates and structured desktop actions", () => {
+    const decodePointer = Schema.decodeUnknownSync(ComputerSpaceLiveKitPointerPacket);
+    const decodeAction = Schema.decodeUnknownSync(ComputerSpaceLiveKitActionPacket);
+    expect(decodePointer({ v: 1, seq: 0, t: 1000, x: 0.25, y: 0.75 })).toEqual({
+      v: 1,
+      seq: 0,
+      t: 1000,
+      x: 0.25,
+      y: 0.75,
+    });
+    expect(() => decodePointer({ v: 1, seq: 0, t: 1000, x: 1.5, y: 0.5 })).toThrow();
+    expect(
+      decodeAction({
+        v: 1,
+        id: "act-1",
+        t: 1000,
+        action: { kind: "hotkey", keys: ["super", "return"] },
+      }),
+    ).toEqual({
+      v: 1,
+      id: "act-1",
+      t: 1000,
+      action: { kind: "hotkey", keys: ["super", "return"] },
+    });
   });
 });
