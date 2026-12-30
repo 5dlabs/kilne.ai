@@ -72,7 +72,7 @@ async function main(): Promise<void> {
     agentName: dispatch.agentName,
     threadId,
     speechProvider: speechConfig.provider,
-    speechMetered: speechConfig.provider === "elevenlabs",
+    speechMetered: speechConfig.provider !== "fixture",
     correlationId,
     livekitProject: credentials.projectName,
     livekitUrl: credentials.wsUrl,

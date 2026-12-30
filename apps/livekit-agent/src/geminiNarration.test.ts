@@ -946,13 +946,11 @@ it("tells the follow-up narrator to name currentActivity when present and not in
   expect(followup.config.systemInstruction).toContain(
     "When currentActivity is present, it is the actual current step; you must name that step",
   );
-  expect(followup.config.systemInstruction).toContain(
-    "Got it, I'll check the error logs right after I finish applying the changes.",
-  );
+  expect(followup.config.systemInstruction).toContain("Got it, checking logs after the edit.");
   expect(followup.config.systemInstruction).toContain(
     "When currentActivity is absent, do not claim any specific activity",
   );
-  expect(followup.config.systemInstruction).toContain("Got it, I'll get to that next.");
+  expect(followup.config.systemInstruction).toContain("Got it, next.");
   expect(followup.config.systemInstruction).toContain(
     "Never claim the previous request is finished",
   );

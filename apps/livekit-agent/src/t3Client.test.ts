@@ -206,11 +206,11 @@ describe("T3 turn streaming & run-specific cancel isolation", () => {
     expect(defaultSpeech.provider).toBe("fixture");
     expect(defaultSpeech.allowMeteredSpeech).toBe(false);
 
-    const elevenLabsBlocked = resolveSpeechProviderConfig({
-      T3_SPEECH_PROVIDER: "elevenlabs",
-    });
-    expect(elevenLabsBlocked.provider).toBe("elevenlabs");
-    expect(elevenLabsBlocked.allowMeteredSpeech).toBe(false);
+    expect(() =>
+      resolveSpeechProviderConfig({
+        T3_SPEECH_PROVIDER: "elevenlabs",
+      }),
+    ).toThrow(/Unsupported speech provider/);
   });
 });
 

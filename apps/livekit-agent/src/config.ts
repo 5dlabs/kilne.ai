@@ -8,7 +8,7 @@ export const DEFAULT_AGENT_NAME = "t3-superbot-local";
 export const DEFAULT_T3_BASE_URL = "http://127.0.0.1:13773";
 export const DEFAULT_LIVEKIT_PROJECT = "cto";
 
-export type SpeechProviderKind = "fixture" | "elevenlabs" | "google-split" | "gemini-live";
+export type SpeechProviderKind = "fixture" | "google-split" | "gemini-live";
 
 export interface LiveKitCredentials {
   readonly wsUrl: string;
@@ -21,10 +21,6 @@ export interface LiveKitCredentials {
 export interface SpeechProviderConfig {
   readonly provider: SpeechProviderKind;
   readonly allowMeteredSpeech: boolean;
-  readonly elevenlabsApiKey?: string | undefined;
-  readonly elevenlabsVoiceId?: string | undefined;
-  readonly elevenlabsTtsModel?: string | undefined;
-  readonly elevenlabsSttModel?: string | undefined;
   readonly fixtureFrameIntervalMs: number;
 }
 
@@ -180,12 +176,11 @@ export function resolveSpeechProviderConfig(
     .toLowerCase();
   if (
     rawProvider !== "fixture" &&
-    rawProvider !== "elevenlabs" &&
     rawProvider !== "google-split" &&
     rawProvider !== "gemini-live"
   ) {
     throw new Error(
-      `Unsupported speech provider "${rawProvider}". Supported providers: "fixture", "elevenlabs", "google-split", "gemini-live".`,
+      `Unsupported speech provider "${rawProvider}". Supported providers: "fixture", "google-split", "gemini-live".`,
     );
   }
 
@@ -197,7 +192,7 @@ export function resolveSpeechProviderConfig(
 
   if (namedDevTalk && rawProvider !== "gemini-live") {
     throw new Error(
-      `Named Dev Talk only supports T3_SPEECH_PROVIDER="gemini-live" (got "${rawProvider}"). Fallback to ElevenLabs, Chirp (google-split), or fixtures is disabled.`,
+      `Named Dev Talk only supports T3_SPEECH_PROVIDER="gemini-live" (got "${rawProvider}"). Fallback to Chirp (google-split) or fixtures is disabled.`,
     );
   }
 
@@ -214,10 +209,6 @@ export function resolveSpeechProviderConfig(
   ) {
     throw new Error("Google speech requires an explicitly authorized named Dev Talk worker.");
   }
-  const elevenlabsApiKey = env.ELEVENLABS_API_KEY?.trim();
-  if (elevenlabsApiKey) {
-    registerRedactedSecret(elevenlabsApiKey);
-  }
 
   const parsedFrameInterval =
     overrideFrameIntervalMs ?? Number.parseInt(env.SUPERBOT_FIXTURE_FRAME_INTERVAL_MS ?? "10", 10);
@@ -227,10 +218,6 @@ export function resolveSpeechProviderConfig(
   return {
     provider: rawProvider,
     allowMeteredSpeech,
-    elevenlabsApiKey,
-    elevenlabsVoiceId: env.ELEVENLABS_VOICE_ID?.trim() || undefined,
-    elevenlabsTtsModel: env.ELEVENLABS_TTS_MODEL?.trim() || "eleven_turbo_v2_5",
-    elevenlabsSttModel: env.ELEVENLABS_STT_MODEL?.trim() || "scribe_v2_realtime",
     fixtureFrameIntervalMs,
   };
 }

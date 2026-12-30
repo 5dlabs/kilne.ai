@@ -803,7 +803,7 @@ describe("Superbot AgentSession Gemini Live audio delivery", () => {
         timeout: 2000,
       });
       expect(progressPrompts).toEqual([
-        { text: JSON.stringify({ progressUpdate: "I'm checking the relevant files now." }) },
+        { text: JSON.stringify({ progressUpdate: "Reading the code." }) },
       ]);
 
       // Duplicate milestone or within min interval -> deduped/rate-limited.
@@ -836,7 +836,7 @@ describe("Superbot AgentSession Gemini Live audio delivery", () => {
       });
       expect(progressPrompts).toHaveLength(2);
       expect(progressPrompts[1]).toEqual({
-        text: JSON.stringify({ progressUpdate: "I'm running checks on this now." }),
+        text: JSON.stringify({ progressUpdate: "Running checks." }),
       });
 
       // Final grounded result completes automatically.

@@ -12,14 +12,14 @@ export const RESULT_MARKER = "\u001eT3_RESULT\u001e";
 export const SEGMENT_END = "\u001e";
 
 export const PROGRESS_MILESTONE_PHRASES: Readonly<Record<T3TurnProgressMilestone, string>> = {
-  planning: "I'm putting the plan together now.",
-  inspecting_files: "I'm checking the relevant files now.",
-  searching_web: "I'm looking up the latest details now.",
-  running_checks: "I'm running checks on this now.",
-  editing_files: "I'm applying the changes now.",
-  delegating_work: "I'm coordinating a subtask on this now.",
-  waiting_for_input: "I need your input before I can continue.",
-  wrapping_up: "I'm wrapping up the final details now.",
+  planning: "Planning this.",
+  inspecting_files: "Reading the code.",
+  searching_web: "Checking docs.",
+  running_checks: "Running checks.",
+  editing_files: "Making the edit.",
+  delegating_work: "Handing off a subtask.",
+  waiting_for_input: "Need your input.",
+  wrapping_up: "Finishing up.",
 };
 
 export const SECRET_LIKE_PATTERN =
