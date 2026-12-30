@@ -18,6 +18,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { T, useGT, Var } from "gt-react";
 import type { MotionValue } from "./beui/lib/motion";
 import { SuperbotOpenGlyph } from "./SuperbotOpenGlyph";
 import { SuperbotThreadUpdatesFeed } from "./SuperbotThreadUpdatesFeed";
@@ -140,6 +141,7 @@ export function SuperbotApprovedSession({
   onComputerLayoutChange,
   computerPane,
 }: SuperbotApprovedSessionProps) {
+  const gt = useGT();
   const [threadsPopoverOpen, setThreadsPopoverOpen] = useState(false);
   const threadsPopoverRef = useRef<HTMLDivElement | null>(null);
   const isComputerVisible = Boolean(computerOpen && computerPane);
@@ -224,19 +226,21 @@ export function SuperbotApprovedSession({
         >
           <div className="flex min-w-0 shrink-0 items-center gap-2">
             <h1 data-slot="superbot-title" className="text-sm font-semibold tracking-tight">
-              Kilne
+              <T>Kilne</T>
             </h1>
             {onToggleComputer ? (
               <button
                 type="button"
                 data-slot="superbot-computer-toggle"
                 aria-pressed={Boolean(computerOpen)}
-                aria-label={computerOpen ? "Hide Computer viewer" : "Show Computer viewer"}
+                aria-label={computerOpen ? gt`Hide Computer viewer` : gt`Show Computer viewer`}
                 onClick={onToggleComputer}
                 className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-2xs font-medium"
               >
                 <MonitorIcon className="size-3" aria-hidden="true" />
-                <span>Computer</span>
+                <span>
+                  <T>Computer</T>
+                </span>
               </button>
             ) : null}
           </div>
@@ -247,10 +251,12 @@ export function SuperbotApprovedSession({
                 data-slot="superbot-select-pill"
                 className="inline-flex max-w-44 items-center gap-1 rounded-full px-2.5 py-1 text-2xs"
               >
-                <span className="shrink-0 font-medium">Harness</span>
+                <span className="shrink-0 font-medium">
+                  <T>Harness</T>
+                </span>
                 <select
                   data-slot="superbot-model-selector"
-                  aria-label="Kilne harness and model"
+                  aria-label={gt`Kilne harness and model`}
                   value={selectedHarnessKey}
                   disabled={!canOperateHarness}
                   onChange={(event) => onHarnessChange(event.target.value)}
@@ -269,15 +275,19 @@ export function SuperbotApprovedSession({
               data-slot="superbot-select-pill"
               className="inline-flex max-w-48 items-center gap-1 rounded-full px-2.5 py-1 text-2xs"
             >
-              <span className="shrink-0 font-medium">Thread</span>
+              <span className="shrink-0 font-medium">
+                <T>Thread</T>
+              </span>
               <select
                 data-slot="superbot-thread-selector"
-                aria-label="Selected work thread"
+                aria-label={gt`Selected work thread`}
                 value={selectedTask?.threadId ?? ""}
                 onChange={(event) => handleSelectThreadId(event.target.value)}
                 className="min-w-0 max-w-32 truncate text-2xs font-medium"
               >
-                <option value="">None</option>
+                <option value="">
+                  <T>None</T>
+                </option>
                 {threadDropdownOptions.map((option) => (
                   <option key={option.threadId} value={option.threadId}>
                     {option.title}
@@ -291,16 +301,20 @@ export function SuperbotApprovedSession({
                 data-slot="superbot-select-pill"
                 className="inline-flex max-w-40 items-center gap-1 rounded-full px-2.5 py-1 text-2xs"
               >
-                <span className="shrink-0 font-medium">Voice</span>
+                <span className="shrink-0 font-medium">
+                  <T>Voice</T>
+                </span>
                 <select
                   data-slot="superbot-voice-selector"
-                  aria-label="Kilne Gemini Live voice"
+                  aria-label={gt`Kilne Gemini Live voice`}
                   value={effectiveGeminiVoice}
                   disabled={!canChangeVoice}
                   onChange={(event) => onVoiceChange(event.target.value)}
                   className="min-w-0 max-w-24 truncate text-2xs font-medium"
                 >
-                  <option value="">Default (Puck)</option>
+                  <option value="">
+                    <T>Default (Puck)</T>
+                  </option>
                   {GEMINI_LIVE_VOICES.map((voice) => (
                     <option key={voice.name} value={voice.name}>
                       {voice.name} · {voice.style}
@@ -313,7 +327,7 @@ export function SuperbotApprovedSession({
             <button
               type="button"
               data-slot="superbot-icon-button"
-              aria-label="Dock back into Kilne"
+              aria-label={gt`Dock back into Kilne`}
               onClick={onDockBack}
               className="inline-flex size-7 shrink-0 items-center justify-center rounded-full"
             >
@@ -336,10 +350,12 @@ export function SuperbotApprovedSession({
               data-slot="superbot-project-pill"
               className="inline-flex min-w-0 max-w-52 items-center gap-1 rounded-full px-2.5 py-1 text-2xs"
             >
-              <span className="shrink-0">Project ·</span>
+              <span className="shrink-0">
+                <T>Project ·</T>
+              </span>
               <select
                 data-slot="superbot-project-selector"
-                aria-label="Active project scope"
+                aria-label={gt`Active project scope`}
                 value={projectScope.activeProjectId ?? ""}
                 onChange={(event) => {
                   const nextVal = event.target.value;
@@ -347,7 +363,9 @@ export function SuperbotApprovedSession({
                 }}
                 className="min-w-0 truncate text-2xs font-medium"
               >
-                <option value="">All projects</option>
+                <option value="">
+                  <T>All projects</T>
+                </option>
                 {projectScope.projects.map((project) => (
                   <option key={project.id} value={project.id}>
                     {project.name}
@@ -374,7 +392,7 @@ export function SuperbotApprovedSession({
             {threadsPopoverOpen ? (
               <div
                 role="menu"
-                aria-label={`Threads in ${projectScope.activeProjectName}`}
+                aria-label={gt`Threads in ${{ activeProjectName: projectScope.activeProjectName }}`}
                 data-slot="superbot-running-threads-popover"
                 className="absolute top-9 right-0 w-64 overflow-hidden rounded-2xl py-1"
               >
@@ -382,11 +400,13 @@ export function SuperbotApprovedSession({
                   data-slot="superbot-popover-title"
                   className="px-3.5 py-2 text-2xs font-medium"
                 >
-                  Threads in {projectScope.activeProjectName}
+                  <T>
+                    Threads in <Var>{projectScope.activeProjectName}</Var>
+                  </T>
                 </div>
                 {projectScope.scopedThreads.length === 0 ? (
                   <p data-slot="superbot-popover-meta" className="px-3.5 py-3 text-xs">
-                    No active threads in this project.
+                    <T>No active threads in this project.</T>
                   </p>
                 ) : (
                   <div className="max-h-60 overflow-y-auto py-1">
@@ -475,7 +495,7 @@ export function SuperbotApprovedSession({
                   onClick={onStartTalk}
                   className="shrink-0 text-xs font-medium"
                 >
-                  Retry
+                  <T>Retry</T>
                 </button>
               ) : null}
             </div>
@@ -486,13 +506,15 @@ export function SuperbotApprovedSession({
             ref={conversationScrollRef}
             onScroll={handleConversationScroll}
             data-slot="superbot-conversation-pane"
-            aria-label="Superbot conversation"
+            aria-label={gt`Superbot conversation`}
             className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 py-2"
           >
             {conversationItems.length === 0 && !showLiveSpeakingCaption ? (
               <p data-slot="superbot-message-empty" className="py-6 text-center text-xs">
-                Start Talk or type below to message Superbot. Your conversation stays here even
-                after Talk ends.
+                <T>
+                  Start Talk or type below to message Superbot. Your conversation stays here even
+                  after Talk ends.
+                </T>
               </p>
             ) : (
               <>
@@ -514,7 +536,11 @@ export function SuperbotApprovedSession({
                         className="flex items-center gap-1.5 text-2xs font-medium"
                       >
                         <span>{headerLabel}</span>
-                        {item.status === "streaming" ? <span>· live</span> : null}
+                        {item.status === "streaming" ? (
+                          <span>
+                            <T>· live</T>
+                          </span>
+                        ) : null}
                       </div>
                       <p
                         data-slot="superbot-message-text"
@@ -537,7 +563,7 @@ export function SuperbotApprovedSession({
                       data-speaker-kind="superbot"
                       className="text-2xs font-medium"
                     >
-                      Kilne · speaking
+                      <T>Kilne · speaking</T>
                     </div>
                     <p
                       data-slot="superbot-message-text"
@@ -571,14 +597,14 @@ export function SuperbotApprovedSession({
             <div
               data-slot="superbot-audio-bar"
               role="group"
-              aria-label="Talk audio controls"
+              aria-label={gt`Talk audio controls`}
               className="flex items-center justify-center gap-3 pt-1"
             >
               <button
                 type="button"
                 data-slot="superbot-audio-control"
                 data-control="speaker"
-                aria-label={speakerMuted ? "Unmute speaker" : "Mute speaker"}
+                aria-label={speakerMuted ? gt`Unmute speaker` : gt`Mute speaker`}
                 aria-pressed={speakerMuted}
                 disabled={!isTalkActive}
                 onClick={() => onSpeakerMutedChange(!speakerMuted)}
@@ -589,7 +615,7 @@ export function SuperbotApprovedSession({
                 ) : (
                   <Volume2Icon className="size-4 shrink-0" aria-hidden="true" />
                 )}
-                <span>{speakerMuted ? "Speaker muted" : "Mute speaker"}</span>
+                <span>{speakerMuted ? <T>Speaker muted</T> : <T>Mute speaker</T>}</span>
               </button>
 
               {isTalkActive ? (
@@ -597,7 +623,7 @@ export function SuperbotApprovedSession({
                   ref={primaryActionRef}
                   type="button"
                   data-slot="superbot-end-talk-button"
-                  aria-label={status === "connecting" ? "Cancel connection" : "End Talk"}
+                  aria-label={status === "connecting" ? gt`Cancel connection` : gt`End Talk`}
                   onClick={onEndTalk}
                   className="inline-flex size-12 shrink-0 items-center justify-center rounded-full"
                 >
@@ -608,7 +634,7 @@ export function SuperbotApprovedSession({
                   ref={primaryActionRef}
                   type="button"
                   data-slot="superbot-start-talk-button"
-                  aria-label={status === "error" ? "Retry Talk" : "Start Talk"}
+                  aria-label={status === "error" ? gt`Retry Talk` : gt`Start Talk`}
                   onClick={onStartTalk}
                   className="inline-flex size-12 shrink-0 items-center justify-center rounded-full"
                 >
@@ -624,7 +650,7 @@ export function SuperbotApprovedSession({
                 type="button"
                 data-slot="superbot-audio-control"
                 data-control="mic"
-                aria-label={micMuted ? "Unmute microphone" : "Mute microphone"}
+                aria-label={micMuted ? gt`Unmute microphone` : gt`Mute microphone`}
                 aria-pressed={micMuted}
                 disabled={!isTalkActive}
                 onClick={() => onMicMutedChange(!micMuted)}
@@ -635,7 +661,7 @@ export function SuperbotApprovedSession({
                 ) : (
                   <MicIcon className="size-4 shrink-0" aria-hidden="true" />
                 )}
-                <span>{micMuted ? "Mic muted" : "Mute mic"}</span>
+                <span>{micMuted ? <T>Mic muted</T> : <T>Mute mic</T>}</span>
               </button>
             </div>
           </div>
@@ -644,7 +670,7 @@ export function SuperbotApprovedSession({
         {isComputerVisible ? (
           <section
             data-slot="superbot-computer-pane"
-            aria-label="Superbot computer viewer"
+            aria-label={gt`Superbot computer viewer`}
             className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
           >
             {computerLayout === "focus" && onComputerLayoutChange ? (
@@ -652,14 +678,16 @@ export function SuperbotApprovedSession({
                 data-slot="superbot-computer-focus-bar"
                 className="flex shrink-0 items-center justify-between gap-2 px-3 py-1.5 text-2xs"
               >
-                <span className="font-medium">Computer focus view</span>
+                <span className="font-medium">
+                  <T>Computer focus view</T>
+                </span>
                 <button
                   type="button"
                   data-slot="superbot-computer-layout-toggle"
                   onClick={() => onComputerLayoutChange("split")}
                   className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-2xs font-medium"
                 >
-                  Back to Chat
+                  <T>Back to Chat</T>
                 </button>
               </div>
             ) : null}

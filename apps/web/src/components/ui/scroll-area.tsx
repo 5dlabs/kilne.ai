@@ -26,18 +26,34 @@ function ScrollArea({
   scrollFadePadding = true,
   scrollbarGutter = false,
   hideScrollbars = false,
+  persistentHorizontalScrollbar = false,
   chainVerticalScroll = false,
+  observeContent = false,
   radius = "inherit",
   viewportTabIndex,
+  focusRing = true,
   ...props
 }: ScrollAreaPrimitive.Root.Props & {
-  scrollFade?: boolean;
+  /**
+   * "horizontal" is for content that only overflows sideways and can be very tall: it uses one
+   * gradient, because Chromium rasterizes the four-sided mask slowly at some subpixel heights.
+   */
+  scrollFade?: boolean | "horizontal";
   scrollFadePadding?: boolean;
   scrollbarGutter?: boolean;
   hideScrollbars?: boolean;
+  /** Shows the horizontal scrollbar at rest while content overflows sideways, even with `hideScrollbars`. */
+  persistentHorizontalScrollbar?: boolean;
   chainVerticalScroll?: boolean;
+  observeContent?: boolean;
   radius?: "inherit" | "none";
   viewportTabIndex?: number;
+  /**
+   * Off for a pane whose own contents take the keys, where a ring would only outline the
+   * whole pane, clipped at its edges. Such a pane is then no Tab stop either, so Tab never
+   * lands on something it cannot show; a click still focuses it.
+   */
+  focusRing?: boolean;
 }) {
   return (
     <ScrollAreaPrimitive.Root
@@ -49,12 +65,21 @@ function ScrollArea({
       {...props}
     >
       <ScrollAreaPrimitive.Viewport
-        {...(viewportTabIndex === undefined ? {} : { tabIndex: viewportTabIndex })}
+        {...(viewportTabIndex === undefined
+          ? focusRing
+            ? {}
+            : { tabIndex: -1 }
+          : { tabIndex: viewportTabIndex })}
         className={cn(
-          "h-full max-h-[inherit] overflow-auto overscroll-contain rounded-[inherit] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background data-has-overflow-x:overscroll-x-contain",
+          "h-full max-h-[inherit] overflow-auto overscroll-contain rounded-[inherit] outline-none data-has-overflow-x:overscroll-x-contain",
+          focusRing &&
+            "transition-shadow focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
           chainVerticalScroll && "overscroll-y-auto",
-          scrollFade &&
-            "mask-t-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-y-start)))] mask-b-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-y-end)))] mask-l-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-start)))] mask-r-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-end)))] focus-visible:mask-none [--fade-size:1.5rem]",
+          scrollFade && "focus-visible:mask-none [--fade-size:1.5rem]",
+          scrollFade === true &&
+            "mask-t-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-y-start)))] mask-b-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-y-end)))] mask-l-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-start)))] mask-r-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-end)))]",
+          scrollFade === "horizontal" &&
+            "mask-[linear-gradient(to_right,transparent,black_min(var(--fade-size),var(--scroll-area-overflow-x-start)),black_calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-end))),transparent)] mask-no-repeat",
           scrollFade && scrollFadePadding && "scroll-p-[var(--fade-size)]",
           scrollFade && !scrollFadePadding && "has-focus-visible:mask-none",
           scrollbarGutter && "scrollbar-gutter-stable",
@@ -63,15 +88,30 @@ function ScrollArea({
         )}
         data-slot="scroll-area-viewport"
       >
-        {children}
+        {observeContent || persistentHorizontalScrollbar ? (
+          // Base UI only observes content resizes through Content. Its fit-content default is needed
+          // to notice sideways growth; elsewhere minWidth overrides it.
+          <ScrollAreaPrimitive.Content
+            style={persistentHorizontalScrollbar ? undefined : { minWidth: 0 }}
+          >
+            {children}
+          </ScrollAreaPrimitive.Content>
+        ) : (
+          children
+        )}
       </ScrollAreaPrimitive.Viewport>
-      {!hideScrollbars && (
-        <>
-          <ScrollBar orientation="vertical" />
-          <ScrollBar orientation="horizontal" />
-          <ScrollAreaPrimitive.Corner data-slot="scroll-area-corner" />
-        </>
+      {!hideScrollbars && <ScrollBar orientation="vertical" />}
+      {(!hideScrollbars || persistentHorizontalScrollbar) && (
+        <ScrollBar
+          orientation="horizontal"
+          className={
+            persistentHorizontalScrollbar
+              ? "opacity-100 [--app-scrollbar-thumb:color-mix(in_srgb,var(--muted-foreground)_60%,transparent)] [--app-scrollbar-thumb-hover:color-mix(in_srgb,var(--muted-foreground)_80%,transparent)]"
+              : undefined
+          }
+        />
       )}
+      {!hideScrollbars && <ScrollAreaPrimitive.Corner data-slot="scroll-area-corner" />}
     </ScrollAreaPrimitive.Root>
   );
 }

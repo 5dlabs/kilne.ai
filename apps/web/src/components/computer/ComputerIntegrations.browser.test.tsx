@@ -131,6 +131,7 @@ function makeRightPanelProps(overrides: Partial<RightPanelTabsProps> = {}): Righ
   const noop = () => {};
   return {
     mode: "inline",
+    onCloseSelectedSurfaces: noop,
     keybindings: [],
     getShortcutContext: () => ({
       terminalFocus: false,

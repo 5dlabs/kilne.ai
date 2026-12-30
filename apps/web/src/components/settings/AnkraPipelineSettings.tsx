@@ -6,6 +6,7 @@ import {
   type SecretReference,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
 import { useState } from "react";
 
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
@@ -17,15 +18,17 @@ import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsScopeNotice } from "./SettingsScopeNotice";
-import { searchableSetting } from "./settingsSearch";
+import { useSearchableSetting } from "./settingsSearch";
 
 export function AnkraPipelineSettingsSection() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
   const { environment, scope } = useSettingsScope();
   if (scope.kind !== "environment" || !environment) {
     return (
-      <SettingsSection title="Ankra Pipelines" id={searchableSetting("ankra-pipelines").id}>
+      <SettingsSection title={gt`Ankra Pipelines`} id={searchableSetting("ankra-pipelines").id}>
         <SettingsScopeNotice target="environment">
-          Choose one environment to configure its Ankra Pipelines integration.
+          {gt`Choose one environment to configure its Ankra Pipelines integration.`}
         </SettingsScopeNotice>
       </SettingsSection>
     );
@@ -46,6 +49,7 @@ function AnkraPipelineSettingsForm({
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
 }) {
+  const gt = useGT();
   const ankra = useEnvironmentSettings(environmentId, (settings) => settings.ankra);
   const update = useUpdateEnvironmentSettings(environmentId);
   const save = (patch: ServerSettingsPatch) => void update(patch);
@@ -57,13 +61,13 @@ function AnkraPipelineSettingsForm({
   const tokenSaved = isSecretReference(ankra.apiToken) || ankra.apiToken !== "";
 
   return (
-    <SettingsSection title={`Ankra Pipelines (${environmentLabel})`} id="ankra-pipelines">
+    <SettingsSection title={gt`Ankra Pipelines (${{ environmentLabel }})`} id="ankra-pipelines">
       <SettingsRow
-        title="Enable Ankra Pipelines"
-        description="Show runs, stage DAGs, logs, and dispatch tools for this environment."
+        title={gt`Enable Ankra Pipelines`}
+        description={gt`Show runs, stage DAGs, logs, and dispatch tools for this environment.`}
         control={
           <Switch
-            aria-label="Enable Ankra Pipelines"
+            aria-label={gt`Enable Ankra Pipelines`}
             checked={ankra.enabled}
             disabled={!canManage}
             onCheckedChange={(checked) => save({ ankra: { enabled: checked } })}
@@ -72,11 +76,11 @@ function AnkraPipelineSettingsForm({
       />
 
       <SettingsRow
-        title="Ankra API base URL"
-        description="Base URL of your Ankra portal and API instance."
+        title={gt`Ankra API base URL`}
+        description={gt`Base URL of your Ankra portal and API instance.`}
         control={
           <DraftInput
-            aria-label="Ankra API base URL"
+            aria-label={gt`Ankra API base URL`}
             size="sm"
             font="mono"
             className="max-w-72"
@@ -93,12 +97,12 @@ function AnkraPipelineSettingsForm({
       />
 
       <SettingsRow
-        title="Ankra API token"
-        description="Token saved on this environment; used before ANKRA_API_TOKEN or Ankra CLI login."
+        title={gt`Ankra API token`}
+        description={gt`Token saved on this environment; used before ANKRA_API_TOKEN or Ankra CLI login.`}
         control={
           <div className="flex min-w-0 max-w-80 items-start gap-1.5">
             <SecretSourceInput
-              aria-label="Ankra API token"
+              aria-label={gt`Ankra API token`}
               size="sm"
               value={tokenDraft}
               sources={sources}
@@ -124,7 +128,7 @@ function AnkraPipelineSettingsForm({
                   save({ ankra: { apiToken: "" } });
                 }}
               >
-                Remove
+                <T>Remove</T>
               </Button>
             ) : null}
           </div>

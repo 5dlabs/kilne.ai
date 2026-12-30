@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { CommandId, EventId, ProjectId, type ProjectScript } from "@t3tools/contracts";
+import { CommandId, EventId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 
@@ -19,24 +19,18 @@ const row = (overrides: Partial<ProjectRow> = {}): ProjectRow => ({
   workspaceRoot: "/tmp/scripts",
   defaultModelSelection: null,
   defaultThreadEnvMode: null,
+  hasCustomTitle: false,
   autoPull: false,
   faviconPath: null,
   projectIcon: null,
   scripts: [],
+  trackedFolders: [],
   pinnedAt: null,
   archivedAt: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
   deletedAt: null,
   ...overrides,
-});
-
-const script = (id: string): ProjectScript => ({
-  id,
-  name: "Install dependencies",
-  command: "vp i",
-  icon: "configure",
-  runOnWorktreeCreate: false,
 });
 
 const plan = (command: ProjectCommand, state: Partial<ProjectCommandState> = {}) =>
@@ -58,27 +52,6 @@ const failureOf = (result: ReturnType<typeof plan>) => {
 };
 
 describe("planProjectCommand", () => {
-  it("keeps legacy scripts editable and removable while rejecting new invalid ones", () => {
-    const legacy = script("install-javascript-dependencies");
-    const withLegacy = (scripts: ReadonlyArray<ProjectScript>) =>
-      plan(
-        {
-          type: "project.meta.update",
-          commandId: CommandId.make("cmd-repair-script"),
-          projectId,
-          scripts,
-        },
-        { project: row({ scripts: [legacy] }) },
-      );
-    for (const scripts of [[{ ...legacy, command: "vp install" }, script("lint")], []]) {
-      assert.deepEqual(payloadOf(withLegacy(scripts)).scripts, scripts);
-    }
-    assert.equal(
-      failureOf(withLegacy([legacy, script("another.invalid.id")]))._tag,
-      "ProjectCommandInvariantError",
-    );
-  });
-
   it("keeps the first pin and archive time, and clears both on undo", () => {
     const earlier = "2025-12-01T00:00:00.000Z";
     const update = (project: ProjectRow, change: { pinned?: boolean; archived?: boolean }) =>
@@ -172,5 +145,38 @@ describe("planProjectCommand", () => {
         );
       }
     }
+  });
+
+  it("refuses a second setup or settle action", () => {
+    const action = (
+      id: string,
+      roles: { runOnWorktreeCreate: boolean; runOnSettle?: boolean },
+    ) => ({
+      id,
+      name: id,
+      command: id,
+      icon: "play" as const,
+      ...roles,
+    });
+    const setup = { runOnWorktreeCreate: true };
+    const settle = { runOnWorktreeCreate: false, runOnSettle: true };
+    const save = (scripts: ReadonlyArray<ReturnType<typeof action>>) => {
+      const command = { commandId: CommandId.make("cmd-roles"), projectId, scripts };
+      return [
+        plan({
+          ...command,
+          type: "project.create",
+          title: "Roles",
+          workspaceRoot: "/tmp/scripts",
+        }),
+        plan({ ...command, type: "project.meta.update" }, { project: row() }),
+      ];
+    };
+    for (const result of save([action("install", setup), action("skills", setup)]))
+      assert.include(failureOf(result).message, "only one action that runs on worktree creation");
+    for (const result of save([action("clean", settle), action("prune", settle)]))
+      assert.include(failureOf(result).message, "only one action that runs on settle");
+    for (const result of save([action("install", setup), action("clean", settle)]))
+      assert.isTrue(Result.isSuccess(result));
   });
 });

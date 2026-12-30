@@ -36,8 +36,8 @@ function makeThread(
     runtime: null,
     lineage: {
       parentThreadId: null,
-      rootThreadId: ThreadId.make(id),
       relationshipToParent: null,
+      rootThreadId: ThreadId.make(id),
       sideChat: false,
     },
     ...overrides,
@@ -100,8 +100,8 @@ describe("resolveSuperbotThreads", () => {
     const sideChat = makeThread("thread-side", {
       lineage: {
         parentThreadId: ThreadId.make("thread-running"),
+        relationshipToParent: "fork",
         rootThreadId: ThreadId.make("thread-running"),
-        relationshipToParent: null,
         sideChat: true,
       },
     });
@@ -175,7 +175,7 @@ describe("summarizeWatchedThreadProgress", () => {
         providerInstanceId: ProviderInstanceId.make("codex"),
         providerName: "codex",
         lastError: null,
-        updatedAt: "2026-11-27T08:00:00.000Z",
+        updatedAt: "2026-11-27T10:04:40.000Z",
       },
     });
     const summary = summarizeWatchedThreadProgress({

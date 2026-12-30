@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- OpenClaw owns CLI authentication at this subprocess boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- OpenClaw owns CLI authentication at this subprocess boundary.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import {
@@ -257,6 +257,9 @@ const make = Effect.fn("OpenClawDecision.make")(function* (options: OpenClawDeci
             }),
     });
     return yield* decodeUnknownJson(output).pipe(
+      Effect.tapError((cause) =>
+        Effect.logDebug("Failed to decode OpenClaw gateway JSON output", { reason: cause._tag }),
+      ),
       Effect.mapError(() => new OpenClawDecisionError({ reason: "invalid-response" })),
     );
   });
@@ -344,6 +347,9 @@ const make = Effect.fn("OpenClawDecision.make")(function* (options: OpenClawDeci
     input: typeof OpenClawDecisionInput.Type,
   ) {
     const { profile } = yield* decodeOpenClawDecisionInput(input).pipe(
+      Effect.tapError((cause) =>
+        Effect.logDebug("Invalid OpenClaw decision input", { reason: cause._tag }),
+      ),
       Effect.mapError(() => new OpenClawDecisionError({ reason: "unavailable" })),
     );
     const snapshot = yield* readSnapshot(profile);
@@ -355,6 +361,9 @@ const make = Effect.fn("OpenClawDecision.make")(function* (options: OpenClawDeci
       return yield* new OpenClawDecisionError({ reason: "unauthorized" });
     }
     const decoded = yield* decodeOpenClawDecisionWriteInput(input).pipe(
+      Effect.tapError((cause) =>
+        Effect.logDebug("Invalid OpenClaw decision write input", { reason: cause._tag }),
+      ),
       Effect.mapError(() => new OpenClawDecisionError({ reason: "wrong-profile" })),
     );
     if (decoded.profile !== decoded.expectedProfile) {
@@ -417,6 +426,12 @@ const make = Effect.fn("OpenClawDecision.make")(function* (options: OpenClawDeci
 
     // Mandatory post-save readback to confirm persisted value and reload/restart state.
     const after = yield* readSnapshot(decoded.profile).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("OpenClaw decision post-save readback failed", {
+          profile: decoded.profile,
+          reason: cause.reason,
+        }),
+      ),
       Effect.mapError(() => new OpenClawDecisionError({ reason: "post-save-unverified" })),
     );
     if (after.catalog.decisionModel !== decoded.decisionModel) {

@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -8,6 +9,7 @@ import { useControlTheme } from "./useControlTheme";
 import type { NumberFieldProps } from "./NumberField.types";
 
 export function NumberField(props: NumberFieldProps) {
+  const gt = useGT();
   const { colors, fontSize } = useControlTheme();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(props.value);
@@ -17,7 +19,7 @@ export function NumberField(props: NumberFieldProps) {
       <View className="flex-row items-center gap-2">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Decrease ${props.label}`}
+          accessibilityLabel={gt`Decrease ${{ label: props.label }}`}
           disabled={props.disabled || props.value <= props.min}
           onPress={() => props.onValueChange(Math.max(props.min, props.value - 1))}
           className="rounded-lg bg-subtle px-2.5 py-1.5"
@@ -29,7 +31,7 @@ export function NumberField(props: NumberFieldProps) {
         </AppText>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Increase ${props.label}`}
+          accessibilityLabel={gt`Increase ${{ label: props.label }}`}
           disabled={props.disabled || props.value >= props.max}
           onPress={() => props.onValueChange(Math.min(props.max, props.value + 1))}
           className="rounded-lg bg-subtle px-2.5 py-1.5"
@@ -107,7 +109,7 @@ export function NumberField(props: NumberFieldProps) {
             </Picker>
             <HStack>
               <Button
-                label="Cancel"
+                label={gt`Cancel`}
                 systemImage="xmark"
                 onPress={() => setOpen(false)}
                 modifiers={[
@@ -119,7 +121,7 @@ export function NumberField(props: NumberFieldProps) {
               />
               <Spacer />
               <Button
-                label="Done"
+                label={gt`Done`}
                 systemImage="checkmark"
                 onPress={() => {
                   setOpen(false);

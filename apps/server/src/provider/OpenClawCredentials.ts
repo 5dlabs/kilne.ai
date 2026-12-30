@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Deep equality checks the import source after it resolves.
 import {
   isOpenClawProviderInstance,
   OpenClawCredentialError,
@@ -51,6 +50,9 @@ export function make(options: {
       catch: () => new OpenClawCredentialError({ reason: "unavailable" }),
     });
     const settings = options.getSettings.pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("Failed to read server settings for OpenClaw credentials", { cause }),
+      ),
       Effect.mapError(() => new OpenClawCredentialError({ reason: "unavailable" })),
     );
     const checkInstance = settings.pipe(

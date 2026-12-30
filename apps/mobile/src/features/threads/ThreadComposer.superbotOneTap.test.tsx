@@ -199,6 +199,10 @@ vi.mock("react-native-reanimated", () => {
     withTiming: <T,>(value: T) => value,
   };
 });
+vi.mock("react-native-worklets", () => ({
+  scheduleOnRN: <T extends readonly unknown[]>(fn: (...args: T) => unknown, ...args: T) =>
+    fn(...args),
+}));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
@@ -229,6 +233,7 @@ vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
 }));
 vi.mock("../settings/appearance/useScaledTextRole", () => ({
   useScaledTextRole: () => ({ fontSize: 16, lineHeight: 22 }),
+  useComposerTextRole: () => ({ fontSize: 16, lineHeight: 22 }),
 }));
 vi.mock("../../lib/useUniwindTheme", () => ({
   useUniwindTheme: () => ({
@@ -338,7 +343,9 @@ vi.mock("../../state/threads", () => ({
     data: Option.none(),
   })),
 }));
-vi.mock("../../state/server", () => ({ serverEnvironment: {} }));
+vi.mock("../../state/server", () => ({
+  serverEnvironment: { refreshProviders: { label: "refreshProviders" } },
+}));
 vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => 1 }));
 vi.mock("../../state/entities", () => ({
   useProject: () => null,
@@ -369,6 +376,7 @@ vi.mock("../../state/thread-model-selection", () => ({
 vi.mock("../../state/peerLinks", () => ({ useLinkedEnvironments: () => [] }));
 vi.mock("../../state/session", () => ({
   useEnvironmentScope: vi.fn(),
+  useEnvironmentScopeDenied: () => false,
   usePreparedConnection: vi.fn(),
 }));
 vi.mock("../voice-input/useVoiceInputController", () => ({
@@ -376,11 +384,14 @@ vi.mock("../voice-input/useVoiceInputController", () => ({
     state: { phase: "idle", error: null, errorAction: null },
     isAvailable: true,
     isBusy: false,
+    blocksSubmission: false,
+    sendPending: false,
     audioLevels: [],
     elapsedSeconds: 0,
     start: voiceStart,
     stop: voiceStop,
     cancel: voiceCancel,
+    queueSend: vi.fn(),
   }),
 }));
 vi.mock("../superbot/SuperbotRouteScreen", () => ({ LIVE_TALK_VERIFIED: true }));
@@ -616,6 +627,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             serverConfig={serverConfig}
             queueCount={0}
             activeThreadBusy={false}
+            redirectsApproval={false}
             canStopThread={false}
             environmentId={ENV}
             projectCwd="/workspace/app"
@@ -625,7 +637,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             onChangeDraftMessage={vi.fn()}
             onPickDraftMedia={vi.fn(async () => undefined)}
             onPickDraftFiles={vi.fn(async () => undefined)}
-            onNativePasteImages={vi.fn(async () => undefined)}
+            onNativePasteImages={vi.fn(async () => true)}
             onNativePasteText={vi.fn(async () => undefined)}
             onRemoveDraftImage={vi.fn()}
             onStopThread={vi.fn()}
@@ -1024,6 +1036,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             serverConfig={serverConfig}
             queueCount={0}
             activeThreadBusy={false}
+            redirectsApproval={false}
             canStopThread={false}
             environmentId={ENV}
             projectCwd="/workspace/synth-app"
@@ -1033,7 +1046,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             onChangeDraftMessage={vi.fn()}
             onPickDraftMedia={vi.fn(async () => undefined)}
             onPickDraftFiles={vi.fn(async () => undefined)}
-            onNativePasteImages={vi.fn(async () => undefined)}
+            onNativePasteImages={vi.fn(async () => true)}
             onNativePasteText={vi.fn(async () => undefined)}
             onRemoveDraftImage={vi.fn()}
             onStopThread={vi.fn()}
@@ -1296,6 +1309,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             serverConfig={serverConfig}
             queueCount={0}
             activeThreadBusy={false}
+            redirectsApproval={false}
             canStopThread={false}
             environmentId={ENV}
             projectCwd="/workspace/alpha"
@@ -1305,7 +1319,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             onChangeDraftMessage={vi.fn()}
             onPickDraftMedia={vi.fn(async () => undefined)}
             onPickDraftFiles={vi.fn(async () => undefined)}
-            onNativePasteImages={vi.fn(async () => undefined)}
+            onNativePasteImages={vi.fn(async () => true)}
             onNativePasteText={vi.fn(async () => undefined)}
             onRemoveDraftImage={vi.fn()}
             onStopThread={vi.fn()}
@@ -1480,6 +1494,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             serverConfig={serverConfig}
             queueCount={0}
             activeThreadBusy={false}
+            redirectsApproval={false}
             canStopThread={false}
             environmentId={ENV}
             projectCwd="/workspace/alpha"
@@ -1489,7 +1504,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             onChangeDraftMessage={vi.fn()}
             onPickDraftMedia={vi.fn(async () => undefined)}
             onPickDraftFiles={vi.fn(async () => undefined)}
-            onNativePasteImages={vi.fn(async () => undefined)}
+            onNativePasteImages={vi.fn(async () => true)}
             onNativePasteText={vi.fn(async () => undefined)}
             onRemoveDraftImage={vi.fn()}
             onStopThread={vi.fn()}

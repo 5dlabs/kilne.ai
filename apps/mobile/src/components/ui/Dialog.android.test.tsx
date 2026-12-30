@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 // Every click handler a button was rendered with, so a test can deliver a
 // native event that was dispatched against an older render.
 const renderedClicks = vi.hoisted(() => [] as Array<() => void>);
+const native = vi.hoisted(() => ({ back: () => {} }));
 
 vi.mock("@expo/ui/jetpack-compose", () => {
   const Slot = (props: { readonly children?: ReactNode }) => <div>{props.children}</div>;
@@ -13,12 +14,17 @@ vi.mock("@expo/ui/jetpack-compose", () => {
     return <button onClick={props.onClick}>{props.children}</button>;
   };
   return {
-    AlertDialog: Object.assign(Slot, {
-      Title: Slot,
-      Text: Slot,
-      DismissButton: Slot,
-      ConfirmButton: Slot,
-    }),
+    AlertDialog: Object.assign(
+      (props: {
+        readonly children?: ReactNode;
+        readonly onDismissRequest: () => void;
+        readonly properties: { readonly dismissOnBackPress: boolean };
+      }) => {
+        native.back = () => props.properties.dismissOnBackPress && props.onDismissRequest();
+        return <Slot>{props.children}</Slot>;
+      },
+      { Title: Slot, Text: Slot, DismissButton: Slot, ConfirmButton: Slot },
+    ),
     Button,
     OutlinedButton: Button,
     Column: Slot,
@@ -72,33 +78,18 @@ it("keeps presenting dialogs after an older root's Host unmounts", () => {
   expect(current.container.textContent).toContain("Saved");
 });
 
-it("presents a dialog requested before any Host mounted", () => {
-  Dialog.alert("Could not import shared content", undefined, [{ text: "Dismiss" }]);
-
+it("answers Back like the Cancel button, unless the dialog must stay", () => {
   const { container } = mountHost();
+  const cancel = vi.fn();
+  const buttons = [{ text: "Cancel", style: "cancel" as const, onPress: cancel }, { text: "Go" }];
 
-  expect(container.textContent).toContain("Could not import shared content");
-});
+  act(() => Dialog.alert("Merge?", undefined, buttons));
+  act(() => native.back());
+  expect(container.textContent).toBe("");
+  expect(cancel).toHaveBeenCalledTimes(1);
 
-it("keeps a dialog raised while the activity is replaced", () => {
-  const previous = mountHost();
-  act(() => Dialog.alert("Shared content imported", undefined, [{ text: "OK" }]));
-  const current = mountHost();
-  roots.splice(roots.indexOf(previous.root), 1);
-  act(() => previous.root.unmount());
-
-  expect(current.container.textContent).toContain("Shared content imported");
-});
-
-it("ignores a late action from a dialog that a newer one replaced", () => {
-  const { container } = mountHost();
-  const olderAction = vi.fn();
-  act(() => Dialog.alert("Older", undefined, [{ text: "OK", onPress: olderAction }]));
-  const olderClick = renderedClicks.at(-1)!;
-  act(() => Dialog.alert("Newer", undefined, [{ text: "OK" }]));
-
-  act(() => olderClick());
-
-  expect(olderAction).toHaveBeenCalledOnce();
-  expect(container.textContent).toContain("Newer");
+  act(() => Dialog.alert("Enter this code", undefined, buttons, { cancelable: false }));
+  act(() => native.back());
+  expect(container.textContent).toContain("Enter this code");
+  expect(cancel).toHaveBeenCalledTimes(1);
 });

@@ -1,5 +1,6 @@
 import type { AnkraPipelineRunExtrasResult, AnkraPipelineRunStep } from "@t3tools/contracts";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
+import { T, Var } from "gt-react";
 
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
@@ -55,11 +56,13 @@ export function AnkraRunExtrasTabs({
     return (
       <div className="space-y-3">
         <Alert variant="error">
-          <AlertTitle>Failed to load run details</AlertTitle>
+          <AlertTitle>
+            <T>Failed to load run details</T>
+          </AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
         <Button type="button" size="xs" variant="outline" onClick={onRetry}>
-          Retry
+          <T>Retry</T>
         </Button>
       </div>
     );
@@ -82,7 +85,7 @@ export function AnkraRunExtrasTabs({
     if (artifacts.length === 0) {
       return (
         <div className="rounded-xl border border-border bg-card/30 px-6 py-10 text-center text-sm text-muted-foreground">
-          No artifacts were uploaded by this run.
+          <T>No artifacts were uploaded by this run.</T>
         </div>
       );
     }
@@ -109,8 +112,20 @@ export function AnkraRunExtrasTabs({
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <span>{artifact.contentType}</span>
                   <span className="tabular-nums">{formatBytes(artifact.sizeBytes)}</span>
-                  {step ? <span>· Step: {step.displayName}</span> : null}
-                  {artifact.expiresAt ? <span>· Expires {artifact.expiresAt}</span> : null}
+                  {step ? (
+                    <span>
+                      <T>
+                        · Step: <Var>{step.displayName}</Var>
+                      </T>
+                    </span>
+                  ) : null}
+                  {artifact.expiresAt ? (
+                    <span>
+                      <T>
+                        · Expires <Var>{artifact.expiresAt}</Var>
+                      </T>
+                    </span>
+                  ) : null}
                 </div>
               </div>
               {step ? (
@@ -120,7 +135,7 @@ export function AnkraRunExtrasTabs({
                   variant="outline"
                   onClick={() => onJumpToStep(step.id)}
                 >
-                  Open step logs
+                  <T>Open step logs</T>
                 </Button>
               ) : null}
             </div>
@@ -135,7 +150,7 @@ export function AnkraRunExtrasTabs({
     if (!tests || !tests.hasReports) {
       return (
         <div className="rounded-xl border border-border bg-card/30 px-6 py-10 text-center text-sm text-muted-foreground">
-          No test reports were published for this run.
+          <T>No test reports were published for this run.</T>
         </div>
       );
     }
@@ -144,31 +159,41 @@ export function AnkraRunExtrasTabs({
       <div className="flex flex-col gap-4">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           <div className="rounded-lg border border-border bg-card/40 p-3">
-            <div className="text-xs text-muted-foreground">Total</div>
+            <div className="text-xs text-muted-foreground">
+              <T>Total</T>
+            </div>
             <div className="mt-1 font-semibold text-lg text-foreground tabular-nums">
               {tests.counts.total}
             </div>
           </div>
           <div className="rounded-lg border border-border bg-card/40 p-3">
-            <div className="text-xs text-muted-foreground">Passed</div>
+            <div className="text-xs text-muted-foreground">
+              <T>Passed</T>
+            </div>
             <div className="mt-1 font-semibold text-lg text-success-foreground tabular-nums">
               {tests.counts.passed}
             </div>
           </div>
           <div className="rounded-lg border border-border bg-card/40 p-3">
-            <div className="text-xs text-muted-foreground">Failed</div>
+            <div className="text-xs text-muted-foreground">
+              <T>Failed</T>
+            </div>
             <div className="mt-1 font-semibold text-lg text-error-foreground tabular-nums">
               {tests.counts.failed}
             </div>
           </div>
           <div className="rounded-lg border border-border bg-card/40 p-3">
-            <div className="text-xs text-muted-foreground">Skipped</div>
+            <div className="text-xs text-muted-foreground">
+              <T>Skipped</T>
+            </div>
             <div className="mt-1 font-semibold text-lg text-muted-foreground tabular-nums">
               {tests.counts.skipped}
             </div>
           </div>
           <div className="rounded-lg border border-border bg-card/40 p-3">
-            <div className="text-xs text-muted-foreground">Flaky</div>
+            <div className="text-xs text-muted-foreground">
+              <T>Flaky</T>
+            </div>
             <div className="mt-1 font-semibold text-lg text-warning-foreground tabular-nums">
               {tests.counts.flaky}
             </div>
@@ -177,13 +202,15 @@ export function AnkraRunExtrasTabs({
 
         {tests.durationMs !== null ? (
           <p className="text-xs text-muted-foreground">
-            Reported test suite duration: {formatDuration(tests.durationMs)}
+            <T>
+              Reported test suite duration: <Var>{formatDuration(tests.durationMs)}</Var>
+            </T>
           </p>
         ) : null}
 
         {tests.failed.length === 0 ? (
           <div className="rounded-xl border border-border bg-card/30 px-4 py-6 text-center text-sm text-muted-foreground">
-            All reported test cases passed.
+            <T>All reported test cases passed.</T>
           </div>
         ) : (
           <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/30">
@@ -225,7 +252,7 @@ export function AnkraRunExtrasTabs({
   if (findings.length === 0) {
     return (
       <div className="rounded-xl border border-border bg-card/30 px-6 py-10 text-center text-sm text-muted-foreground">
-        No findings were reported for this run.
+        <T>No findings were reported for this run.</T>
       </div>
     );
   }

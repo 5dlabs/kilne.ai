@@ -1,4 +1,5 @@
 import type { ModelSelection, ServerProvider } from "@t3tools/contracts";
+import { T, useGT } from "gt-react-native";
 import { useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -23,6 +24,7 @@ export interface SuperbotModelSelectorProps {
  * Updates only Superbot's dedicated thread selection (never speech provider or watched task model).
  */
 export function SuperbotModelSelector(props: SuperbotModelSelectorProps) {
+  const gt = useGT();
   const { selection, providers, disabled = false, onSelect } = props;
   const [expanded, setExpanded] = useState(false);
 
@@ -37,10 +39,10 @@ export function SuperbotModelSelector(props: SuperbotModelSelectorProps) {
     <View className="border-b border-border-subtle">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Kilne model: ${activeLabel}`}
+        accessibilityLabel={gt`Kilne model: ${{ label: activeLabel }}`}
         accessibilityHint={
           canOpen
-            ? "Choose Kilne's execution harness and model independently of watched tasks."
+            ? gt`Choose Kilne's execution harness and model independently of watched tasks.`
             : undefined
         }
         accessibilityState={{ expanded: canOpen && expanded, disabled: !canOpen }}
@@ -55,7 +57,7 @@ export function SuperbotModelSelector(props: SuperbotModelSelectorProps) {
             tintColorClassName="accent-foreground-muted"
           />
           <Text textRole="caption" className="text-foreground-muted">
-            Model
+            <T>Model</T>
           </Text>
           <Text
             textRole="caption"
@@ -76,7 +78,7 @@ export function SuperbotModelSelector(props: SuperbotModelSelectorProps) {
 
       {canOpen && expanded ? (
         <View
-          accessibilityLabel="Kilne harness and model options"
+          accessibilityLabel={gt`Kilne harness and model options`}
           className="border-t border-border-subtle bg-surface-subtle"
         >
           {options.map((option, index) => (

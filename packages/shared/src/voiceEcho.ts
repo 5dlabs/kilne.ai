@@ -39,7 +39,7 @@ export class RecentSpeech {
   private readonly now: () => number;
   private readonly windowMs: number;
 
-  // @effect-diagnostics-next-line globalDate:off -- Default wall-clock fallback for plain-Node callers; Effect callers can inject Clock.
+  // oxlint-disable-next-line effecttsgo/global-date -- Default wall-clock fallback for plain-Node callers; Effect callers can inject Clock.
   constructor(now: () => number = () => Date.now(), windowMs: number = VOICE_ECHO_WINDOW_MS) {
     this.now = now;
     this.windowMs = windowMs;

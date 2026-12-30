@@ -1,4 +1,4 @@
-/** @effect-diagnostics nodeBuiltinImport:off */
+// oxlint-disable effecttsgo/node-builtin-import -- Exercises the loopback Node HTTP and Net ingress server directly.
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 

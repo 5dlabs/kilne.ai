@@ -1,3 +1,4 @@
+import { msg, T, useGT, useMessages } from "gt-react";
 import { AudioLines, ExternalLink, Mic, MicOff, Minimize2, PhoneOff, Square } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useState } from "react";
 import { Button } from "../../../../../ui/button";
@@ -79,13 +80,13 @@ export interface VoiceAgentProps {
 }
 
 const LABELS: Record<VoiceAgentStatus, string> = {
-  idle: "Ready to talk",
-  connecting: "Connecting…",
-  listening: "Listening",
-  thinking: "Thinking…",
-  speaking: "Speaking",
-  ended: "Session ended",
-  error: "Unable to connect",
+  idle: msg("Ready to talk"),
+  connecting: msg("Connecting…"),
+  listening: msg("Listening"),
+  thinking: msg("Thinking…"),
+  speaking: msg("Speaking"),
+  ended: msg("Session ended"),
+  error: msg("Unable to connect"),
 };
 
 export const HALO_SESSION_COLORS = ["#45b9d8", "#e5fbff", "#16566b"] as const;
@@ -108,12 +109,14 @@ export function VoiceAgentStatusLabel({
   muted = false,
   className,
 }: Pick<VoiceAgentProps, "status" | "muted" | "className">) {
+  const gt = useGT();
+  const m = useMessages();
   const label =
     status === "listening" && muted
-      ? "Microphone muted"
+      ? gt`Microphone muted`
       : status === "speaking" && muted
-        ? "Speaking · mic muted"
-        : LABELS[status];
+        ? gt`Speaking · mic muted`
+        : m(LABELS[status]);
 
   return (
     <output aria-live="polite" aria-atomic="true" className={className}>
@@ -184,6 +187,8 @@ export function VoiceAgentOrb({
   VoiceAgentProps,
   "status" | "muted" | "activity" | "analyser" | "colors" | "orbOptions" | "orb" | "className"
 > & { compact?: boolean | undefined }) {
+  const gt = useGT();
+  const m = useMessages();
   const [unavailable, setUnavailable] = useState(false);
   const reduce = useReducedMotion();
   const target = useMotionValue(0);
@@ -261,7 +266,7 @@ export function VoiceAgentOrb({
       {unavailable ? (
         <div
           role="img"
-          aria-label={`Kilne halo orb (${LABELS[status]})`}
+          aria-label={gt`Kilne halo orb (${{ statusLabel: m(LABELS[status]) }})`}
           data-slot="voice-orb"
           data-render-state="fallback"
           className="flex size-full flex-col items-center justify-center gap-1 rounded-full border border-border/80 text-foreground"
@@ -317,10 +322,11 @@ export function VoiceAgentControls({
 > & {
   compact?: boolean | undefined;
 }) {
+  const gt = useGT();
   const connected = isVoiceAgentConnected(status);
-  const muteLabel = muted ? "Unmute microphone" : "Mute microphone";
-  const endLabel = status === "connecting" ? "Cancel connection" : "End call";
-  const startLabel = status === "error" ? "Retry Talk" : "Talk";
+  const muteLabel = muted ? gt`Unmute microphone` : gt`Mute microphone`;
+  const endLabel = status === "connecting" ? gt`Cancel connection` : gt`End call`;
+  const startLabel = status === "error" ? gt`Retry Talk` : gt`Talk`;
 
   const primaryLabel = connected ? endLabel : startLabel;
 
@@ -334,14 +340,16 @@ export function VoiceAgentControls({
                 type="button"
                 variant="outline"
                 size="icon-sm-pill"
-                aria-label="Stop speaking"
+                aria-label={gt`Stop speaking`}
                 onClick={onInterrupt}
               >
                 <Square aria-hidden="true" className="size-3.5 fill-current" />
               </Button>
             }
           />
-          <TooltipPopup side="top">Stop speaking immediately</TooltipPopup>
+          <TooltipPopup side="top">
+            <T>Stop speaking immediately</T>
+          </TooltipPopup>
         </Tooltip>
       ) : null}
 
@@ -378,14 +386,16 @@ export function VoiceAgentControls({
                 type="button"
                 variant="ghost"
                 size="icon-sm-pill"
-                aria-label="Pop out Voice Assistant"
+                aria-label={gt`Pop out Voice Assistant`}
                 onClick={onPopOut}
               >
                 <ExternalLink aria-hidden="true" className="size-3.5" />
               </Button>
             }
           />
-          <TooltipPopup side="top">Pop out into standalone Voice Assistant window</TooltipPopup>
+          <TooltipPopup side="top">
+            <T>Pop out into standalone Voice Assistant window</T>
+          </TooltipPopup>
         </Tooltip>
       ) : null}
 
@@ -397,14 +407,16 @@ export function VoiceAgentControls({
                 type="button"
                 variant="outline"
                 size="icon-sm-pill"
-                aria-label="Dock back into Kilne"
+                aria-label={gt`Dock back into Kilne`}
                 onClick={onDockBack}
               >
                 <Minimize2 aria-hidden="true" className="size-3.5" />
               </Button>
             }
           />
-          <TooltipPopup side="top">Dock back into T3 without interrupting the session</TooltipPopup>
+          <TooltipPopup side="top">
+            <T>Dock back into Kilne without interrupting the session</T>
+          </TooltipPopup>
         </Tooltip>
       ) : null}
 

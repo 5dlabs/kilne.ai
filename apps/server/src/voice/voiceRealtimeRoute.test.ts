@@ -1,6 +1,6 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Test Sec-WebSocket-Key generation.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Test Sec-WebSocket-Key generation.
 import * as NodeCrypto from "node:crypto";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Raw HTTP upgrade handshake header probe in tests.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Raw HTTP upgrade handshake header probe in tests.
 import * as NodeHttp from "node:http";
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -4005,11 +4005,13 @@ it.live(
         readonly pid: number;
         readonly readyConnections: number | null;
         readonly hostname: string | null;
+        readonly origin: string | null;
         readonly protocol: string | null;
       } | null = {
         pid: 4242,
         readyConnections: 4,
         hostname: tunnelHostname,
+        origin: null,
         protocol: "quic",
       };
 
@@ -4472,6 +4474,7 @@ it.live(
             pid: 4242,
             readyConnections: 4,
             hostname: tunnelHostname,
+            origin: null,
             protocol: "quic",
           };
           yield* secretStore.set(CLOUD_LINK_REVOKED, encodeBytes("true"));

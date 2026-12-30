@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import type { SuperbotConversationEntry } from "@t3tools/shared/superbotConversationProjection";
 import * as Option from "effect/Option";
+import { T, useGT } from "gt-react-native";
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
@@ -48,6 +49,7 @@ export function CombinedVoiceContent(props: {
 }) {
   const { target, openSettings, watchedKey, showCards } = props;
   const navigation = useNavigation();
+  const gt = useGT();
   const config = useEnvironmentServerConfig(target.environmentId);
   const threads = useThreadShells();
   const projects = useProjects();
@@ -120,6 +122,7 @@ export function CombinedVoiceContent(props: {
             ? {
                 environmentId: target.environmentId,
                 threadId: target.threadId,
+                // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
                 label: "Kilne",
                 messages: conversationData.messages,
                 visibleTurnItems: conversationData.visibleTurnItems,
@@ -131,7 +134,7 @@ export function CombinedVoiceContent(props: {
                 {
                   environmentId: watched.environmentId,
                   threadId: watched.id,
-                  label: watched.title.trim() || "Work thread",
+                  label: watched.title.trim() || gt`Work thread`,
                   messages: taskData.messages,
                   visibleTurnItems: taskData.visibleTurnItems,
                 },
@@ -144,6 +147,7 @@ export function CombinedVoiceContent(props: {
     [
       canRead,
       conversationData,
+      gt,
       knownThreadTitlesById,
       priorEntries,
       target.environmentId,
@@ -181,7 +185,7 @@ export function CombinedVoiceContent(props: {
 
   const configured = config?.settings.liveKitVoice.geminiVoice;
   const pendingVoice = usePendingTalkVoice(target.environmentId);
-  const voiceLabel = configured === undefined ? "Unavailable" : configured || "Model default";
+  const voiceLabel = configured === undefined ? gt`Unavailable` : configured || gt`Model default`;
 
   const selectVoice = (value: GeminiLiveVoiceSetting) => {
     if (!canSetVoice || configured === undefined) return;
@@ -214,9 +218,11 @@ export function CombinedVoiceContent(props: {
     <ScrollView className="flex-1" keyboardShouldPersistTaps="handled">
       <View className="gap-2 pb-2">
         <Button
-          label={watched?.title ?? "Select a Kilne thread"}
+          label={watched?.title ?? gt`Select a ${{ product: "Kilne" }} thread`}
           accessibilityLabel={
-            watched ? `Selected Kilne thread: ${watched.title}` : "Select a Kilne thread"
+            watched
+              ? gt`Selected ${{ product: "Kilne" }} thread: ${{ title: watched.title }}`
+              : gt`Select a ${{ product: "Kilne" }} thread`
           }
           size="compact"
           disabled={!canRead}
@@ -237,7 +243,7 @@ export function CombinedVoiceContent(props: {
         {watched ? (
           <View className="flex-row flex-wrap gap-2">
             <Button
-              label="Task model"
+              label={gt`Task model`}
               size="compact"
               disabled={!canOperate}
               onPress={() =>
@@ -256,13 +262,13 @@ export function CombinedVoiceContent(props: {
         ) : null}
         <View className="flex-row flex-wrap gap-2">
           <Button
-            label={`Harness · ${props.harnessLabel}`}
+            label={gt`Harness · ${{ label: props.harnessLabel }}`}
             size="compact"
             disabled={!canOperate}
             onPress={() => openSettings(props.onOpenHarness)}
           />
           <Button
-            label={`Voice · ${pendingVoice === null ? voiceLabel : pendingVoice || "Model default"}`}
+            label={gt`Voice · ${{ voice: pendingVoice === null ? voiceLabel : pendingVoice || gt`Model default` }}`}
             size="compact"
             disabled={!canSetVoice || configured === undefined}
             onPress={() => setPanel(panel === "voices" ? null : "voices")}
@@ -270,13 +276,13 @@ export function CombinedVoiceContent(props: {
         </View>
         <Text textRole="caption" className="text-foreground-muted">
           {pendingVoice === null
-            ? "Current Talk voice unconfirmed."
-            : "Pending. This environment will save the choice when you next start Talk on this device. Current Talk voice unconfirmed."}
+            ? gt`Current Talk voice unconfirmed.`
+            : gt`Pending. This environment will save the choice when you next start Talk on this device. Current Talk voice unconfirmed.`}
         </Text>
         {panel === "voices" && canSetVoice && configured !== undefined ? (
           <View className="gap-1">
             <ListChoiceRow
-              label="Model default"
+              label={gt`Model default`}
               selected={(pendingVoice ?? configured) === ""}
               onPress={() => selectVoice("")}
             />
@@ -300,7 +306,7 @@ export function CombinedVoiceContent(props: {
                 className="gap-1 rounded-lg border border-border-subtle bg-grouped-card px-3 py-2"
               >
                 <Text textRole="caption" className="font-t3-medium text-foreground">
-                  {entry.speaker === "human" ? "You" : entry.speakerLabel}
+                  {entry.speaker === "human" ? gt`You` : entry.speakerLabel}
                 </Text>
                 <Text textRole="footnote" className="text-foreground">
                   {entry.text}
@@ -311,8 +317,8 @@ export function CombinedVoiceContent(props: {
             <Text textRole="footnote" className="text-foreground-muted">
               {Option.getOrNull(conversation.error) ??
                 (conversation.status === "empty" || conversation.status === "synchronizing"
-                  ? "Loading Kilne conversation…"
-                  : "No Kilne messages yet.")}
+                  ? gt`Loading ${{ product: "Kilne" }} conversation…`
+                  : gt`No ${{ product: "Kilne" }} messages yet.`)}
             </Text>
           )}
         </View>
@@ -325,17 +331,17 @@ export function CombinedVoiceContent(props: {
           {!showCards ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Thread updates${
+              accessibilityLabel={
                 threadUpdatesFeed.events.length > 0
-                  ? `, ${threadUpdatesFeed.events.length} updates`
-                  : ""
-              }`}
+                  ? gt`Thread updates, ${{ count: threadUpdatesFeed.events.length }} updates`
+                  : gt`Thread updates`
+              }
               accessibilityState={{ expanded: false }}
               onPress={props.onToggleCards}
               className="flex-row items-center justify-between gap-2"
             >
               <Text textRole="footnote" className="font-t3-semibold text-foreground">
-                Thread updates
+                <T>Thread updates</T>
               </Text>
               <Text
                 textRole="caption"
@@ -346,19 +352,19 @@ export function CombinedVoiceContent(props: {
               </Text>
             </Pressable>
           ) : (
-            <View accessibilityLabel="Thread updates panel" className="gap-2">
+            <View accessibilityLabel={gt`Thread updates panel`} className="gap-2">
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Collapse thread updates"
+                accessibilityLabel={gt`Collapse thread updates`}
                 accessibilityState={{ expanded: true }}
                 onPress={props.onToggleCards}
                 className="flex-row items-center justify-between gap-2"
               >
                 <Text textRole="footnote" className="font-t3-semibold text-foreground">
-                  Thread updates
+                  <T>Thread updates</T>
                 </Text>
                 <Text textRole="caption" className="text-foreground-muted">
-                  Hide
+                  <T>Hide</T>
                 </Text>
               </Pressable>
               <Text textRole="footnote" className="font-t3-medium text-foreground">
@@ -386,8 +392,8 @@ export function CombinedVoiceContent(props: {
                 <Text textRole="caption" className="text-foreground-muted">
                   {Option.getOrNull(task.error) ??
                     (task.status === "empty" || task.status === "synchronizing"
-                      ? "Loading thread updates…"
-                      : "No tool or execution events recorded for this thread yet.")}
+                      ? gt`Loading thread updates…`
+                      : gt`No tool or execution events recorded for this thread yet.`)}
                 </Text>
               )}
             </View>

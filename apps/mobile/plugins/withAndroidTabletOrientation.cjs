@@ -9,7 +9,8 @@ const ORIENTATION_METHODS = `
   // per-screen landscape requests (such as Computer Space) are not snapped back to portrait.
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
-    if (newConfig.smallestScreenWidthDp != lastSmallestScreenWidthDp) {
+    // Full-screen WebView video requests UNSPECIFIED until it exits.
+    if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
       applyTabletOrientation()
     }
   }

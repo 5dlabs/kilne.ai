@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off - synthetic clock values in unit tests.
 import { ThreadId, type VoiceRealtimeEvent } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {

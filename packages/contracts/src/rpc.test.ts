@@ -1,7 +1,3 @@
-import { describe, expect, it } from "vite-plus/test";
-import * as Exit from "effect/Exit";
-import * as Schema from "effect/Schema";
-
 import {
   AnkraListAuthorityRequestsResult,
   AnkraListRepositoriesResult,
@@ -13,10 +9,85 @@ import {
 } from "./ankraPipeline.ts";
 import { AuthSourceControlWriteScope } from "./auth.ts";
 import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
+import { describe, expect, it } from "vite-plus/test";
+import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
+
+import {
+  AssetCreateUrlInput,
+  AssetCreateUrlResult,
+  AttachmentCreateUploadUrlResult,
+  SOURCE_CONTROL_MEDIA_ASSET,
+} from "./assets.ts";
+import { ThreadId } from "./baseSchemas.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 
+const decodeAssetInput = Schema.decodeUnknownSync(AssetCreateUrlInput);
+const decodeAssetResult = Schema.decodeSync(AssetCreateUrlResult);
+
 describe("WebSocket RPC contracts", () => {
+  it("only accepts asset and upload URLs on their own server routes", () => {
+    const decodeAsset = Schema.decodeUnknownExit(AssetCreateUrlResult);
+    const decodeUpload = Schema.decodeUnknownExit(AttachmentCreateUploadUrlResult);
+    const expiresAt = 10_000;
+
+    expect(
+      Exit.isSuccess(
+        decodeAsset({ relativeUrl: "/api/assets/token.sig/my%20file.png", expiresAt }),
+      ),
+    ).toBe(true);
+    expect(
+      Exit.isSuccess(
+        decodeUpload({
+          relativeUrl: "/api/attachments/upload/token.sig",
+          expiresAt,
+          attachmentId: "attachment",
+        }),
+      ),
+    ).toBe(true);
+
+    for (const relativeUrl of [
+      "data:text/plain,hello",
+      "file:///tmp/document",
+      "https://other.example/document",
+      "//other.example/document",
+      "/api/assets/token/../../../other",
+    ]) {
+      expect(Exit.isFailure(decodeAsset({ relativeUrl, expiresAt }))).toBe(true);
+      expect(
+        Exit.isFailure(decodeUpload({ relativeUrl, expiresAt, attachmentId: "attachment" })),
+      ).toBe(true);
+    }
+  });
+
+  it("keeps edge spaces in asset paths and workspaces", () => {
+    const threadId = ThreadId.make("thread-1");
+
+    for (const resource of [
+      { _tag: "workspace-file", threadId, path: " report.png" },
+      { _tag: "media-file", threadId, path: "/tmp/project/report.png " },
+      { _tag: "draft-workspace-file", cwd: "/tmp/project ", path: " dir /report.png" },
+      { _tag: "project-favicon", cwd: "/tmp/project ", path: " icon.png" },
+      { _tag: "native-app-icon", app: { _tag: "app-path", path: "/Applications/My.app " } },
+      {
+        _tag: SOURCE_CONTROL_MEDIA_ASSET,
+        cwd: "/tmp/project ",
+        url: "https://raw.githubusercontent.com/owner/repo/main/shot.png",
+      },
+    ]) {
+      expect(decodeAssetInput({ resource }).resource).toEqual(resource);
+    }
+
+    expect(
+      decodeAssetResult({
+        relativeUrl: "/api/assets/token.sig/%20icon.png",
+        expiresAt: 10_000,
+        sourcePath: " icon.png",
+      }).sourcePath,
+    ).toBe(" icon.png");
+  });
+
   it("rejects server-internal commands sent to dispatchCommand", () => {
     const dispatchCommand = WsRpcGroup.requests.get(ORCHESTRATION_V2_WS_METHODS.dispatchCommand);
     if (dispatchCommand === undefined) throw new Error("dispatchCommand is not registered");
@@ -67,10 +138,6 @@ describe("WebSocket RPC contracts", () => {
       WS_METHODS.ankraDispatchRun,
       WS_METHODS.ankraRerun,
       WS_METHODS.ankraCancel,
-      WS_METHODS.ankraGetMergeTrain,
-      WS_METHODS.ankraAddToMergeTrain,
-      WS_METHODS.ankraRemoveFromMergeTrain,
-      WS_METHODS.ankraMoveToMergeTrainFront,
     ] as const;
 
     for (const method of expectedMethods) {
@@ -197,9 +264,6 @@ describe("WebSocket RPC contracts", () => {
       WS_METHODS.ankraDispatchRun,
       WS_METHODS.ankraRerun,
       WS_METHODS.ankraCancel,
-      WS_METHODS.ankraAddToMergeTrain,
-      WS_METHODS.ankraRemoveFromMergeTrain,
-      WS_METHODS.ankraMoveToMergeTrainFront,
     ]) {
       expect(clientRpcRequiredScopes(method, {})).toEqual([AuthSourceControlWriteScope]);
     }
@@ -210,7 +274,6 @@ describe("WebSocket RPC contracts", () => {
       WS_METHODS.ankraGetStepLogs,
       WS_METHODS.ankraGetRunExtras,
       WS_METHODS.ankraListAuthorityRequests,
-      WS_METHODS.ankraGetMergeTrain,
     ]) {
       expect(clientRpcRequiredScopes(method, {})).toEqual([]);
     }

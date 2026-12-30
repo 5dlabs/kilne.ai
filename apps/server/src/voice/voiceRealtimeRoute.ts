@@ -21,7 +21,7 @@ import {
   VoiceSessionError,
 } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- randomUUID for per-attempt diagnostic correlation.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- randomUUID for per-attempt diagnostic correlation.
 import * as NodeCrypto from "node:crypto";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -523,6 +523,12 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
 
               if (!useLiveKit) {
                 const key = yield* requireSettingsSecret(resolver, elevenLabs.apiKey).pipe(
+                  Effect.tapError((cause) =>
+                    Effect.logWarning("Failed to resolve ElevenLabs API key", {
+                      attemptId: activeAttemptId,
+                      reason: cause._tag,
+                    }),
+                  ),
                   Effect.mapError(() => new VoiceSessionError({ reason: "unreadable-key" })),
                 );
                 const value = yield* mintElevenRealtimeSecret(
@@ -607,6 +613,12 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
               const resolved =
                 refs.length > 0
                   ? yield* resolver.read(refs).pipe(
+                      Effect.tapError((cause) =>
+                        Effect.logWarning("Failed to resolve LiveKit/Gemini voice secrets", {
+                          attemptId: activeAttemptId,
+                          cause,
+                        }),
+                      ),
                       Effect.mapError(() =>
                         namedTalk && geminiRefIndex !== undefined
                           ? new VoiceRealtimeControlError({

@@ -36,6 +36,7 @@ const mockSessionStateAtom = Atom.family((_id: EnvironmentId) =>
   Atom.make<AsyncResult.AsyncResult<AuthSessionState, string>>(AsyncResult.initial()),
 );
 
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- isolates sessionStateAtom for unit testing permissionAtom wiring
 vi.mock("./session.ts", () => ({
   createEnvironmentSessionAtoms: () => ({ sessionStateAtom: mockSessionStateAtom }),
 }));
@@ -288,13 +289,11 @@ describe("ankraPipelines state helpers", () => {
         }).pipe(Effect.tap(() => Effect.yieldNow));
         expect(initialRuns.runs[0]?.runNumber).toBe(1);
 
-        const dispatchResult = yield* Effect.promise(() =>
-          atoms.dispatchRun.run(registry, {
-            environmentId: ENV_ID,
-            input: { repositoryId: "repo-1", ref: "main" },
-          }),
-        );
-        expect(AsyncResult.isSuccess(dispatchResult)).toBe(true);
+        const dispatchResult = yield* atoms.dispatchRun.run(registry, {
+          environmentId: ENV_ID,
+          input: { repositoryId: "repo-1", ref: "main" },
+        });
+        expect(dispatchResult.id).toBe("run-2");
 
         const refreshedRuns = yield* AtomRegistry.getResult(registry, listRunsAtom, {
           suspendOnWaiting: true,

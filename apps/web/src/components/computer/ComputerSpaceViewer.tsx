@@ -10,6 +10,7 @@ import {
   Monitor,
   RotateCw,
 } from "lucide-react";
+import { T, useGT, Var } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -48,18 +49,18 @@ export interface ComputerSpaceViewerProps {
 const FPS_WINDOW_MS = 1_000;
 const STATS_REFRESH_MS = 500;
 
-function phaseLabel(phase: ComputerSpaceConnectionPhase): string {
+function phaseLabel(phase: ComputerSpaceConnectionPhase, gt: ReturnType<typeof useGT>): string {
   switch (phase) {
     case "live":
-      return "Live";
+      return gt`Live`;
     case "connecting":
-      return "Connecting";
+      return gt`Connecting`;
     case "reconnecting":
-      return "Reconnecting";
+      return gt`Reconnecting`;
     case "error":
-      return "Error";
+      return gt`Error`;
     case "unconfigured":
-      return "Unconfigured";
+      return gt`Unconfigured`;
   }
 }
 
@@ -82,12 +83,14 @@ export function ComputerSpaceViewer({
   visible = true,
   surfaceTone = "t3",
   transport: externalTransport,
-  defaultTitle = "Omarchy Space",
+  defaultTitle: requestedDefaultTitle,
   expanded = false,
   onToggleExpanded,
   onPopout,
   className,
 }: ComputerSpaceViewerProps) {
+  const gt = useGT();
+  const defaultTitle = requestedDefaultTitle ?? gt`Omarchy Space`;
   const access = useComputerSpaceAccess(externalTransport ? null : environmentId);
   const hasAccess = access !== null;
   const readAccess = useStableCallback(() => access);
@@ -327,7 +330,7 @@ export function ComputerSpaceViewer({
             className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/80 bg-muted/60 px-2 py-0.5 text-2xs leading-none font-medium text-muted-foreground"
           >
             <span className={cn("size-1.5 rounded-full", phaseDotClassName(phase))} />
-            <span>{phaseLabel(phase)}</span>
+            <span>{phaseLabel(phase, gt)}</span>
           </span>
 
           {phase === "live" ? (
@@ -335,8 +338,15 @@ export function ComputerSpaceViewer({
               data-slot="computer-space-telemetry"
               className="hidden shrink-0 font-mono text-2xs text-muted-foreground tabular-nums sm:inline"
             >
-              {stats.width}×{stats.height} · {stats.fps} fps
-              {stats.latencyMs !== null ? ` · ${stats.latencyMs}ms` : ""}
+              <T>
+                <Var>{stats.width}</Var>×<Var>{stats.height}</Var> · <Var>{stats.fps}</Var> fps
+              </T>
+              {stats.latencyMs !== null ? (
+                <T>
+                  {" "}
+                  · <Var>{stats.latencyMs}</Var>ms
+                </T>
+              ) : null}
             </span>
           ) : null}
         </div>
@@ -360,15 +370,17 @@ export function ComputerSpaceViewer({
                   >
                     <Keyboard className="size-3 shrink-0" />
                     <span className="hidden md:inline">
-                      {keyboardCaptured ? "Captured" : "Click to type"}
+                      {keyboardCaptured ? <T>Captured</T> : <T>Click to type</T>}
                     </span>
                   </button>
                 }
               />
               <TooltipPopup side="bottom">
-                {keyboardCaptured
-                  ? "Keyboard input captured. Press Ctrl+Shift+Esc or Alt+Esc to release."
-                  : "Click display to capture keyboard and mouse input."}
+                {keyboardCaptured ? (
+                  <T>Keyboard input captured. Press Ctrl+Shift+Esc or Alt+Esc to release.</T>
+                ) : (
+                  <T>Click display to capture keyboard and mouse input.</T>
+                )}
               </TooltipPopup>
             </Tooltip>
           ) : null}
@@ -379,14 +391,16 @@ export function ComputerSpaceViewer({
                 <Button
                   size="icon-xs"
                   variant="ghost-muted"
-                  aria-label="Reconnect Computer Space"
+                  aria-label={gt`Reconnect Computer Space`}
                   onClick={handleReconnect}
                 >
                   <RotateCw className={cn(phase === "connecting" && "animate-spin")} />
                 </Button>
               }
             />
-            <TooltipPopup side="bottom">Reconnect</TooltipPopup>
+            <TooltipPopup side="bottom">
+              <T>Reconnect</T>
+            </TooltipPopup>
           </Tooltip>
 
           {onPopout ? (
@@ -396,14 +410,16 @@ export function ComputerSpaceViewer({
                   <Button
                     size="icon-xs"
                     variant="ghost-muted"
-                    aria-label="Pop out Computer Space"
+                    aria-label={gt`Pop out Computer Space`}
                     onClick={onPopout}
                   >
                     <ExternalLink />
                   </Button>
                 }
               />
-              <TooltipPopup side="bottom">Pop out</TooltipPopup>
+              <TooltipPopup side="bottom">
+                <T>Pop out</T>
+              </TooltipPopup>
             </Tooltip>
           ) : null}
 
@@ -414,14 +430,16 @@ export function ComputerSpaceViewer({
                   <Button
                     size="icon-xs"
                     variant="ghost-muted"
-                    aria-label={expanded ? "Restore panel size" : "Expand panel"}
+                    aria-label={expanded ? gt`Restore panel size` : gt`Expand panel`}
                     onClick={onToggleExpanded}
                   >
                     {expanded ? <Minimize2 /> : <Maximize2 />}
                   </Button>
                 }
               />
-              <TooltipPopup side="bottom">{expanded ? "Restore size" : "Expand"}</TooltipPopup>
+              <TooltipPopup side="bottom">
+                {expanded ? <T>Restore size</T> : <T>Expand</T>}
+              </TooltipPopup>
             </Tooltip>
           ) : null}
 
@@ -431,7 +449,7 @@ export function ComputerSpaceViewer({
                 <Button
                   size="icon-xs"
                   variant="ghost-muted"
-                  aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+                  aria-label={isFullscreen ? gt`Exit fullscreen` : gt`Enter fullscreen`}
                   onClick={handleToggleFullscreen}
                 >
                   {isFullscreen ? <Minimize /> : <Maximize />}
@@ -439,7 +457,7 @@ export function ComputerSpaceViewer({
               }
             />
             <TooltipPopup side="bottom">
-              {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+              {isFullscreen ? <T>Exit fullscreen</T> : <T>Fullscreen</T>}
             </TooltipPopup>
           </Tooltip>
         </div>
@@ -468,12 +486,12 @@ export function ComputerSpaceViewer({
               <span>
                 {detail ??
                   (phase === "reconnecting"
-                    ? "Reconnecting to Computer Space..."
-                    : "Connecting to Computer Space...")}
+                    ? gt`Reconnecting to Computer Space...`
+                    : gt`Connecting to Computer Space...`)}
               </span>
               {phase === "reconnecting" ? (
                 <Button size="micro" variant="outline" onClick={handleReconnect}>
-                  Reconnect now
+                  <T>Reconnect now</T>
                 </Button>
               ) : null}
             </div>
@@ -493,18 +511,20 @@ export function ComputerSpaceViewer({
                 <Monitor className="size-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-medium">Computer Space not configured</h3>
+                <h3 className="text-sm font-medium">
+                  <T>Computer Space not configured</T>
+                </h3>
                 <p
                   data-slot="computer-space-muted"
                   className="text-xs leading-relaxed text-muted-foreground"
                 >
                   {detail ??
-                    "This environment does not have a live Computer Space stream configured yet."}
+                    gt`This environment does not have a live Computer Space stream configured yet.`}
                 </p>
               </div>
               <Button size="sm" variant="outline" onClick={handleReconnect}>
                 <RotateCw className="size-3.5" />
-                Check again
+                <T>Check again</T>
               </Button>
             </div>
           </div>
@@ -517,7 +537,7 @@ export function ComputerSpaceViewer({
           >
             <Spinner size="md" tone="muted" />
             <p data-slot="computer-space-muted" className="text-xs text-muted-foreground">
-              {detail ?? "Connecting to Computer Space..."}
+              {detail ?? gt`Connecting to Computer Space...`}
             </p>
           </div>
         ) : null}
@@ -533,17 +553,19 @@ export function ComputerSpaceViewer({
             >
               <Spinner size="md" tone="muted" />
               <div className="space-y-1">
-                <h3 className="text-sm font-medium">Reconnecting</h3>
+                <h3 className="text-sm font-medium">
+                  <T>Reconnecting</T>
+                </h3>
                 <p
                   data-slot="computer-space-muted"
                   className="text-xs leading-relaxed text-muted-foreground"
                 >
-                  {detail ?? "Connection interrupted. Attempting to restore the stream..."}
+                  {detail ?? gt`Connection interrupted. Attempting to restore the stream...`}
                 </p>
               </div>
               <Button size="sm" variant="outline" onClick={handleReconnect}>
                 <RotateCw className="size-3.5" />
-                Reconnect now
+                <T>Reconnect now</T>
               </Button>
             </div>
           </div>
@@ -563,17 +585,19 @@ export function ComputerSpaceViewer({
                 <CircleAlert className="size-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-medium">Computer Space unavailable</h3>
+                <h3 className="text-sm font-medium">
+                  <T>Computer Space unavailable</T>
+                </h3>
                 <p
                   data-slot="computer-space-muted"
                   className="text-xs leading-relaxed text-muted-foreground"
                 >
-                  {detail ?? "Unable to connect to the Computer Space stream."}
+                  {detail ?? gt`Unable to connect to the Computer Space stream.`}
                 </p>
               </div>
               <Button size="sm" variant="outline" onClick={handleReconnect}>
                 <RotateCw className="size-3.5" />
-                Reconnect
+                <T>Reconnect</T>
               </Button>
             </div>
           </div>

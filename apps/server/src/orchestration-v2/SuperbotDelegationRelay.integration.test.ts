@@ -11,6 +11,7 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   ThreadId,
+  withMessageSenderNote,
   type ModelSelection,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderTurn,
@@ -42,7 +43,7 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VoiceWatch from "../voice/VoiceWatch.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -50,7 +51,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as SuperbotDelegationRelay from "./SuperbotDelegationRelay.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
@@ -73,20 +74,20 @@ interface ControlledTurnHandle {
 
 const makeControlledMultiThreadAdapter = (cwd: string) =>
   Effect.gen(function* () {
-    const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+    const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
     const startedQueue = yield* Queue.unbounded<ControlledTurnHandle>();
     const startedByThread = new Map<ThreadId, Array<string>>();
 
     const capabilities = {
-      ...CodexProviderCapabilitiesV2,
+      ...CodexProviderCapabilities,
       turns: {
-        ...CodexProviderCapabilitiesV2.turns,
+        ...CodexProviderCapabilities.turns,
         supportsActiveSteering: false,
         supportsSteeringByInterruptRestart: false,
       },
     };
 
-    const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+    const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
       instanceId: INSTANCE_ID,
       driver: DRIVER,
       getCapabilities: () => Effect.succeed(capabilities),
@@ -327,7 +328,7 @@ it.live(
           projectionLayer,
           receiptsLayer,
           harnessLayer,
-        );
+        ).pipe(Layer.provideMerge(NodeCrypto.layer));
         const threadManagementLayer = ThreadManagementService.layer.pipe(
           Layer.provideMerge(orchestrationLayer),
         );
@@ -475,7 +476,13 @@ it.live(
           const taskATurn = yield* controlled.takeStartedFor(taskAId);
 
           // Task A received ONLY the explicitly authored delegation prompt, NOT the user's transcript or Superbot's reply!
-          assert.equal(taskATurn.text, delegatedPromptA);
+          assert.equal(
+            taskATurn.text,
+            withMessageSenderNote(
+              { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+              delegatedPromptA,
+            ),
+          );
           const taskAProjectionDuringRun = yield* orchestrator.getThreadProjection(taskAId);
           assert.equal(taskAProjectionDuringRun.messages.length, 1);
           assert.equal(taskAProjectionDuringRun.messages[0]?.text, delegatedPromptA);
@@ -531,7 +538,13 @@ it.live(
             clientRequestId: "req-delegate-b-1",
           });
           const taskBTurn = yield* controlled.takeStartedFor(taskBId);
-          assert.equal(taskBTurn.text, delegatedPromptB);
+          assert.equal(
+            taskBTurn.text,
+            withMessageSenderNote(
+              { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+              delegatedPromptB,
+            ),
+          );
 
           // 6a. Permission scope enforcement (fail-closed) while live:
           //     - Archived target thread must be rejected.
@@ -732,7 +745,7 @@ it.live(
         const rawUserInputB =
           "While Deploy API runs, summarize what Fix migration should check next.";
 
-        const makeScratchServerLayer = (adapter: ProviderAdapter.ProviderAdapterV2["Service"]) => {
+        const makeScratchServerLayer = (adapter: ProviderAdapter.ProviderAdapter["Service"]) => {
           const databaseLayer = SqlitePersistence.layerFromPath(scratchDbPath).pipe(
             Layer.provide(NodeServices.layer),
           );
@@ -907,7 +920,13 @@ it.live(
               });
               originalTaskARunId = sendResultA.runId;
               const taskATurn = yield* controlled.takeStartedFor(taskAId);
-              assert.equal(taskATurn.text, delegatedPromptA);
+              assert.equal(
+                taskATurn.text,
+                withMessageSenderNote(
+                  { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+                  delegatedPromptA,
+                ),
+              );
 
               yield* superTurn1.completeWith("Delegated staging health check to Deploy API.");
               yield* awaitThreadProjection(

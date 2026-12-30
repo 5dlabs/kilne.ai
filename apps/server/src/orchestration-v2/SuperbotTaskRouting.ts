@@ -532,6 +532,12 @@ export const executeSuperbotTaskRoute = Effect.fn("SuperbotTaskRouting.executeSu
     const launches = yield* ThreadLaunchService.ThreadLaunchService;
 
     const superbotShell = yield* threads.getThreadShell(input.superbotThreadId).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("Failed to read durable Superbot thread shell", {
+          superbotThreadId: input.superbotThreadId,
+          cause,
+        }),
+      ),
       Effect.mapError(
         () =>
           new SuperbotTaskRoutingError({
@@ -623,6 +629,12 @@ export const executeSuperbotTaskRoute = Effect.fn("SuperbotTaskRouting.executeSu
       .pipe(Effect.orElseSucceed(() => null));
 
     const snapshot = yield* threads.getShellSnapshot().pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("Failed to read active task thread shells", {
+          superbotThreadId: input.superbotThreadId,
+          cause,
+        }),
+      ),
       Effect.mapError(
         () =>
           new SuperbotTaskRoutingError({

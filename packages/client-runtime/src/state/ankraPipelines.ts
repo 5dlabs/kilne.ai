@@ -100,14 +100,12 @@ export function createAnkraPipelineEnvironmentAtoms<R, E>(
       label: "environment-data:ankra:list-repositories",
       tag: WS_METHODS.ankraListRepositories,
       staleTimeMs: 15_000,
-      revalidateOnRemount: true,
       refreshTrigger: ({ environmentId }) => environmentRevisionById(environmentId),
     }),
     listRuns: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:ankra:list-runs",
       tag: WS_METHODS.ankraListRuns,
       staleTimeMs: 5_000,
-      revalidateOnRemount: true,
       refreshTrigger: ({ environmentId, input }) =>
         repoRevisionByKey(repoRevisionKey(environmentId, input.repositoryId)),
     }),
@@ -115,7 +113,6 @@ export function createAnkraPipelineEnvironmentAtoms<R, E>(
       label: "environment-data:ankra:get-run",
       tag: WS_METHODS.ankraGetRun,
       staleTimeMs: 3_000,
-      revalidateOnRemount: true,
       refreshTrigger: ({ environmentId, input }) =>
         repoRevisionByKey(repoRevisionKey(environmentId, input.repositoryId)),
     }),
@@ -123,7 +120,6 @@ export function createAnkraPipelineEnvironmentAtoms<R, E>(
       label: "environment-data:ankra:get-step-logs",
       tag: WS_METHODS.ankraGetStepLogs,
       staleTimeMs: 2_000,
-      revalidateOnRemount: true,
       refreshTrigger: ({ environmentId, input }) =>
         repoRevisionByKey(repoRevisionKey(environmentId, input.repositoryId)),
     }),
@@ -131,7 +127,6 @@ export function createAnkraPipelineEnvironmentAtoms<R, E>(
       label: "environment-data:ankra:get-run-extras",
       tag: WS_METHODS.ankraGetRunExtras,
       staleTimeMs: 10_000,
-      revalidateOnRemount: true,
       refreshTrigger: ({ environmentId, input }) =>
         repoRevisionByKey(repoRevisionKey(environmentId, input.repositoryId)),
     }),
@@ -139,7 +134,6 @@ export function createAnkraPipelineEnvironmentAtoms<R, E>(
       label: "environment-data:ankra:list-authority-requests",
       tag: WS_METHODS.ankraListAuthorityRequests,
       staleTimeMs: 10_000,
-      revalidateOnRemount: true,
       refreshTrigger: ({ environmentId }) => environmentRevisionById(environmentId),
     }),
     dispatchRun: createEnvironmentRpcCommand(runtime, {

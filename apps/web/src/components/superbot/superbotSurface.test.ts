@@ -1,8 +1,11 @@
+import { getTranslationsSnapshot, GTProvider } from "gt-react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { INITIAL_VOICE_CONVERSATION_STATE } from "@t3tools/client-runtime/voice-conversation";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { initializeI18n } from "../../i18n/initializeI18n";
+import { DEFAULT_LOCALE } from "../../i18n/locales";
 import type { VoiceConversationSnapshot } from "../../speech/voiceConversation";
 import { VoiceAgentDock } from "./beui/components/premium/voice-agent/voice-agent-dock";
 import { VoiceAgentSession } from "./beui/components/premium/voice-agent/voice-agent-session";
@@ -25,6 +28,15 @@ afterEach(() => {
   resetSuperbotSurfaceStoreForTests();
 });
 
+initializeI18n();
+await getTranslationsSnapshot(DEFAULT_LOCALE);
+
+function renderStatic(element: ReactElement): string {
+  return renderToStaticMarkup(
+    createElement(GTProvider, { locale: DEFAULT_LOCALE, translations: {} }, element),
+  );
+}
+
 function makeSnapshot(
   overrides: Partial<VoiceConversationSnapshot> = {},
 ): VoiceConversationSnapshot {
@@ -45,7 +57,7 @@ function makeSnapshot(
 
 describe("Superbot Voice Dock & Orb Session surface continuity", () => {
   it("renders Halo Orb in both Voice Dock and standalone Orb Session", () => {
-    const dockHtml = renderToStaticMarkup(
+    const dockHtml = renderStatic(
       createElement(VoiceAgentDock, {
         title: "Superbot",
         subtitle: "Thread: Superbot Main",
@@ -67,7 +79,7 @@ describe("Superbot Voice Dock & Orb Session surface continuity", () => {
     expect(dockHtml).toContain('aria-label="End call"');
     expect(dockHtml).not.toContain(">Stop</span>");
 
-    const sessionHtml = renderToStaticMarkup(
+    const sessionHtml = renderStatic(
       createElement(VoiceAgentSession, {
         title: "Superbot",
         subtitle: "Talking in Superbot Main",
@@ -98,7 +110,7 @@ describe("Superbot Voice Dock & Orb Session surface continuity", () => {
     expect(sessionHtml).toContain("The build is green.");
     expect(sessionHtml).toContain('aria-label="Send a text message to Kilne"');
 
-    const idleSessionHtml = renderToStaticMarkup(
+    const idleSessionHtml = renderStatic(
       createElement(VoiceAgentSession, {
         title: "Superbot",
         status: "idle",
@@ -321,7 +333,7 @@ describe("Superbot Voice Dock & Orb Session surface continuity", () => {
     });
 
     // Both Dock and Pop-out Orb Session render the exact badge & redacted diagnostic slot.
-    const dockHtml = renderToStaticMarkup(
+    const dockHtml = renderStatic(
       createElement(VoiceAgentDock, {
         title: "Superbot",
         subtitle: "Thread: Superbot Main",
@@ -344,7 +356,7 @@ describe("Superbot Voice Dock & Orb Session surface continuity", () => {
       "provider-ws · provider-rejected · invalid_request_error · attempt attempt-direct-2",
     );
 
-    const sessionHtml = renderToStaticMarkup(
+    const sessionHtml = renderStatic(
       createElement(VoiceAgentSession, {
         title: "Superbot",
         subtitle: "Talking in Superbot Main",

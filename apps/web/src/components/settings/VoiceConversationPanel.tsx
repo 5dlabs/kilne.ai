@@ -1,3 +1,4 @@
+import { T, useGT, Var } from "gt-react";
 import { MicIcon, MicOffIcon } from "lucide-react";
 
 import type { VoiceConversationSnapshot } from "../../speech/voiceConversation";
@@ -18,16 +19,23 @@ export function VoiceConversationPanel(props: {
   readonly startDisabledReason?: string | undefined;
   readonly onStop: () => void;
 }) {
+  const gt = useGT();
   const status = voiceConversationStatus(props.snapshot);
   const running = props.snapshot?.phase === "connecting" || props.snapshot?.phase === "live";
   return (
-    <div className="flex min-w-0 items-center gap-2" role="status" aria-label="Voice conversation">
+    <div
+      className="flex min-w-0 items-center gap-2"
+      role="status"
+      aria-label={gt`Voice conversation`}
+    >
       <span aria-hidden className={`size-2 shrink-0 rounded-full ${TONE_CLASS[status.tone]}`} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{status.label}</p>
         {props.snapshot?.realtimeTarget ? (
           <p className="truncate text-xs text-muted-foreground">
-            Talking to {props.snapshot.realtimeTarget.title}
+            <T>
+              Talking to <Var>{props.snapshot.realtimeTarget.title}</Var>
+            </T>
           </p>
         ) : null}
         {status.detail || props.startDisabledReason ? (
@@ -39,11 +47,11 @@ export function VoiceConversationPanel(props: {
       {running ? (
         <Button type="button" size="xs" variant="outline" onClick={props.onStop}>
           <MicOffIcon />
-          End
+          <T>End</T>
         </Button>
       ) : props.snapshot?.phase === "failed" && !props.onStart ? (
         <Button type="button" size="xs" variant="outline" onClick={props.onStop}>
-          Dismiss
+          <T>Dismiss</T>
         </Button>
       ) : props.onStart ? (
         <Button
@@ -53,7 +61,7 @@ export function VoiceConversationPanel(props: {
           onClick={props.onStart}
         >
           <MicIcon />
-          Start
+          <T>Start</T>
         </Button>
       ) : null}
     </div>

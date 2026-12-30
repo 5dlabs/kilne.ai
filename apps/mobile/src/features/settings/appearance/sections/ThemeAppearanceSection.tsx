@@ -1,4 +1,6 @@
-import { memo, useId } from "react";
+import { msg, useGT, useMessages, type Msg } from "gt-react-native";
+import type { ThemeDefinition } from "@t3tools/shared/themePalettes";
+import { memo, useId, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 import { ScopedTheme, ScopedVariables } from "uniwind";
@@ -9,23 +11,43 @@ import { SymbolView } from "../../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../../components/ui/AppText";
 import {
   getMobileThemePreviewColors,
+  customMobileThemeId,
   MOBILE_THEME_OPTIONS,
+  mobileThemeAppearances,
   type MobileThemeAppearance,
   type MobileThemeId,
   type MobileThemeIds,
   type MobileThemeMode,
 } from "../../../../lib/mobileTheme";
 import { getMobileUniwindThemeName } from "../../../../lib/mobileThemeRuntime";
+import type { MessageResolver } from "../../../../i18n/messages";
 import { cn } from "../../../../lib/cn";
 import { useAppearancePreferences } from "../AppearancePreferencesProvider";
+import { AddThemeCard, CustomThemeMenu, ThemeEditorSheet } from "../components/CustomThemes";
+import { ThemePreviewPane } from "../components/ThemePreviewPane";
+
+const THEME_NAMES: Readonly<Record<string, string | Msg>> = {
+  grove: msg({ context: "color theme name" })`Grove`,
+  ocean: msg({ context: "color theme name" })`Ocean`,
+  ember: msg({ context: "color theme name" })`Ember`,
+  iris: msg({ context: "color theme name" })`Iris`,
+};
+
+function themeName(
+  theme: { readonly id: string; readonly label: string },
+  resolve: MessageResolver,
+) {
+  const name = THEME_NAMES[theme.id];
+  return name === undefined ? theme.label : resolve(name);
+}
 
 const APPEARANCE_MODES: ReadonlyArray<{
   readonly id: MobileThemeMode;
-  readonly label: string;
+  readonly label: string | Msg;
 }> = [
-  { id: "system", label: "System" },
-  { id: "light", label: "Light" },
-  { id: "dark", label: "Dark" },
+  { id: "system", label: msg({ context: "appearance follows the system" })`System` },
+  { id: "light", label: msg({ context: "light appearance" })`Light` },
+  { id: "dark", label: msg({ context: "dark appearance" })`Dark` },
 ];
 
 const previewPercentage = (value: number) => `${value * 100}%`;
@@ -38,12 +60,12 @@ const PreviewOrb = memo(function PreviewOrb(props: {
   const idPrefix = useId().replaceAll(":", "");
   const accentGradientId = `${idPrefix}-accent-glow`;
   const actionGradientId = `${idPrefix}-action-glow`;
-  const { systemColorPalettes } = useAppearancePreferences();
+  const { systemColorPalettes, customThemes } = useAppearancePreferences();
   const palette = systemColorPalettes?.[props.appearance];
   const colors =
     props.themeId === "material-you" && palette
       ? { canvas: palette.surface, accent: palette.primary, messageAction: palette.tertiary }
-      : getMobileThemePreviewColors(props.themeId, props.appearance);
+      : getMobileThemePreviewColors(props.themeId, props.appearance, customThemes);
   const spec = THEME_PREVIEW_RENDER_SPECS[props.appearance];
   const accentRadius = Math.hypot(
     Math.max(spec.accent.center[0], 1 - spec.accent.center[0]),
@@ -121,11 +143,25 @@ function ThemeCard(props: {
   readonly onSelectBoth: () => void;
   readonly onSelect: (appearance: MobileThemeAppearance) => void;
   readonly themeId: MobileThemeId;
+  /** The palettes the theme has. */
+  readonly appearances?: ReadonlyArray<MobileThemeAppearance>;
+  /** Edits and removes a theme the user added. */
+  readonly menu?: ReactNode;
 }) {
+  const gt = useGT();
+  const appearances = props.appearances ?? ["light", "dark"];
   const choice = (appearance: MobileThemeAppearance, selected: boolean) => (
     <Pressable
-      accessibilityHint={`Sets the ${appearance} appearance only`}
-      accessibilityLabel={`${props.label} ${appearance} theme`}
+      accessibilityHint={
+        appearance === "light"
+          ? gt`Sets the light appearance only`
+          : gt`Sets the dark appearance only`
+      }
+      accessibilityLabel={
+        appearance === "light"
+          ? gt`${{ theme: props.label }} light theme`
+          : gt`${{ theme: props.label }} dark theme`
+      }
       accessibilityRole="button"
       accessibilityState={{ disabled: props.disabled, selected }}
       className={cn(
@@ -153,56 +189,32 @@ function ThemeCard(props: {
   return (
     <View className="min-w-36 flex-1 basis-[47%] gap-3 rounded-[24px] border border-border bg-grouped-card px-2 py-4">
       <Pressable
-        accessibilityHint="Sets both light and dark appearances"
-        accessibilityLabel={`${props.label} theme`}
+        accessibilityHint={gt`Sets both light and dark appearances`}
+        accessibilityLabel={gt`${{ theme: props.label }} theme`}
         accessibilityRole="button"
         accessibilityState={{
           disabled: props.disabled,
-          selected: props.lightSelected && props.darkSelected,
+          selected:
+            (props.lightSelected || !appearances.includes("light")) &&
+            (props.darkSelected || !appearances.includes("dark")),
         }}
         className="absolute inset-0 rounded-[24px] active:bg-subtle"
         disabled={props.disabled}
         onPress={props.onSelectBoth}
       />
       <View className="flex-row items-center justify-center gap-2 py-1" pointerEvents="box-none">
-        {choice("light", props.lightSelected)}
-        {choice("dark", props.darkSelected)}
+        {appearances.includes("light") ? choice("light", props.lightSelected) : null}
+        {appearances.includes("dark") ? choice("dark", props.darkSelected) : null}
       </View>
-      <Text
-        className="min-w-0 flex-1 px-1 text-lg font-t3-medium"
-        numberOfLines={1}
-        pointerEvents="none"
-      >
-        {props.label}
-      </Text>
-    </View>
-  );
-}
-
-function PreviewPane(props: { readonly compact?: boolean }) {
-  return (
-    <View className="flex-1 overflow-hidden bg-screen">
-      <View
-        className={cn("bg-card", props.compact ? "h-[18px] gap-0.5 px-1" : "h-[18px] gap-1 px-1.5")}
-      >
-        <View className="mt-2 flex-row items-center gap-1">
-          <View className="size-1.5 rounded-full bg-primary" />
-          <View className="h-1 flex-1 rounded-full bg-foreground-muted" />
-        </View>
-      </View>
-      <View
-        className={
-          props.compact ? "flex-1 justify-between px-1 py-2" : "flex-1 justify-between px-1.5 py-2"
-        }
-      >
-        <View className="gap-1">
-          <View className="h-1.5 w-[72%] rounded-full bg-subtle-strong" />
-          <View className="h-1.5 w-[46%] rounded-full bg-subtle-strong" />
-        </View>
-        <View className="items-end gap-1 pb-2">
-          <View className="h-3 w-[78%] rounded-full bg-user-bubble" />
-          <View className="h-1 w-[38%] rounded-full bg-foreground-muted" />
-        </View>
+      <View className="flex-row items-center" pointerEvents="box-none">
+        <Text
+          className="min-w-0 flex-1 px-1 text-lg font-t3-medium"
+          numberOfLines={1}
+          pointerEvents="none"
+        >
+          {props.label}
+        </Text>
+        {props.menu}
       </View>
     </View>
   );
@@ -216,12 +228,12 @@ function ModePreview(props: { readonly mode: MobileThemeMode; readonly themeIds:
         <View className="flex-1 flex-row overflow-hidden rounded-[11px]">
           <ScopedTheme theme={getMobileUniwindThemeName(props.themeIds.light, "light")}>
             <ScopedVariables variables={themeVariablesByAppearance.light}>
-              <PreviewPane compact />
+              <ThemePreviewPane compact />
             </ScopedVariables>
           </ScopedTheme>
           <ScopedTheme theme={getMobileUniwindThemeName(props.themeIds.dark, "dark")}>
             <ScopedVariables variables={themeVariablesByAppearance.dark}>
-              <PreviewPane compact />
+              <ThemePreviewPane compact />
             </ScopedVariables>
           </ScopedTheme>
         </View>
@@ -235,7 +247,7 @@ function ModePreview(props: { readonly mode: MobileThemeMode; readonly themeIds:
       <View className="h-24 w-14 self-center rounded-[16px] border-[1.5px] border-border bg-drawer p-[3px]">
         <View className="flex-1 flex-row overflow-hidden rounded-[11px]">
           <ScopedVariables variables={themeVariablesByAppearance[props.mode]}>
-            <PreviewPane />
+            <ThemePreviewPane />
           </ScopedVariables>
         </View>
         <View className="absolute bottom-[6px] left-1/2 h-1 w-4 -translate-x-1/2 rounded-full bg-foreground-muted" />
@@ -252,9 +264,10 @@ function ModeCard(props: {
   readonly selected: boolean;
   readonly themeIds: MobileThemeIds;
 }) {
+  const gt = useGT();
   return (
     <Pressable
-      accessibilityLabel={`${props.label} appearance`}
+      accessibilityLabel={gt`${{ mode: props.label }} appearance`}
       accessibilityRole="radio"
       accessibilityState={{ checked: props.selected, disabled: props.disabled }}
       className={cn(
@@ -285,6 +298,8 @@ function SectionLabel({ children }: { readonly children: string }) {
 }
 
 export function ThemeAppearanceSection() {
+  const gt = useGT();
+  const m = useMessages();
   const {
     isReady,
     setThemeIdForAppearance,
@@ -293,18 +308,21 @@ export function ThemeAppearanceSection() {
     themeIds,
     themeMode,
     systemColorsAvailable,
+    customThemes,
   } = useAppearancePreferences();
+  // What the open editor changes: a theme, or null for a new one.
+  const [editing, setEditing] = useState<{ readonly theme: ThemeDefinition | null } | null>(null);
 
   return (
     <View className="gap-6">
       <View className="gap-2">
-        <SectionLabel>Color scheme</SectionLabel>
+        <SectionLabel>{gt`Color scheme`}</SectionLabel>
         <View accessibilityRole="radiogroup" className="flex-row gap-2">
           {APPEARANCE_MODES.map((mode) => (
             <ModeCard
               disabled={!isReady}
               key={mode.id}
-              label={mode.label}
+              label={m(mode.label)}
               mode={mode.id}
               onPress={() => setThemeMode(mode.id)}
               selected={mode.id === themeMode}
@@ -315,7 +333,7 @@ export function ThemeAppearanceSection() {
       </View>
 
       <View className="gap-3">
-        <SectionLabel>Themes</SectionLabel>
+        <SectionLabel>{gt`Themes`}</SectionLabel>
         <View className="flex-row flex-wrap gap-3">
           {MOBILE_THEME_OPTIONS.filter(
             (theme) => theme.id !== "material-you" || systemColorsAvailable,
@@ -323,7 +341,7 @@ export function ThemeAppearanceSection() {
             <ThemeCard
               disabled={!isReady}
               key={theme.id}
-              label={theme.label}
+              label={themeName(theme, m)}
               darkSelected={theme.id === themeIds.dark}
               lightSelected={theme.id === themeIds.light}
               onSelect={(appearance) => setThemeIdForAppearance(appearance, theme.id)}
@@ -331,8 +349,32 @@ export function ThemeAppearanceSection() {
               themeId={theme.id}
             />
           ))}
+          {customThemes.map((theme) => {
+            const id = customMobileThemeId(theme);
+            const appearances = mobileThemeAppearances(theme);
+            return (
+              <ThemeCard
+                disabled={!isReady}
+                key={id}
+                label={theme.label}
+                darkSelected={id === themeIds.dark}
+                lightSelected={id === themeIds.light}
+                appearances={appearances}
+                onSelect={(appearance) => setThemeIdForAppearance(appearance, id)}
+                onSelectBoth={() => {
+                  for (const appearance of appearances) setThemeIdForAppearance(appearance, id);
+                }}
+                themeId={id}
+                menu={<CustomThemeMenu theme={theme} onEdit={() => setEditing({ theme })} />}
+              />
+            );
+          })}
+          <AddThemeCard disabled={!isReady} onCreate={() => setEditing({ theme: null })} />
         </View>
       </View>
+      {editing === null ? null : (
+        <ThemeEditorSheet theme={editing.theme} onClose={() => setEditing(null)} />
+      )}
     </View>
   );
 }

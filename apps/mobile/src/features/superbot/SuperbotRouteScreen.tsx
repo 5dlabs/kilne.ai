@@ -9,6 +9,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
+import { T, Var, msg, part, plural, useGT, useMessages } from "gt-react-native";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -37,6 +38,7 @@ import { useEnvironmentThread } from "../../state/threads";
 import { useComposerDraftSettings } from "../../state/use-composer-drafts";
 import { useQuietThreadStructure } from "../../state/use-thread-detail";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
+import { m } from "../../i18n/messages";
 import {
   createSuperbotDraftStore,
   sendSuperbotDraft,
@@ -103,6 +105,7 @@ function phaseTextClass(phase: WatchedThreadPhase): string {
 export function SuperbotRouteScreen() {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const gt = useGT();
   const nowMs = useNowMinuteMs();
   const { presentationById } = useEnvironments();
   const projects = useProjects();
@@ -215,12 +218,13 @@ export function SuperbotRouteScreen() {
 
   return (
     <SettingsScreen
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
       title="Kilne"
       actions={
         computerEnvironmentId
           ? [
               {
-                accessibilityLabel: "Open computer",
+                accessibilityLabel: gt`Open computer`,
                 icon: "desktopcomputer",
                 onPress: () => {
                   navigation.navigate("ComputerSpace", {
@@ -255,7 +259,7 @@ export function SuperbotRouteScreen() {
               }`}
             >
               <Text textRole="caption" className="font-t3-medium text-foreground">
-                All projects
+                <T>All projects</T>
               </Text>
             </Pressable>
             {projects.map((project) => {
@@ -293,8 +297,8 @@ export function SuperbotRouteScreen() {
         <View style={activeTab === "superbot" ? undefined : { display: "none" }} className="gap-5">
           <Text textRole="footnote" className="text-foreground-muted">
             {superbotThread
-              ? `Dedicated Kilne conversation (${superbotThread.title}) is the only place to send text or voice. Selecting a task focuses context without mirroring transcripts.`
-              : "Kilne's dedicated conversation owns voice transcripts and replies. Configure Kilne on a connected environment; selecting a task below only inspects it read-only."}
+              ? gt`Dedicated ${{ product: "Kilne" }} conversation (${{ title: superbotThread.title }}) is the only place to send text or voice. Selecting a task focuses context without mirroring transcripts.`
+              : gt`${{ product: "Kilne" }}'s dedicated conversation owns voice transcripts and replies. Configure ${{ product: "Kilne" }} on a connected environment; selecting a task below only inspects it read-only.`}
           </Text>
 
           {superbotThread ? (
@@ -308,14 +312,19 @@ export function SuperbotRouteScreen() {
               }
             />
           ) : (
-            <ListSection title="Kilne conversation">
+            <ListSection title={gt`${{ product: "Kilne" }} conversation`}>
               <View className="gap-1 px-4 py-3">
                 <Text textRole="body" className="font-t3-medium text-foreground">
-                  No dedicated Kilne conversation configured
+                  <T>
+                    No dedicated <Var>{"Kilne"}</Var> conversation configured
+                  </T>
                 </Text>
                 <Text textRole="footnote" className="text-foreground-muted">
-                  Connect an environment with a dedicated Kilne thread configured so Kilne owns
-                  voice transcripts and replies separately from ordinary task chats.
+                  <T>
+                    Connect an environment with a dedicated <Var>{"Kilne"}</Var> thread configured
+                    so <Var>{"Kilne"}</Var> owns voice transcripts and replies separately from
+                    ordinary task chats.
+                  </T>
                 </Text>
               </View>
             </ListSection>
@@ -365,6 +374,7 @@ function SuperbotPaneTabs(props: {
   readonly hasWatchedTask: boolean;
   readonly onChangeTab: (tab: SuperbotPaneTab) => void;
 }) {
+  const gt = useGT();
   const tabs: ReadonlyArray<{
     readonly id: SuperbotPaneTab;
     readonly icon: AppSymbolName;
@@ -374,14 +384,15 @@ function SuperbotPaneTabs(props: {
     {
       id: "superbot",
       icon: "bolt.circle",
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
       label: "Kilne",
-      accessibilityLabel: "Kilne conversation (send text or voice)",
+      accessibilityLabel: gt`${{ product: "Kilne" }} conversation (send text or voice)`,
     },
     {
       id: "task",
       icon: "eye",
-      label: props.hasWatchedTask ? "Task · Read-only" : "Task dialogue",
-      accessibilityLabel: "Selected task dialogue (read-only)",
+      label: props.hasWatchedTask ? gt`Task · Read-only` : gt`Task dialogue`,
+      accessibilityLabel: gt`Selected task dialogue (read-only)`,
     },
   ];
 
@@ -434,6 +445,7 @@ function WatchedThreadProgressSection(props: {
   readonly onOpenReadOnlyDialogue: () => void;
 }) {
   const { watchedThread, watchableCount, activeCount, onClear, onOpenReadOnlyDialogue } = props;
+  const gt = useGT();
   const nowMs = useNowMinuteMs();
   const watchedRef = useMemo<ScopedThreadRef | null>(
     () =>
@@ -446,17 +458,23 @@ function WatchedThreadProgressSection(props: {
 
   if (!watchedThread) {
     return (
-      <ListSection title="Task context">
+      <ListSection title={gt`Task context`}>
         <View className="gap-1 px-4 py-3">
           <Text textRole="body" className="font-t3-medium text-foreground">
             {activeCount > 0
-              ? `${activeCount} active ${activeCount === 1 ? "thread" : "threads"}`
-              : "All threads"}
+              ? gt`${plural(
+                  { count: activeCount },
+                  {
+                    one: part`${{ count: activeCount }} active thread`,
+                    other: part`${{ count: activeCount }} active threads`,
+                  },
+                )}`
+              : gt`All threads`}
           </Text>
           <Text textRole="footnote" className="text-foreground-muted">
             {watchableCount === 0
-              ? "No other Kilne threads yet. Kilne has full workspace context."
-              : "Select a task thread below to inspect its read-only dialogue and focus Kilne's context."}
+              ? gt`No other ${{ product: "Kilne" }} threads yet. ${{ product: "Kilne" }} has full workspace context.`
+              : gt`Select a task thread below to inspect its read-only dialogue and focus ${{ product: "Kilne" }}'s context.`}
           </Text>
         </View>
       </ListSection>
@@ -475,21 +493,21 @@ function WatchedThreadProgressSection(props: {
   });
 
   const metaParts = [
-    "Watched task context (separate from Kilne transcript)",
+    gt`Watched task context (separate from ${{ product: "Kilne" }} transcript)`,
     progress.providerLabel,
-    ...(progress.queuedCount > 0 ? [`${progress.queuedCount} queued`] : []),
+    ...(progress.queuedCount > 0 ? [gt`${{ count: progress.queuedCount }} queued`] : []),
     ...(progress.updatedLabel ? [progress.updatedLabel] : []),
   ];
 
   return (
-    <ListSection title="Task context">
+    <ListSection title={gt`Task context`}>
       <View
-        accessibilityLabel={`Watching ${watchedThread.title}: ${progress.phaseLabel}. ${progress.headline}`}
+        accessibilityLabel={gt`Watching ${{ title: watchedThread.title }}: ${{ phase: progress.phaseLabel }}. ${{ headline: progress.headline }}`}
         className="gap-1.5 px-4 py-3"
       >
         <View className="flex-row items-center justify-between gap-2">
           <Text textRole="body" className="flex-1 font-t3-medium text-foreground">
-            {watchedThread.title.trim() || "Untitled thread"}
+            {watchedThread.title.trim() || gt`Untitled thread`}
           </Text>
           <Text textRole="label" className={phaseTextClass(progress.phase)}>
             {progress.phaseLabel}
@@ -498,14 +516,14 @@ function WatchedThreadProgressSection(props: {
             icon="eye"
             variant="standard"
             tintColorClassName="accent-foreground-muted"
-            accessibilityLabel="Open read-only task dialogue"
+            accessibilityLabel={gt`Open read-only task dialogue`}
             onPress={onOpenReadOnlyDialogue}
           />
           <IconButton
             icon="xmark.circle.fill"
             variant="standard"
             tintColorClassName="accent-foreground-muted"
-            accessibilityLabel="Clear focused task"
+            accessibilityLabel={gt`Clear focused task`}
             onPress={onClear}
           />
         </View>
@@ -527,6 +545,7 @@ function SuperbotSessionPanel(props: {
   readonly environmentLabel: string | null;
 }) {
   const { thread, watchedThread, nowMs } = props;
+  const gt = useGT();
   const connection =
     useEnvironments().presentationById.get(thread.environmentId)?.connection ?? OFFLINE;
   const canOperate = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
@@ -572,18 +591,25 @@ function SuperbotSessionPanel(props: {
         ? {
             tone: "info",
             text: watchedDifferentFromTarget
-              ? `Sent to ${thread.title} with context for ${watchedThread.title}.`
-              : `Sent to ${thread.title}.`,
+              ? m(
+                  msg`Sent to ${{ targetTitle: thread.title }} with context for ${{ watchedTitle: watchedThread.title }}.`,
+                )
+              : m(msg`Sent to ${{ targetTitle: thread.title }}.`),
           }
-        : { tone: "error", text: `Not sent. Your draft is kept. ${result.error}`.trim() },
+        : {
+            tone: "error",
+            text: m(msg`Not sent. Your draft is kept. ${{ error: result.error }}`).trim(),
+          },
     );
   }
 
-  const sectionTitle = `Kilne · ${thread.title}${props.environmentLabel ? ` · ${props.environmentLabel}` : ""}`;
+  const sectionTitle = gt`${{ product: "Kilne" }} · ${{ title: thread.title }}${
+    props.environmentLabel ? ` · ${props.environmentLabel}` : ""
+  }`;
 
   const placeholder = watchedDifferentFromTarget
-    ? `Ask Kilne about ${watchedThread.title.trim() || "this thread"}…`
-    : `Message ${thread.title}`;
+    ? gt`Ask ${{ product: "Kilne" }} about ${{ title: watchedThread.title.trim() || gt`this thread` }}…`
+    : gt`Message ${{ title: thread.title }}`;
 
   return (
     <>
@@ -613,14 +639,14 @@ function SuperbotSessionPanel(props: {
             superbotThreadId={thread.id}
             nowMs={nowMs}
             maxMessages={12}
-            loadingText="Loading Kilne conversation…"
-            emptyText="No Kilne messages yet. Send a message or start Talk above."
+            loadingText={gt`Loading ${{ product: "Kilne" }} conversation…`}
+            emptyText={gt`No ${{ product: "Kilne" }} messages yet. Send a message or start Talk above.`}
           />
         </View>
         <View className="gap-2 px-4 py-3">
           <View className="flex-row items-end gap-2">
             <TextInput
-              accessibilityLabel="Message Kilne"
+              accessibilityLabel={gt`Message ${{ product: "Kilne" }}`}
               className="min-h-12 flex-1 rounded-lg border border-border-subtle px-3 py-2 text-base text-foreground"
               placeholderTextColorClassName="accent-foreground-muted"
               placeholder={placeholder}
@@ -632,7 +658,11 @@ function SuperbotSessionPanel(props: {
             <IconButton
               icon="arrow.up"
               variant="primary"
-              accessibilityLabel={sending ? "Sending message to Kilne" : "Send message to Kilne"}
+              accessibilityLabel={
+                sending
+                  ? gt`Sending message to ${{ product: "Kilne" }}`
+                  : gt`Send message to ${{ product: "Kilne" }}`
+              }
               disabled={sending || block !== null}
               onPress={() => void send()}
             />
@@ -660,12 +690,12 @@ function SuperbotSessionPanel(props: {
 }
 
 const LEVEL_LABEL: Record<StatusReport["level"], string> = {
-  verified: "Verified",
-  configured: "Configured",
-  unverified: "Unverified",
-  disconnected: "Disconnected",
-  error: "Error",
-  not_configured: "Not configured",
+  verified: msg("Verified"),
+  configured: msg("Configured"),
+  unverified: msg("Unverified"),
+  disconnected: msg("Disconnected"),
+  error: msg("Error"),
+  not_configured: msg("Not configured"),
 };
 
 function RuntimeStatus(props: {
@@ -673,6 +703,8 @@ function RuntimeStatus(props: {
   readonly connection: Parameters<typeof executionHarnessStatus>[0]["connection"];
 }) {
   const { thread, connection } = props;
+  const gt = useGT();
+  const resolve = useMessages();
   const ref: ScopedThreadRef = { environmentId: thread.environmentId, threadId: thread.id };
   const structure = useQuietThreadStructure(ref);
   const serverConfig = useEnvironmentServerConfig(thread.environmentId);
@@ -698,20 +730,20 @@ function RuntimeStatus(props: {
     ),
   });
   const rows = [
-    { title: "Kilne Harness", report: harness.configured },
-    { title: "Last execution", report: harness.lastExecution },
-    { title: "Current activity", report: harness.current },
+    { title: gt`${{ product: "Kilne" }} Harness`, report: harness.configured },
+    { title: gt`Last execution`, report: harness.lastExecution },
+    { title: gt`Current activity`, report: harness.current },
     {
-      title: "Entire trail",
+      title: gt`Entire trail`,
       report: entireTrailStatus({ connection, discovery: discovery.data, error: discovery.error }),
     },
   ];
   return (
-    <ListSection title={`Status · ${thread.title}`}>
+    <ListSection title={gt`Status · ${{ title: thread.title }}`}>
       {rows.map(({ title, report }, index) => (
         <View
           key={title}
-          accessibilityLabel={`${title}: ${LEVEL_LABEL[report.level]}. ${report.summary}`}
+          accessibilityLabel={`${title}: ${resolve(LEVEL_LABEL[report.level])}. ${report.summary}`}
           className={`gap-1 px-4 py-3 ${index > 0 ? "border-t border-border-subtle" : ""}`}
         >
           <View className="flex-row items-center justify-between gap-3">
@@ -724,7 +756,7 @@ function RuntimeStatus(props: {
                 report.level === "error" ? "text-danger-foreground" : "text-foreground-muted"
               }
             >
-              {LEVEL_LABEL[report.level]}
+              {resolve(LEVEL_LABEL[report.level])}
             </Text>
           </View>
           <Text textRole="footnote" className="text-foreground">

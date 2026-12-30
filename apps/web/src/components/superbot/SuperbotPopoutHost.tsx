@@ -16,6 +16,7 @@ import { getComposerSubmissionValidationMessage } from "../chat/composerSubmissi
 import type { SuperbotDraftAttachment } from "./SuperbotAttachmentComposer";
 import "../computer/computer-space.css";
 import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   isValidGeminiLiveVoice,
@@ -28,6 +29,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { useGT } from "gt-react";
 import {
   lazy,
   type RefObject,
@@ -357,6 +359,7 @@ function SuperbotPopoutContent({
   fallbackFocusRef,
   autoStartTalkSeq,
 }: SuperbotPopoutContentProps) {
+  const gt = useGT();
   const primaryActionRef = useRef<HTMLButtonElement | null>(null);
   const snapshot = useVoiceConversation();
   const activity = useSuperbotActivityValue();
@@ -530,7 +533,7 @@ function SuperbotPopoutContent({
         setSendError(
           failure instanceof Error && failure.message.trim().length > 0
             ? failure.message
-            : "Could not update Kilne's harness/model.",
+            : gt`Could not update Kilne's harness/model.`,
         );
       }
     }
@@ -599,6 +602,7 @@ function SuperbotPopoutContent({
       const config = appAtomRegistry.get(environmentServerConfigsAtom).get(capturedEnvironmentId);
       const blockReason = fileAttachmentCapabilityBlockReason({
         files,
+        environmentId: capturedEnvironmentId,
         attachmentUploadsCapabilityKnown: config !== undefined,
         supportsAttachmentUploads: config !== undefined,
         maxFileAttachmentBytes:
@@ -608,23 +612,25 @@ function SuperbotPopoutContent({
       return config !== undefined;
     };
     const usesAttachmentUploads = checkCapabilities();
+    const targetThreadId = capturedConversationThreadId ?? (await ensureSuperbotThread());
+    if (targetThreadId === null) throw new Error("Could not open the Kilne conversation.");
+    checkCapabilities();
+    const draftTarget = scopeThreadRef(capturedEnvironmentId, targetThreadId);
     if (usesAttachmentUploads) {
       for (const attachment of draftAttachments) {
         const upload =
           readAttachmentUpload(attachment.id)?.status === "failed"
             ? retryAttachmentUpload
             : startAttachmentUpload;
-        upload({ environmentId: capturedEnvironmentId, image: attachment });
+        upload({ environmentId: capturedEnvironmentId, image: attachment, draftTarget });
       }
     }
     const attachments = await prepareTurnAttachments({
       environmentId: capturedEnvironmentId,
       attachments: draftAttachments,
       usesAttachmentUploads,
+      draftTarget,
     });
-    const targetThreadId = capturedConversationThreadId ?? (await ensureSuperbotThread());
-    if (targetThreadId === null) throw new Error("Could not open the Kilne conversation.");
-    checkCapabilities();
     const result = await startThreadTurn({
       environmentId: capturedEnvironmentId,
       input: {
@@ -679,7 +685,7 @@ function SuperbotPopoutContent({
           setSendError(
             failure instanceof Error && failure.message.trim().length > 0
               ? failure.message
-              : "Could not save Kilne's selected model before starting Talk.",
+              : gt`Could not save Kilne's selected model before starting Talk.`,
           );
           return;
         }
@@ -892,7 +898,7 @@ function SuperbotPopoutContent({
   return (
     <div
       role="dialog"
-      aria-label="Kilne Voice Assistant"
+      aria-label={gt`Kilne Voice Assistant`}
       data-slot="superbot-popout-fallback"
       data-superbot-thread-id={conversationThreadId ?? ""}
       style={{

@@ -7,16 +7,19 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
+import { msg, T, useGT, Var } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { m } from "../../i18n/messages";
 import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { runSpeech } from "../voice-input/voiceDestination";
 
-const FALLBACK_ENROLLMENT_ERROR =
-  "Could not enroll this device for Named Talk. Confirm the Mac's HTTPS route is reachable and try again.";
+const FALLBACK_ENROLLMENT_ERROR = msg(
+  "Could not enroll this device for Named Talk. Confirm the Mac's HTTPS route is reachable and try again.",
+);
 
 function enrollmentErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message.trim().length > 0) {
@@ -27,7 +30,7 @@ function enrollmentErrorMessage(error: unknown): string {
       return error.message;
     }
   }
-  return FALLBACK_ENROLLMENT_ERROR;
+  return m(FALLBACK_ENROLLMENT_ERROR);
 }
 
 export function ConnectionDeviceProofDetails(props: { readonly environmentId: EnvironmentId }) {
@@ -77,6 +80,7 @@ function NamedTalkEnrollmentPanel(props: {
   readonly origin: string;
   readonly prepared: PreparedConnection;
 }) {
+  const gt = useGT();
   const [enrolling, setEnrolling] = useState(false);
   const [result, setResult] = useState<AuthNamedTalkDeviceEnrollmentResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -98,30 +102,38 @@ function NamedTalkEnrollmentPanel(props: {
 
   return (
     <View className="gap-2">
-      <Text className="text-sm font-t3-bold">Named Talk access</Text>
+      <Text className="text-sm font-t3-bold">
+        <T>Named Talk access</T>
+      </Text>
       <Text className="text-xs text-foreground-muted">
-        {props.origin} · Environment {props.environmentId}
+        <T>
+          <Var>{props.origin}</Var> · Environment <Var>{props.environmentId}</Var>
+        </T>
       </Text>
       {result?.status === "enrolled" ? (
         <Text accessibilityLiveRegion="polite" className="text-xs text-foreground-muted">
-          Named Talk is active for this device on {result.host}. Your device&apos;s hardware proof
-          key is bound automatically on connect.
+          <T>
+            Named Talk is active for this device on <Var>{result.host}</Var>. Your device&apos;s
+            hardware proof key is bound automatically on connect.
+          </T>
         </Text>
       ) : result?.status === "pending_owner_approval" ? (
         <View className="gap-1.5">
           <Text accessibilityLiveRegion="polite" className="text-xs text-foreground">
             {result.isKeyRotation
-              ? "Key rotation pending approval on your Mac."
-              : "Confirm this code on your Mac in Settings → Connections:"}
+              ? gt`Key rotation pending approval on your Mac.`
+              : gt`Confirm this code on your Mac in Settings → Connections:`}
           </Text>
           <Text selectable className="font-mono text-base font-t3-bold tracking-widest">
             {result.verificationCode}
           </Text>
           <Text className="text-xs text-foreground-muted">
-            Once approved for {result.host}, tap Check status or start Talk directly.
+            <T>
+              Once approved for <Var>{result.host}</Var>, tap Check status or start Talk directly.
+            </T>
           </Text>
           <Button
-            label={enrolling ? "Checking…" : "Check status"}
+            label={enrolling ? gt`Checking…` : gt`Check status`}
             disabled={enrolling}
             onPress={enrollDevice}
           />
@@ -129,11 +141,13 @@ function NamedTalkEnrollmentPanel(props: {
       ) : (
         <>
           <Text className="text-xs text-foreground-muted">
-            Device keys bind automatically during Talk-enabled pairing or dynamically on connect.
-            For an already-paired device, request one-tap approval on your Mac here.
+            <T>
+              Device keys bind automatically during Talk-enabled pairing or dynamically on connect.
+              For an already-paired device, request one-tap approval on your Mac here.
+            </T>
           </Text>
           <Button
-            label={enrolling ? "Enrolling…" : "Enable Named Talk"}
+            label={enrolling ? gt`Enrolling…` : gt`Enable Named Talk`}
             disabled={enrolling}
             onPress={enrollDevice}
           />

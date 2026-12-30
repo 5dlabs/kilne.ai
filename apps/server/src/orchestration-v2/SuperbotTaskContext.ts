@@ -154,6 +154,12 @@ export const resolveMessageSuperbotTaskContext = Effect.fn(
   }
 
   const shell = yield* threads.getThreadShell(requested.threadId).pipe(
+    Effect.tapError((cause) =>
+      Effect.logWarning("Failed to read Superbot task thread shell", {
+        threadId: requested.threadId,
+        cause,
+      }),
+    ),
     Effect.mapError(
       () =>
         new SuperbotTaskContextError({
@@ -185,6 +191,12 @@ export const resolveMessageSuperbotTaskContext = Effect.fn(
   }
 
   const project = yield* projects.value.getShell(shell.projectId).pipe(
+    Effect.tapError((cause) =>
+      Effect.logWarning("Failed to read Superbot task project shell", {
+        projectId: shell.projectId,
+        cause,
+      }),
+    ),
     Effect.mapError(
       () =>
         new SuperbotTaskContextError({

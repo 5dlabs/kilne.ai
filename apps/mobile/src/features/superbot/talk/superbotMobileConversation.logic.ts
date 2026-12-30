@@ -16,6 +16,9 @@ import {
   type SuperbotThreadInput,
 } from "@t3tools/shared/superbotConversationProjection";
 import * as DateTime from "effect/DateTime";
+import { msg } from "gt-react-native";
+
+import { m } from "../../../i18n/messages";
 
 export type MobileSuperbotWithheldReason =
   | "workflow_or_compaction"
@@ -338,13 +341,14 @@ function projectExplicitAttribution(input: {
         id: `handoff:${target.environmentId}:${target.threadId}:${canonicalMsgId}`,
         speaker: "superbot",
         kind: "superbot_to_t3bot",
-        speakerLabel: `Kilne → ${targetLabel}`,
+        speakerLabel: m(msg`${{ product: "Kilne" }} → ${{ targetLabel }}`),
         text,
         status: input.message.streaming ? "streaming" : "final",
         source: "durable",
         createdAt: capturedAt,
         provenance: {
           ...input.record.source,
+          // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
           label: "Kilne",
           capturedAt,
         },
@@ -462,9 +466,9 @@ export function projectMobileSuperbotConversation(
         upsertDurable(
           {
             ...prior,
-            speakerLabel: "You",
+            speakerLabel: m(msg("You")),
             text: cleaned,
-            provenance: { ...prior.provenance, label: "You" },
+            provenance: { ...prior.provenance, label: m(msg("You")) },
           },
           false,
         );
@@ -510,7 +514,8 @@ export function projectMobileSuperbotConversation(
         upsertDurable(
           {
             ...prior,
-            speakerLabel: `Kilne → ${targetLabel}`,
+            speakerLabel: m(msg`${{ product: "Kilne" }} → ${{ targetLabel }}`),
+            // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
             provenance: { ...prior.provenance, label: "Kilne" },
             ...(prior.targetProvenance
               ? { targetProvenance: { ...prior.targetProvenance, label: targetLabel } }
@@ -522,7 +527,9 @@ export function projectMobileSuperbotConversation(
         upsertDurable(
           {
             ...prior,
+            // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
             speakerLabel: "Kilne",
+            // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
             provenance: { ...prior.provenance, label: "Kilne" },
           },
           false,
@@ -542,7 +549,8 @@ export function projectMobileSuperbotConversation(
       const baseProvenance: SuperbotCapturedProvenance = {
         environmentId: superbotThread.environmentId,
         threadId: superbotThread.threadId,
-        label: message.role === "user" ? "You" : "Kilne",
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
+        label: message.role === "user" ? m(msg("You")) : "Kilne",
         messageId: message.id as MessageId,
         runId: message.runId ?? null,
         capturedAt: createdAt,
@@ -662,7 +670,7 @@ export function projectMobileSuperbotConversation(
             id: `durable:${superbotThread.environmentId}:${superbotThread.threadId}:${message.id}`,
             speaker: "human",
             kind: "human",
-            speakerLabel: "You",
+            speakerLabel: m(msg("You")),
             text,
             status: message.streaming ? "streaming" : "final",
             source: "durable",
@@ -699,6 +707,7 @@ export function projectMobileSuperbotConversation(
             id: `durable:${superbotThread.environmentId}:${superbotThread.threadId}:${message.id}`,
             speaker: "superbot",
             kind: "superbot",
+            // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
             speakerLabel: "Kilne",
             text,
             status: message.streaming ? "streaming" : "final",
@@ -812,7 +821,7 @@ export function projectMobileSuperbotConversation(
               id: `handoff:${taskThread.environmentId}:${taskThread.threadId}:${message.id}`,
               speaker: "superbot",
               kind: "superbot_to_t3bot",
-              speakerLabel: `Kilne → ${taskLabel}`,
+              speakerLabel: m(msg`${{ product: "Kilne" }} → ${{ taskLabel }}`),
               text,
               status: message.streaming ? "streaming" : "final",
               source: "durable",
@@ -820,6 +829,7 @@ export function projectMobileSuperbotConversation(
               provenance: {
                 environmentId: superbotThread.environmentId,
                 threadId: superbotThread.threadId,
+                // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
                 label: "Kilne",
                 messageId: message.id as MessageId,
                 runId: message.runId ?? null,
@@ -970,7 +980,8 @@ export function projectMobileSuperbotConversation(
         id: `voice:${turn.id}`,
         speaker,
         kind: speaker === "human" ? "human" : "superbot",
-        speakerLabel: speaker === "human" ? "You" : "Kilne",
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
+        speakerLabel: speaker === "human" ? m(msg("You")) : "Kilne",
         text: normalized,
         status: turn.final ? "final" : "streaming",
         source: "live_voice",
@@ -978,7 +989,8 @@ export function projectMobileSuperbotConversation(
         provenance: {
           environmentId: superbotEnvId,
           threadId: superbotId,
-          label: speaker === "human" ? "You" : "Kilne",
+          // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
+          label: speaker === "human" ? m(msg("You")) : "Kilne",
           capturedAt: createdAt,
         },
       });
@@ -994,7 +1006,7 @@ export function projectMobileSuperbotConversation(
         id: "voice:provisional-heard",
         speaker: "human",
         kind: "human",
-        speakerLabel: "You",
+        speakerLabel: m(msg("You")),
         text: provisional,
         status: "streaming",
         source: "live_voice",
@@ -1002,7 +1014,7 @@ export function projectMobileSuperbotConversation(
         provenance: {
           environmentId: superbotEnvId,
           threadId: superbotId,
-          label: "You",
+          label: m(msg("You")),
           capturedAt: createdAt,
         },
       });

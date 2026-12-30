@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/voice-conversation";
 import type { ThreadId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
+import { T, Var, useGT } from "gt-react-native";
 import { useMemo } from "react";
 import { View } from "react-native";
 
@@ -83,6 +84,7 @@ export function SuperbotDialogueEntriesView(props: {
     emptyText,
     loadingText,
   } = props;
+  const gt = useGT();
 
   const dialogue = useMemo(
     () =>
@@ -128,7 +130,7 @@ export function SuperbotDialogueEntriesView(props: {
     <View className="gap-2 px-4 py-3">
       {dialogue.omittedCount > 0 ? (
         <Text textRole="caption" className="text-foreground-muted">
-          {`Showing latest ${dialogue.entries.length} of ${dialogue.totalCount} messages.`}
+          {gt`Showing latest ${{ shown: dialogue.entries.length }} of ${{ total: dialogue.totalCount }} messages.`}
         </Text>
       ) : null}
       {dialogue.entries.map((entry: SuperbotDialogueEntry) => (
@@ -142,7 +144,7 @@ export function SuperbotDialogueEntriesView(props: {
               {entry.authorLabel}
             </Text>
             <Text textRole="caption" className="text-foreground-muted">
-              {entry.streaming ? "Streaming…" : entry.timeLabel}
+              {entry.streaming ? gt`Streaming…` : entry.timeLabel}
             </Text>
           </View>
           <Text textRole="footnote" className="text-foreground">
@@ -169,20 +171,23 @@ export interface SuperbotReadOnlyTaskPaneProps {
  */
 export function SuperbotReadOnlyTaskPane(props: SuperbotReadOnlyTaskPaneProps) {
   const { watchedThread, superbotThreadId, threadState, nowMs, onClear } = props;
+  const gt = useGT();
 
   if (!watchedThread) {
     return (
       <ListSection
-        title="Task dialogue · Read-only"
-        footer="Kilne's persistent conversation is the only place to send text or voice."
+        title={gt`Task dialogue · Read-only`}
+        footer={gt`${{ product: "Kilne" }}'s persistent conversation is the only place to send text or voice.`}
       >
         <View className="gap-1 px-4 py-3">
           <Text textRole="body" className="font-t3-medium text-foreground">
-            No task selected
+            <T>No task selected</T>
           </Text>
           <Text textRole="footnote" className="text-foreground-muted">
-            Select a task thread below to read its real dialogue, including any separate messages
-            Kilne delegated to it and the task's replies.
+            <T>
+              Select a task thread below to read its real dialogue, including any separate messages{" "}
+              <Var>{"Kilne"}</Var> delegated to it and the task's replies.
+            </T>
           </Text>
         </View>
       </ListSection>
@@ -203,21 +208,21 @@ export function SuperbotReadOnlyTaskPane(props: SuperbotReadOnlyTaskPaneProps) {
   });
 
   const metaParts = [
-    "Read-only",
+    gt`Read-only`,
     progress.providerLabel,
-    ...(progress.queuedCount > 0 ? [`${progress.queuedCount} queued`] : []),
+    ...(progress.queuedCount > 0 ? [gt`${{ count: progress.queuedCount }} queued`] : []),
     ...(progress.updatedLabel ? [progress.updatedLabel] : []),
   ];
 
   return (
     <ListSection
-      title="Task dialogue · Read-only"
-      footer="Read-only view of this task's real dialogue. Send text or voice from the Kilne tab."
+      title={gt`Task dialogue · Read-only`}
+      footer={gt`Read-only view of this task's real dialogue. Send text or voice from the ${{ product: "Kilne" }} tab.`}
     >
       <View className="gap-1 border-b border-border-subtle px-4 py-3">
         <View className="flex-row items-center justify-between gap-2">
           <Text textRole="body" className="flex-1 font-t3-medium text-foreground">
-            {watchedThread.title.trim() || "Untitled thread"}
+            {watchedThread.title.trim() || gt`Untitled thread`}
           </Text>
           <Text textRole="label" className={phaseTextClass(progress.phase)}>
             {progress.phaseLabel}
@@ -226,7 +231,7 @@ export function SuperbotReadOnlyTaskPane(props: SuperbotReadOnlyTaskPaneProps) {
             icon="xmark.circle.fill"
             variant="standard"
             tintColorClassName="accent-foreground-muted"
-            accessibilityLabel="Clear focused task"
+            accessibilityLabel={gt`Clear focused task`}
             onPress={onClear}
           />
         </View>
@@ -243,8 +248,8 @@ export function SuperbotReadOnlyTaskPane(props: SuperbotReadOnlyTaskPaneProps) {
         superbotThreadId={superbotThreadId}
         nowMs={nowMs}
         maxMessages={40}
-        loadingText="Loading task dialogue…"
-        emptyText="No messages in this task yet."
+        loadingText={gt`Loading task dialogue…`}
+        emptyText={gt`No messages in this task yet.`}
       />
     </ListSection>
   );

@@ -7,8 +7,12 @@ import {
   type AndroidNavigationStyle,
 } from "../../../lib/androidNavigationStyle";
 
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { Atom, AsyncResult } from "effect/reactivity";
+import { useAtomValue } from "@effect/atom-react";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { withMobileTheme } from "@t3tools/client-runtime/theme-editor";
+import type { ThemeDefinition } from "@t3tools/shared/themePalettes";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { ScopedTheme, ScopedVariables, Uniwind } from "uniwind";
 
@@ -17,8 +21,18 @@ import {
   resolveAppearancePreferences,
   type ResolvedAppearance,
 } from "../../../lib/appearancePreferences";
+import {
+  MOBILE_FONT_FAMILIES,
+  MOBILE_MONO_FONT_FAMILIES,
+  resolveMobileFontId,
+  resolveMobileMonoFontId,
+  type MobileFontFamilies,
+  type MobileFontId,
+  type MobileMonoFontId,
+} from "../../../lib/fontFamilies";
 import { appAtomRegistry } from "../../../state/atom-registry";
-import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../../state/preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
+import { useAtomCommand } from "../../../state/use-atom-command";
 import type { Preferences } from "../../../persistence/mobile-preferences";
 import {
   isSystemColorsAvailable,
@@ -31,6 +45,7 @@ import type { MobileThemeVariables } from "../../../lib/mobileTheme";
 import {
   createMobileThemePairPatch,
   createMobileThemeSelectionPatch,
+  customThemesPatch,
   normalizeMobileThemeMode,
   resolveMobileThemeIds,
   type MobileThemeAppearance,
@@ -48,6 +63,14 @@ interface AppearancePreferencesContextValue {
   readonly appearance: ResolvedAppearance;
   readonly themeId: MobileThemeId;
   readonly themeIds: MobileThemeIds;
+  readonly customThemes: ReadonlyArray<ThemeDefinition>;
+  /** Adds or replaces a theme, and with `select` uses it where it has a palette. */
+  /** Rejects when the theme could not be stored; the list is then as it was. */
+  readonly saveCustomTheme: (
+    theme: ThemeDefinition,
+    options: { readonly select: boolean },
+  ) => Promise<void>;
+  readonly removeCustomTheme: (theme: ThemeDefinition) => void;
   readonly themeMode: MobileThemeMode;
   readonly androidNavigationStyle: AndroidNavigationStyle;
   readonly setAndroidNavigationStyle: (value: AndroidNavigationStyle) => void;
@@ -67,6 +90,12 @@ interface AppearancePreferencesContextValue {
   readonly setThemeIdForBothAppearances: (value: MobileThemeId) => void;
   readonly setThemeMode: (value: MobileThemeMode) => void;
   readonly setBaseFontSize: (value: number) => void;
+  readonly fontId: MobileFontId;
+  readonly fontFamilies: MobileFontFamilies;
+  readonly setFontId: (value: MobileFontId) => void;
+  readonly monoFontId: MobileMonoFontId;
+  readonly monoFontFamily: string;
+  readonly setMonoFontId: (value: MobileMonoFontId) => void;
   readonly setTerminalFontSize: (value: number | null) => void;
   readonly setCodeFontSize: (value: number | null) => void;
   readonly setCodeWordBreak: (value: boolean) => void;
@@ -105,12 +134,32 @@ const systemColorPalettesAtom = Atom.make((get): MaterialYouPalettes | null => {
   return initial;
 }).pipe(Atom.withLabel("mobile:system-color-palettes"));
 
+const NO_CUSTOM_THEMES: ReadonlyArray<ThemeDefinition> = [];
+
+// Every preference save reads the themes again. Keeping the same array when nothing in it changed
+// keeps the palettes, and the whole app under them, from being rebuilt.
+const customThemesAtom = Atom.make(
+  (get) => storedPreferencesOf(get(mobilePreferencesAtom))?.customThemes ?? NO_CUSTOM_THEMES,
+).pipe(
+  Atom.withEquality(
+    (left: ReadonlyArray<ThemeDefinition>, right: ReadonlyArray<ThemeDefinition>) =>
+      left === right ||
+      (left.length === right.length && JSON.stringify(left) === JSON.stringify(right)),
+  ),
+);
+
 function resolveThemeVariablesByAppearance(
   themeIds: MobileThemeIds,
   palettes: MaterialYouPalettes | null,
+  customThemes: ReadonlyArray<ThemeDefinition>,
 ): Readonly<Record<MobileThemeAppearance, MobileThemeVariables>> {
   const resolve = (appearance: MobileThemeAppearance) => {
-    const base = getMobileThemeRuntimeVariables(themeIds[appearance], appearance, Platform.OS);
+    const base = getMobileThemeRuntimeVariables(
+      themeIds[appearance],
+      appearance,
+      Platform.OS,
+      customThemes,
+    );
     return themeIds[appearance] === "material-you" && palettes
       ? materialYouPaletteToMobileThemeVariables(palettes[appearance], appearance, base)
       : base;
@@ -128,6 +177,8 @@ export function resolveThemeAppearance(stored: Preferences | null): MobileThemeA
 function runtimeStateFor(stored: Preferences | null): MobileThemeRuntimeState {
   return {
     baseFontSize: resolveAppearancePreferences(stored).baseFontSize,
+    fontId: resolveMobileFontId(stored?.fontId),
+    monoFontId: resolveMobileMonoFontId(stored?.monoFontId),
     themeMode: normalizeMobileThemeMode(stored?.themeMode),
     themeAppearance: resolveThemeAppearance(stored),
   };
@@ -139,6 +190,8 @@ const themeRuntimeStateAtom = Atom.make((get) =>
   Atom.withEquality(
     (left: MobileThemeRuntimeState, right: MobileThemeRuntimeState) =>
       left.baseFontSize === right.baseFontSize &&
+      left.fontId === right.fontId &&
+      left.monoFontId === right.monoFontId &&
       left.themeMode === right.themeMode &&
       left.themeAppearance === right.themeAppearance,
   ),
@@ -187,7 +240,7 @@ export function installAppearanceRuntime(): () => void {
 
 export function AppearancePreferencesProvider(props: { readonly children: ReactNode }) {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomSet(updateMobilePreferencesAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
   const systemColorScheme = useColorScheme() === "dark" ? "dark" : "light";
   const storedPreferences = AsyncResult.isSuccess(preferencesResult)
     ? preferencesResult.value
@@ -208,12 +261,14 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     () => ({ light: resolvedThemeIds.light, dark: resolvedThemeIds.dark }),
     [resolvedThemeIds.dark, resolvedThemeIds.light],
   );
+  const customThemes = useAtomValue(customThemesAtom);
   const themeId = themeIds[themeAppearance];
   const systemColorsActive = themeId === "material-you" && isSystemColorsAvailable;
   const systemColorPalettes = useAtomValue(systemColorPalettesAtom);
   const themeVariablesByAppearance = resolveThemeVariablesByAppearance(
     themeIds,
     systemColorPalettes,
+    customThemes,
   );
   const themeVariables = themeVariablesByAppearance[themeAppearance];
   const activeThemeName = getMobileUniwindThemeName(themeId, themeAppearance);
@@ -224,11 +279,13 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   );
   const isReady = AsyncResult.isSuccess(preferencesResult);
   const updatePreferences = (patch: Partial<Preferences>) => {
-    startTransition(() => savePreferences(patch));
+    startTransition(() => {
+      void savePreferences(patch);
+    });
   };
 
   const updateThemePreferences = (patch: Partial<Preferences>) => {
-    savePreferences(patch);
+    void savePreferences(patch);
   };
 
   const setThemeIdForAppearance = (appearance: MobileThemeAppearance, value: MobileThemeId) => {
@@ -245,6 +302,27 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   const setThemeIdForBothAppearances = (value: MobileThemeId) => {
     updateThemePreferences(createMobileThemePairPatch(value));
   };
+
+  const updateCustomThemes = (
+    change: (themes: ReadonlyArray<ThemeDefinition>) => ReadonlyArray<ThemeDefinition>,
+    selected?: ThemeDefinition,
+  ) => {
+    const current = storedPreferencesOf(appAtomRegistry.get(mobilePreferencesAtom)) ?? {};
+    const patch = customThemesPatch(current, change(current.customThemes ?? []), selected);
+    return savePreferences({
+      ...patch,
+      themeId: themeAppearance === "dark" ? patch.darkThemeId : patch.lightThemeId,
+    });
+  };
+  const saveCustomTheme = async (theme: ThemeDefinition, options: { readonly select: boolean }) => {
+    const result = await updateCustomThemes(
+      (themes) => withMobileTheme(themes, theme),
+      options.select ? theme : undefined,
+    );
+    if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+  };
+  const removeCustomTheme = (theme: ThemeDefinition) =>
+    void updateCustomThemes((themes) => themes.filter(({ id }) => id !== theme.id));
 
   const setThemeMode = (value: MobileThemeMode) => {
     const current = currentRuntimeState();
@@ -277,6 +355,18 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     updatePreferences({ baseFontSize: value });
   };
 
+  const fontId = resolveMobileFontId(storedPreferences?.fontId);
+  const setFontId = (value: MobileFontId) => {
+    applyThemeRuntime({ ...currentRuntimeState(), fontId: value });
+    updatePreferences({ fontId: value });
+  };
+
+  const monoFontId = resolveMobileMonoFontId(storedPreferences?.monoFontId);
+  const setMonoFontId = (value: MobileMonoFontId) => {
+    applyThemeRuntime({ ...currentRuntimeState(), monoFontId: value });
+    updatePreferences({ monoFontId: value });
+  };
+
   const setTerminalFontSize = (value: number | null) => {
     updatePreferences({ terminalFontSize: value });
   };
@@ -298,6 +388,9 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       appearance,
       themeId,
       themeIds,
+      customThemes,
+      saveCustomTheme,
+      removeCustomTheme,
       themeMode,
       androidNavigationStyle,
       setAndroidNavigationStyle,
@@ -312,6 +405,12 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       setThemeIdForBothAppearances,
       setThemeMode,
       setBaseFontSize,
+      fontId,
+      fontFamilies: MOBILE_FONT_FAMILIES[fontId],
+      setFontId,
+      monoFontId,
+      monoFontFamily: MOBILE_MONO_FONT_FAMILIES[monoFontId],
+      setMonoFontId,
       setTerminalFontSize,
       setCodeFontSize,
       setCodeWordBreak,
@@ -322,6 +421,9 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       appearance,
       themeId,
       themeIds,
+      customThemes,
+      saveCustomTheme,
+      removeCustomTheme,
       themeMode,
       androidNavigationStyle,
       setAndroidNavigationStyle,
@@ -335,6 +437,10 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       setThemeIdForBothAppearances,
       setThemeMode,
       setBaseFontSize,
+      fontId,
+      setFontId,
+      monoFontId,
+      setMonoFontId,
       setTerminalFontSize,
       setCodeFontSize,
       setCodeWordBreak,

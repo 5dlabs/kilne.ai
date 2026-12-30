@@ -273,7 +273,12 @@ const make = Effect.gen(function* () {
           saidByTool = true;
           unanswered = false;
         })
-        .pipe(Effect.mapError(() => new VoiceSayRefusedError({ reason: "queue-full" })));
+        .pipe(
+          Effect.tapError((cause) =>
+            Effect.logDebug("Voice session refused queued speech", { cause }),
+          ),
+          Effect.mapError(() => new VoiceSayRefusedError({ reason: "queue-full" })),
+        );
     },
   );
 

@@ -1,4 +1,5 @@
 import type { SuperbotTaskOption } from "@t3tools/shared/superbotTaskPicker";
+import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 import type { SuperbotThreadUpdateTile } from "./superbotApprovedFlowProjection";
@@ -44,6 +45,7 @@ export function SuperbotThreadUpdatesFeed({
   tiles,
   defaultExpanded = false,
 }: SuperbotThreadUpdatesFeedProps) {
+  const gt = useGT();
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [expandedTileIds, setExpandedTileIds] = useState<ReadonlySet<string>>(() => new Set());
   const [pausedState, setPausedState] = useState<{
@@ -83,7 +85,8 @@ export function SuperbotThreadUpdatesFeed({
     });
   };
 
-  const pausedLabel = pendingNewCount > 0 ? `Paused · ${pendingNewCount} new` : "Paused";
+  const pausedLabel =
+    pendingNewCount > 0 ? gt`Paused · ${{ count: pendingNewCount }} new` : gt`Paused`;
 
   return (
     <section
@@ -91,7 +94,9 @@ export function SuperbotThreadUpdatesFeed({
       data-selected-task-thread-id={activeThreadId ?? ""}
       data-expanded={expanded ? "true" : "false"}
       data-paused={isPausedForCurrentThread ? "true" : "false"}
-      aria-label={selectedTask ? `Thread updates for ${selectedTask.title}` : "Thread updates"}
+      aria-label={
+        selectedTask ? gt`Thread updates for ${{ title: selectedTask.title }}` : gt`Thread updates`
+      }
       aria-readonly="true"
       className="shrink-0 overflow-hidden rounded-2xl"
     >
@@ -111,7 +116,9 @@ export function SuperbotThreadUpdatesFeed({
           ) : (
             <ChevronRightIcon className="size-3.5 shrink-0" aria-hidden="true" />
           )}
-          <span className="truncate">Thread updates</span>
+          <span className="truncate">
+            <T>Thread updates</T>
+          </span>
           {!expanded && selectedTask && tiles.length > 0 ? (
             <span data-slot="superbot-update-meta" className="truncate text-2xs font-normal">
               · {selectedTask.title} ({tiles.length})
@@ -136,7 +143,7 @@ export function SuperbotThreadUpdatesFeed({
               onClick={handleTogglePause}
               className="text-2xs font-medium"
             >
-              {isPausedForCurrentThread ? "Resume" : "Pause"}
+              {isPausedForCurrentThread ? gt`Resume` : gt`Pause`}
             </button>
           </div>
         ) : null}
@@ -149,15 +156,19 @@ export function SuperbotThreadUpdatesFeed({
         >
           {selectedTask === null ? (
             <p data-slot="superbot-update-meta" className="py-1 text-xs">
-              Select a work thread above to follow its updates.
+              <T>Select a work thread above to follow its updates.</T>
             </p>
           ) : isLoading ? (
             <p data-slot="superbot-update-meta" className="py-1 text-xs">
-              Loading updates for {selectedTask.title}…
+              <T>
+                Loading updates for <Var>{selectedTask.title}</Var>…
+              </T>
             </p>
           ) : displayedTiles.length === 0 ? (
             <p data-slot="superbot-update-meta" className="py-1 text-xs">
-              No updates in {selectedTask.title} yet.
+              <T>
+                No updates in <Var>{selectedTask.title}</Var> yet.
+              </T>
             </p>
           ) : (
             displayedTiles.map((tile) => {

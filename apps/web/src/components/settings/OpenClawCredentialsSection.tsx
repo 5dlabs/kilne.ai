@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import * as Redacted from "effect/Redacted";
+import { T, useGT } from "gt-react";
 import { useState } from "react";
 
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -31,6 +32,7 @@ function OpenClawCredentialRow({
   readOnly,
   provider,
 }: Props & { readonly provider: OpenClawCredentialProvider }) {
+  const gt = useGT();
   const title = provider === "baseten" ? "Baseten" : "OpenRouter";
   const canManage = useAtomValue(
     serverEnvironment.manageOpenClawCredential.permissionAtom(environmentId),
@@ -60,8 +62,8 @@ function OpenClawCredentialRow({
         setStatus(undefined);
         setError(
           action.type === "status"
-            ? "Keychain status unavailable."
-            : "Could not stage credential. Check its status before retrying.",
+            ? gt`Keychain status unavailable.`
+            : gt`Could not stage credential. Check its status before retrying.`,
         );
       }
     })().finally(() => {
@@ -76,15 +78,15 @@ function OpenClawCredentialRow({
   return (
     <SettingsRow
       title={title}
-      description="Gateway configuration unconfirmed. Provider access unverified."
+      description={gt`Gateway configuration unconfirmed. Provider access unverified.`}
       status={
         status === undefined
-          ? "Keychain status unchecked"
+          ? gt`Keychain status unchecked`
           : status.staged === null
-            ? "Not configured in Kilne"
+            ? gt`Not configured in Kilne`
             : status.staged.source === "one-password"
-              ? "Imported into Keychain"
-              : "Saved in Keychain"
+              ? gt`Imported into Keychain`
+              : gt`Saved in Keychain`
       }
     >
       {!readOnly && canManage ? (
@@ -95,12 +97,12 @@ function OpenClawCredentialRow({
             disabled={disabled}
             onClick={() => void run({ type: "status" })}
           >
-            Check Keychain status
+            <T>Check Keychain status</T>
           </Button>
           {status?.staged === null ? (
             <>
               <SecretSourceInput
-                aria-label={`${title} API key`}
+                aria-label={gt`${{ provider: title }} API key`}
                 maxLength={8192}
                 value={draft}
                 sources={secretSources}
@@ -120,7 +122,7 @@ function OpenClawCredentialRow({
                   );
                 }}
               >
-                {typeof draft === "string" ? "Save to Keychain" : "Import to Keychain"}
+                {typeof draft === "string" ? gt`Save to Keychain` : gt`Import to Keychain`}
               </Button>
             </>
           ) : null}
@@ -128,7 +130,7 @@ function OpenClawCredentialRow({
       ) : null}
       {status?.staged ? (
         <p className="mt-2 break-all text-xs text-muted-foreground">
-          Gateway reference <code>{status.staged.referenceId}</code>
+          <T>Gateway reference</T> <code>{status.staged.referenceId}</code>
         </p>
       ) : null}
       {error ? (
@@ -141,12 +143,13 @@ function OpenClawCredentialRow({
 }
 
 export function OpenClawCredentialsSection(props: Props) {
+  const gt = useGT();
   const supported = useAtomValue(
     serverEnvironment.configValueAtom(props.environmentId),
     (config) => config?.openClawKeychainCredentials === true,
   );
   return (
-    <SettingsSection title="Gateway credentials">
+    <SettingsSection title={gt`Gateway credentials`}>
       {supported ? (
         (["openrouter", "baseten"] as const).map((provider) => (
           <OpenClawCredentialRow
@@ -158,10 +161,14 @@ export function OpenClawCredentialsSection(props: Props) {
         ))
       ) : (
         <SettingsRow
-          title="Baseten"
-          status={<span>Not configured in Kilne</span>}
-          description="Credential entry is pending Keychain integration. Baseten can be configured separately in the Gateway."
-          control={<Input aria-label="Baseten API key" type="password" value="" disabled />}
+          title={gt`Baseten`}
+          status={
+            <span>
+              <T>Not configured in Kilne</T>
+            </span>
+          }
+          description={gt`Credential entry is pending Keychain integration. Baseten can be configured separately in the Gateway.`}
+          control={<Input aria-label={gt`Baseten API key`} type="password" value="" disabled />}
         />
       )}
     </SettingsSection>

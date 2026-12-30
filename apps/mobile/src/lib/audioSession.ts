@@ -62,21 +62,25 @@ export function isAudioSessionOwner(token: AudioSessionToken): boolean {
 
 export function activateAudioSession(
   token: AudioSessionToken,
-  nativeActivation: boolean | (() => Promise<void>) = false,
+  options: {
+    readonly nativePlayback?: boolean;
+    readonly allowBluetoothRecording?: boolean;
+    readonly backgroundPlayback?: boolean;
+    readonly mixWithOthers?: boolean;
+  } = {},
 ): Promise<boolean> {
   return enqueue(async () => {
     if (!isAudioSessionOwner(token)) return false;
-    if (typeof nativeActivation === "function") {
-      await nativeActivation();
-      return isAudioSessionOwner(token);
-    }
     // Video configures and activates its own native session, including moviePlayback on iOS.
-    if (nativeActivation) return true;
+    if (options.nativePlayback) return true;
     await setAudioModeAsync({
       allowsRecording: token.kind === "recording",
-      interruptionMode: "doNotMix",
+      ...(token.kind === "recording" && options.allowBluetoothRecording === false
+        ? { allowBluetoothRecording: false }
+        : {}),
+      interruptionMode: options.mixWithOthers ? "mixWithOthers" : "doNotMix",
       playsInSilentMode: true,
-      shouldPlayInBackground: false,
+      shouldPlayInBackground: options.backgroundPlayback ?? false,
     });
     if (!isAudioSessionOwner(token)) return false;
     await setIsAudioActiveAsync(true);
@@ -84,21 +88,15 @@ export function activateAudioSession(
   });
 }
 
-export function releaseAudioSession(
-  token: AudioSessionToken,
-  releaseNative?: () => Promise<void>,
-): Promise<void> {
+export function releaseAudioSession(token: AudioSessionToken): Promise<void> {
   token.released = true;
   return enqueue(async () => {
-    await releaseNative?.();
     if (owner !== token) return;
     try {
-      if (!releaseNative && token.kind === "recording") {
-        await setAudioModeAsync({ allowsRecording: false });
-      }
+      if (token.kind === "recording") await setAudioModeAsync({ allowsRecording: false });
     } finally {
       if (owner === token) {
-        if (!releaseNative && token.kind === "recording") await setIsAudioActiveAsync(false);
+        if (token.kind === "recording") await setIsAudioActiveAsync(false);
         // Expo pause releases the native session without disabling its global playback gate.
         // Repeat it after any pending activation, even if playback never started.
         token.onRelease?.();
@@ -114,7 +112,9 @@ export function releaseAudioSession(
 export function createAudioPlaybackSession(
   player: { play(): void; pause(deactivateSession?: boolean): void },
   nativePlayback = false,
-  onRequestedChange?: (requested: boolean) => void,
+  onRequestedChange?: (requested: boolean, reason?: "pause" | "focus-loss" | "stop") => void,
+  backgroundPlayback = false,
+  retainSessionOnPause = false,
 ) {
   let token: AudioSessionToken | null = null;
   const stopPlayer = () => {
@@ -124,15 +124,16 @@ export function createAudioPlaybackSession(
       else pauseAudioPlayer(player);
     } catch {}
   };
-  const pause = () => {
+  const pause = (reason: "pause" | "focus-loss" | "stop" = "pause") => {
     const previous = token;
-    token = null;
-    onRequestedChange?.(false);
+    const retain = reason === "pause" && retainSessionOnPause;
+    if (!retain) token = null;
+    onRequestedChange?.(false, reason);
     stopPlayer();
-    if (previous) void releaseAudioSession(previous).catch(() => {});
+    if (previous && !retain) void releaseAudioSession(previous).catch(() => {});
   };
   const acquire = () => {
-    const next = acquireAudioSession("playback", pause, stopPlayer);
+    const next = acquireAudioSession("playback", () => pause("focus-loss"), stopPlayer);
     if (!isAudioSessionOwner(next)) {
       stopPlayer();
       return null;
@@ -142,20 +143,24 @@ export function createAudioPlaybackSession(
     return next;
   };
   return {
-    pause,
+    pause: () => pause(),
+    stop: () => pause("stop"),
     get requested() {
       return token !== null;
     },
+    /** False when another owner refused playback; losing focus later pauses instead. */
     async play(prepare?: () => Promise<void>) {
       const current = token ?? acquire();
-      if (!current) return;
+      if (!current) return false;
       try {
         await prepare?.();
-        if (!(await activateAudioSession(current, nativePlayback))) return;
-        if (token !== current || !isAudioSessionOwner(current)) return;
+        if (!(await activateAudioSession(current, { nativePlayback, backgroundPlayback })))
+          return true;
+        if (token !== current || !isAudioSessionOwner(current)) return true;
         player.play();
+        return true;
       } catch (error) {
-        if (token === current) pause();
+        if (token === current) pause("stop");
         throw error;
       }
     },

@@ -46,7 +46,7 @@ const SUPERBOT_TYPED_ROUTING_BRIEF = [
 ].join("\n");
 
 const briefed = (
-  message: ProviderAdapter.ProviderAdapterV2TurnMessage,
+  message: ProviderAdapter.ProviderAdapterTurnMessage,
   tag: string,
   brief: string,
 ) => ({ ...message, text: `<${tag}>\n${brief}\n</${tag}>\n\n${message.text}` });
@@ -58,9 +58,9 @@ export interface VoiceRouterBriefOptions {
 
 /** The message a provider is given: spoken turns and durable Superbot user turns carry their brief ahead of the user's words. */
 export const withVoiceRouterBrief = (
-  message: ProviderAdapter.ProviderAdapterV2TurnMessage,
+  message: ProviderAdapter.ProviderAdapterTurnMessage,
   options?: VoiceRouterBriefOptions,
-): ProviderAdapter.ProviderAdapterV2TurnMessage => {
+): ProviderAdapter.ProviderAdapterTurnMessage => {
   const isSuperbotThread = options?.isSuperbotThread === true;
   if (message.messageId.startsWith(VOICE_REALTIME_MESSAGE_ID_PREFIX)) {
     return briefed(

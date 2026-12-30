@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // An eval script: plain Node, wall-clock timestamps for the map it builds.
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- An eval script: plain Node, wall-clock timestamps for the map it builds.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";

@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-mock-soup-in-tests -- pre-existing Kilne test suite; TODO migrate away from vi.mock */
 import "~/index.css";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -95,6 +96,7 @@ vi.mock("../../lib/attachmentUploadQueue", () => ({
   releaseAttachmentUpload: () => undefined,
   releasePersistedAttachmentUpload: () => undefined,
   verifyStashedAttachmentUpload: async () => ({ status: "missing" }),
+  refreshExpiredAttachmentUploads: async () => undefined,
   retryAttachmentUpload: () => undefined,
   useAttachmentUploadStore: () => ({ uploadsByImageId: {} }),
   readAttachmentUpload: () => undefined,
@@ -1610,6 +1612,7 @@ describe("SuperbotPopoutHost durable Super Thread identity", () => {
         <ComposerSpeechButton
           state={{ phase: "idle", error: null, errorAction: null }}
           onStart={dictationStart}
+          onStop={vi.fn()}
         />
         <ComposerVoiceConversationButton environmentId={ENV_ID} />
         <SidebarVoiceConversation />
@@ -1934,7 +1937,7 @@ describe("SuperbotPopoutHost durable Super Thread identity", () => {
     // with the selected thread carried only as work context.
     const image = await (
       await fetch(
-        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aSMkAAAAASUVORK5CYII=",
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
       )
     ).blob();
     const chooser = screen.container.querySelector<HTMLInputElement>('input[type="file"]')!;

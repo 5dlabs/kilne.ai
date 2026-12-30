@@ -1,49 +1,54 @@
+import { RegistryContext } from "@effect/atom-react";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthAccessWriteScope,
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  AuthSessionId,
-  AuthStandardClientScopes,
-  EnvironmentId,
   managedCapabilityDenial,
-  type AuthNamedTalkPairedDeviceState,
   type ManagedPolicySummary,
-} from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
+} from "@t3tools/contracts/managedPolicy";
+import type * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { render } from "../../../test/render";
-import { AuthorizedClientsHeaderAction, PairingClientsList } from "./AuthorizedClientsSettings";
+import { CreatePairingLink, PairingLinkListRow } from "./AuthorizedClientsSettings";
 
 const localId = EnvironmentId.make("local");
 const serviceId = EnvironmentId.make("service");
 
 const state = vi.hoisted(() => ({
   primaryEnvironmentId: null as string | null,
-  policies: new Map<string, unknown>(),
-  commandMock: vi.fn(),
+  policiesAtom: null as unknown,
+  createPairingCredential: vi.fn(),
 }));
 
 vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
   usePrimaryEnvironmentId: (() => state.primaryEnvironmentId) as never,
 }));
-vi.mock(import("../../state/entities"), async (original) => ({
-  ...(await original()),
-  useServerConfigs: (() =>
-    new Map(
-      [...state.policies].map(([environmentId, managedPolicy]) => [
-        environmentId,
-        { managedPolicy },
-      ]),
-    )) as never,
-}));
+vi.mock(import("../../state/server"), async (original) => {
+  const [actual, { Atom }] = await Promise.all([original(), import("effect/reactivity")]);
+  const policiesAtom = Atom.make<ReadonlyMap<string, ManagedPolicySummary>>(new Map());
+  state.policiesAtom = policiesAtom;
+  return {
+    ...actual,
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      configValueAtom: Atom.family((environmentId: EnvironmentId) =>
+        Atom.make((get) => {
+          const managedPolicy = get(policiesAtom).get(environmentId);
+          return managedPolicy === undefined ? undefined : { managedPolicy };
+        }),
+      ) as never,
+    },
+  };
+});
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),
-  useAtomCommand: (() => state.commandMock) as never,
+  useAtomCommand: (() => state.createPairingCredential) as never,
 }));
-vi.mock(import("../../state/session"), async (original) => ({
+vi.mock(import("~/state/session"), async (original) => ({
   ...(await original()),
   readEnvironmentScope: (() => true) as never,
 }));
@@ -56,38 +61,24 @@ const remoteClientsOff: ManagedPolicySummary = {
 
 function setup(policies: ReadonlyArray<readonly [EnvironmentId, ManagedPolicySummary]>) {
   state.primaryEnvironmentId = localId;
-  state.policies = new Map(policies);
-  state.commandMock.mockReset();
-  state.commandMock.mockResolvedValue({
-    _tag: "Success",
-    value: {
-      id: "link-1",
-      credential: "pairing-cred-1",
-      expiresAt: DateTime.makeUnsafe("2026-12-01T00:00:00.000Z"),
-    },
-  });
+  appAtomRegistry.set(
+    state.policiesAtom as Atom.Writable<ReadonlyMap<string, ManagedPolicySummary>>,
+    new Map(policies),
+  );
 }
 
-const renderHeader = (
-  environmentId: EnvironmentId,
-  options?: {
-    readonly canOptInNamedTalk?: boolean;
-    readonly delegatableScopes?: ReadonlyArray<(typeof AuthStandardClientScopes)[number]>;
-  },
-) =>
+const renderHeader = (environmentId: EnvironmentId) =>
   render(
-    <AuthorizedClientsHeaderAction
-      environmentId={environmentId}
-      onPairingLinkCreated={() => {}}
-      clientSessions={null}
-      isRevokingOtherClients={false}
-      onRevokeOtherClients={() => {}}
-      delegatableScopes={options?.delegatableScopes ?? []}
-      canOptInNamedTalk={options?.canOptInNamedTalk ?? false}
-    />,
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <CreatePairingLink
+        environmentId={environmentId}
+        onPairingLinkCreated={() => {}}
+        delegatableScopes={[]}
+      />
+    </RegistryContext.Provider>,
   );
 
-describe("AuthorizedClientsHeaderAction", () => {
+describe("CreatePairingLink", () => {
   const denial = managedCapabilityDenial(remoteClientsOff, "remoteClients")!;
 
   it("follows the selected service's policy, not the primary's", async () => {
@@ -98,219 +89,96 @@ describe("AuthorizedClientsHeaderAction", () => {
     await expect.element(screen.getByRole("button", { name: "Create link" })).toBeDisabled();
   });
 
-  it("leaves pairing open on an unmanaged service when the primary is managed", async () => {
-    setup([[localId, remoteClientsOff]]);
-    await using screen = await renderHeader(serviceId);
-
-    await expect.element(screen.getByRole("button", { name: "Create link" })).toBeEnabled();
-    expect(screen.getByRole("group", { name: denial }).query()).toBeNull();
-  });
-
-  it("allows local owners to opt in to automatic Named Talk enrollment with chat-only scopes", async () => {
+  it("creates the link when Enter is pressed in the client label field", async () => {
     setup([]);
-    await using screen = await renderHeader(localId, {
-      canOptInNamedTalk: true,
-      delegatableScopes: [...AuthStandardClientScopes, AuthAccessWriteScope],
-    });
-
-    await screen.getByRole("button", { name: "Create link" }).click();
-    const optInCheckbox = screen.getByRole("checkbox", {
-      name: /Allow automatic Named Talk enrollment/,
-    });
-    await expect.element(optInCheckbox).toBeVisible();
-    await expect.element(optInCheckbox).not.toBeChecked();
-
-    await optInCheckbox.click();
-    await expect.element(optInCheckbox).toBeChecked();
-
-    const submitButtons = screen.getByRole("button", { name: "Create link" }).elements();
-    const dialogSubmit = submitButtons[submitButtons.length - 1] as HTMLButtonElement;
-    dialogSubmit.click();
-
-    await vi.waitFor(() =>
-      expect(state.commandMock).toHaveBeenCalledWith({
-        environmentId: localId,
-        input: {
-          scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
-          namedTalkEnrollment: true,
-        },
-      }),
+    state.createPairingCredential.mockReset();
+    state.createPairingCredential.mockReturnValue(new Promise(() => {}));
+    await using screen = await render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <CreatePairingLink
+          environmentId={localId}
+          onPairingLinkCreated={() => {}}
+          delegatableScopes={[...AuthStandardClientScopes]}
+        />
+      </RegistryContext.Provider>,
     );
-  });
-  it("passes the chosen HTTPS lifetime from the Create link dialog", async () => {
-    setup([]);
-    await using screen = await renderHeader(localId, {
-      canOptInNamedTalk: true,
-      delegatableScopes: [...AuthStandardClientScopes, AuthAccessWriteScope],
-    });
-
     await screen.getByRole("button", { name: "Create link" }).click();
-    await expect
-      .element(screen.getByRole("combobox", { name: /Temporary HTTPS route/ }))
-      .not.toBeInTheDocument();
-    await screen.getByRole("checkbox", { name: /Allow automatic Named Talk enrollment/ }).click();
-    await screen.getByRole("combobox", { name: /Temporary HTTPS route/ }).selectOptions("120");
-    await screen.getByRole("dialog").getByRole("button", { name: "Create link" }).click();
+    const label = screen.getByPlaceholder("e.g. Living room iPad");
+    await expect.element(label).toHaveFocus();
+    await userEvent.keyboard("iPad{Enter}");
 
-    await vi.waitFor(() =>
-      expect(state.commandMock).toHaveBeenCalledWith({
-        environmentId: localId,
-        input: {
-          scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
-          namedTalkEnrollment: true,
-          temporaryTalkRouteMinutes: 120,
-        },
-      }),
+    await vi.waitFor(() => expect(state.createPairingCredential).toHaveBeenCalledTimes(1));
+    expect(state.createPairingCredential).toHaveBeenCalledWith(
+      expect.objectContaining({ input: expect.objectContaining({ label: "iPad" }) }),
     );
   });
 });
 
-it("shares the generated HTTPS address instead of the saved LAN address", async () => {
-  const routeOrigin = "https://fixture-route.trycloudflare.com";
-  await using screen = await render(
-    <PairingClientsList
-      servedByEnvironment
-      endpointUrl="http://10.0.0.54:13773"
+describe("PairingLinkListRow", () => {
+  const pairingLink = {
+    id: "link-1",
+    scopes: [...AuthStandardClientScopes],
+    subject: "subject",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    // Far enough out that the row never expires mid-test.
+    expiresAt: "2999-01-01T00:00:00.000Z",
+  };
+
+  const row = (options: { endpointUrl: string | null; shareOpen: boolean }) => (
+    <PairingLinkListRow
+      environmentId={localId}
+      servedByEnvironment={false}
+      endpointUrl={options.endpointUrl}
       endpoints={[]}
       defaultEndpointKey={null}
-      isLoading={false}
-      pairingLinks={[
-        {
-          id: "talk-fixture",
-          label: "iPhone Talk",
-          subject: "one-time-token",
-          scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
-          createdAt: "2099-01-01T00:00:00Z",
-          expiresAt: "2099-01-01T00:05:00Z",
-        },
-      ]}
-      createdPairingCredentials={new Map([["talk-fixture", "fixture-code"]])}
-      temporaryTalkRoutesByLink={
-        new Map([
-          [
-            "talk-fixture",
-            {
-              id: "fixture-route",
-              origin: routeOrigin,
-              expiresAt: DateTime.makeUnsafe("2099-01-01T01:00:00Z"),
-            },
-          ],
-        ])
-      }
-      sharedPairingLinkId="talk-fixture"
-      clientSessions={[]}
+      canEnableNetworkAccess={false}
+      pairingLink={pairingLink}
+      credential="PAIRCODE"
+      defaultShareOpen={options.shareOpen}
       revokingPairingLinkId={null}
-      revokingClientSessionId={null}
-      onRevokePairingLink={() => {}}
-      onRevokeClientSession={() => {}}
+      onRevoke={() => {}}
       canRevoke
-    />,
+    />
   );
-  await expect.element(screen.getByText(`${routeOrigin}/pair#token=fixture-code`)).toBeVisible();
-  expect(screen.getByText(/10\.0\.0\.54/).query()).toBeNull();
-});
+  const renderRow = (options: { endpointUrl: string | null; shareOpen: boolean }) =>
+    render(row(options));
 
-describe("PairingClientsList Named Talk owner controls", () => {
-  it("renders pending verification code approval/deny controls and active revoke controls", async () => {
-    const pendingSessionId = AuthSessionId.make("sess-pending");
-    const activeSessionId = AuthSessionId.make("sess-active");
-    const onApprove = vi.fn();
-    const onRevoke = vi.fn();
+  it("confirms a copied pairing code on the button", async () => {
+    using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    await using screen = await renderRow({ endpointUrl: null, shareOpen: false });
 
-    const namedTalkDevices = new Map<string, AuthNamedTalkPairedDeviceState>([
-      [
-        pendingSessionId,
-        {
-          sessionId: pendingSessionId,
-          status: "pending_approval",
-          allowedHost: "mini.example.ts.net",
-          ingressMode: "attested-https-proxy",
-          pendingEnrollment: {
-            enrollmentId: "enroll-pending-1",
-            verificationCode: "ABCD-EFGH",
-            allowedHost: "mini.example.ts.net",
-            ingressMode: "attested-https-proxy",
-            createdAt: DateTime.makeUnsafe("2026-12-01T00:00:00.000Z"),
-            expiresAt: DateTime.makeUnsafe("2026-12-01T00:10:00.000Z"),
-            isKeyRotation: false,
-          },
-        },
-      ],
-      [
-        activeSessionId,
-        {
-          sessionId: activeSessionId,
-          status: "active",
-          allowedHost: "mini.example.ts.net",
-          ingressMode: "attested-https-proxy",
-          grantExpiresAt: DateTime.makeUnsafe("2026-12-30T00:00:00.000Z"),
-        },
-      ],
-    ]);
+    await screen.getByRole("button", { name: "Copy code" }).click();
 
-    await using screen = await render(
-      <PairingClientsList
-        servedByEnvironment
-        endpointUrl="https://mini.example.ts.net"
-        endpoints={[]}
-        defaultEndpointKey={null}
-        isLoading={false}
-        pairingLinks={[]}
-        createdPairingCredentials={new Map()}
-        sharedPairingLinkId={null}
-        clientSessions={[
-          {
-            sessionId: pendingSessionId,
-            subject: "one-time-token",
-            method: "bearer-access-token",
-            scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
-            client: {
-              label: "Legacy iPhone",
-              deviceType: "mobile",
-              os: "iOS",
-            },
-            issuedAt: "2026-12-01T00:00:00.000Z",
-            expiresAt: "2026-12-30T00:00:00.000Z",
-            lastConnectedAt: "2026-12-01T00:00:00.000Z",
-            connected: true,
-            current: false,
-          },
-          {
-            sessionId: activeSessionId,
-            subject: "one-time-token",
-            method: "bearer-access-token",
-            scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
-            client: {
-              label: "Enrolled iPhone",
-              deviceType: "mobile",
-              os: "iOS",
-            },
-            issuedAt: "2026-12-01T00:00:00.000Z",
-            expiresAt: "2026-12-30T00:00:00.000Z",
-            lastConnectedAt: "2026-12-01T00:00:00.000Z",
-            connected: true,
-            current: false,
-          },
-        ]}
-        revokingPairingLinkId={null}
-        revokingClientSessionId={null}
-        onRevokePairingLink={() => {}}
-        onRevokeClientSession={() => {}}
-        canRevoke
-        namedTalkDevicesBySessionId={namedTalkDevices}
-        updatingNamedTalkSessionId={null}
-        onApproveNamedTalkDevice={onApprove}
-        onRevokeNamedTalkDevice={onRevoke}
-      />,
-    );
+    await expect.element(screen.getByRole("button", { name: "Copied" })).toBeVisible();
+    expect(write).toHaveBeenCalledWith("PAIRCODE");
+  });
 
-    await expect.element(screen.getByText("ABCD-EFGH")).toBeVisible();
-    await expect.element(screen.getByText("Named Talk · mini.example.ts.net")).toBeVisible();
+  it("confirms only the button whose value was copied", async () => {
+    using _write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    await using screen = await renderRow({
+      endpointUrl: "http://192.168.1.5:3773",
+      shareOpen: true,
+    });
 
-    await screen.getByRole("button", { name: "Approve Talk" }).click();
-    expect(onApprove).toHaveBeenCalledWith(pendingSessionId, "enroll-pending-1");
+    await screen.getByRole("button", { name: "Copy link" }).click();
 
-    await screen.getByRole("button", { name: "Revoke Talk" }).click();
-    expect(onRevoke).toHaveBeenCalledWith(activeSessionId);
+    await expect.element(screen.getByRole("button", { name: "Copied" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Copy code only" })).toBeVisible();
+  });
+
+  it("opens the share panel once a mounted row becomes the new link and copies without the Clipboard API", async () => {
+    using _write = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValue(new DOMException("Denied", "NotAllowedError"));
+    using execCommand = vi.spyOn(document, "execCommand").mockReturnValue(true);
+    const options = { endpointUrl: "http://192.168.1.5:3773", shareOpen: false };
+    await using screen = await renderRow(options);
+    await expect.element(screen.getByRole("button", { name: "Copy link" })).not.toBeInTheDocument();
+
+    await screen.rerender(row({ ...options, shareOpen: true }));
+    await screen.getByRole("button", { name: "Copy link" }).click();
+
+    await expect.element(screen.getByRole("button", { name: "Copied" })).toBeVisible();
+    expect(execCommand).toHaveBeenCalledWith("copy");
   });
 });

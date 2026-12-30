@@ -19,6 +19,7 @@ import {
   ThreadId,
   VOICE_REALTIME_MESSAGE_ID_PREFIX,
   VOICE_UTTERANCE_PREFIX,
+  withMessageSenderNote,
   type ModelSelection,
   type OrchestrationV2ProviderTurn,
 } from "@t3tools/contracts";
@@ -34,6 +35,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -51,7 +53,8 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VoiceSessionService from "../voice/VoiceSessionService.ts";
 import { VoiceSpeechProvider } from "../voice/VoiceSpeechProvider.ts";
 import * as VoiceWatch from "../voice/VoiceWatch.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -64,7 +67,7 @@ import {
   planSuperbotTaskRoute,
   type SuperbotTaskCandidate,
 } from "./SuperbotTaskRouting.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
@@ -85,20 +88,20 @@ interface ControlledTurnHandle {
 
 const makeControlledMultiThreadAdapter = (cwd: string) =>
   Effect.gen(function* () {
-    const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+    const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
     const startedQueue = yield* Queue.unbounded<ControlledTurnHandle>();
     const startedByThread = new Map<ThreadId, Array<string>>();
 
     const capabilities = {
-      ...CodexProviderCapabilitiesV2,
+      ...CodexProviderCapabilities,
       turns: {
-        ...CodexProviderCapabilitiesV2.turns,
+        ...CodexProviderCapabilities.turns,
         supportsActiveSteering: false,
         supportsSteeringByInterruptRestart: false,
       },
     };
 
-    const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+    const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
       instanceId: INSTANCE_ID,
       driver: DRIVER,
       getCapabilities: () => Effect.succeed(capabilities),
@@ -482,6 +485,8 @@ describe("SuperbotTaskRouting shared server entry-point integration", () => {
               namedProjectsRoot: cwd,
               folderForThread: () => Effect.succeedNone,
             }),
+            Layer.mock(CheckpointStore.CheckpointStore)({}),
+            Layer.mock(TaskFolders.TaskFolders)({}),
           ).pipe(Layer.provideMerge(NodeServices.layer), Layer.provideMerge(NodeCrypto.layer));
           const threadManagementLayer = ThreadManagementService.layer.pipe(
             Layer.provideMerge(baseLayer),
@@ -658,8 +663,13 @@ describe("SuperbotTaskRouting shared server entry-point integration", () => {
             assert.equal(routeA.action, "create_new_task");
             if (routeA.action !== "create_new_task") return;
             const taskAId = routeA.threadId;
+            const expectedTaskText = (text: string) =>
+              withMessageSenderNote(
+                { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+                text,
+              );
             const taskATurn1 = yield* controlled.takeStartedFor(taskAId);
-            assert.equal(taskATurn1.text, "Deploy API gateway health check");
+            assert.equal(taskATurn1.text, expectedTaskText("Deploy API gateway health check"));
             assert.notInclude(taskATurn1.text, VOICE_UTTERANCE_PREFIX);
 
             // 3. While slow Task A is STILL RUNNING, dispatch harmless independent Task B:
@@ -677,7 +687,13 @@ describe("SuperbotTaskRouting shared server entry-point integration", () => {
             assert.notEqual(taskBId, taskAId);
 
             const taskBTurn = yield* controlled.takeStartedFor(taskBId);
-            assert.equal(taskBTurn.text, "In a separate task, audit the release changelog");
+            assert.equal(
+              taskBTurn.text,
+              withMessageSenderNote(
+                { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+                "In a separate task, audit the release changelog",
+              ),
+            );
             yield* taskBTurn.completeWith("Release changelog audited: 4 entries verified.");
 
             // Wait for Task B completion AND its SuperbotDelegationRelay return while Task A is STILL running!
@@ -774,7 +790,13 @@ describe("SuperbotTaskRouting shared server entry-point integration", () => {
             }
 
             const taskCTurn = yield* controlled.takeStartedFor(taskCId);
-            assert.equal(taskCTurn.text, "Verify the database backup checksum script");
+            assert.equal(
+              taskCTurn.text,
+              withMessageSenderNote(
+                { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+                "Verify the database backup checksum script",
+              ),
+            );
             yield* taskCTurn.completeWith("Database backup checksums passed.");
             const superWakeC = yield* controlled.takeStartedFor(superThreadId);
             yield* superWakeC.completeWith("Database backup checksums passed.");
@@ -891,13 +913,22 @@ describe("SuperbotTaskRouting shared server entry-point integration", () => {
             // 7. Release slow Task A -> queued follow-ups auto-dispatch in strict FIFO order!
             yield* taskATurn1.completeWith("Staging /healthz passed.");
             const taskATurn2 = yield* controlled.takeStartedFor(taskAId);
-            assert.equal(taskATurn2.text, "Also verify the /metrics endpoint");
+            assert.equal(
+              taskATurn2.text,
+              withMessageSenderNote(
+                { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+                "Also verify the /metrics endpoint",
+              ),
+            );
             yield* taskATurn2.completeWith("Staging /metrics returned 200 OK.");
 
             const taskATurn3 = yield* controlled.takeStartedFor(taskAId);
             assert.equal(
               taskATurn3.text,
-              "For Deploy API gateway health check, record p99 latency too",
+              withMessageSenderNote(
+                { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+                "For Deploy API gateway health check, record p99 latency too",
+              ),
             );
             yield* taskATurn3.completeWith("Recorded p99 latency at 42ms.");
 
@@ -916,9 +947,18 @@ describe("SuperbotTaskRouting shared server entry-point integration", () => {
 
             // Confirm strict FIFO prompt ordering and zero raw `[voice]` prefix leakage into Task A.
             assert.deepStrictEqual(controlled.startedFor(taskAId), [
-              "Deploy API gateway health check",
-              "Also verify the /metrics endpoint",
-              "For Deploy API gateway health check, record p99 latency too",
+              withMessageSenderNote(
+                { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+                "Deploy API gateway health check",
+              ),
+              withMessageSenderNote(
+                { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+                "Also verify the /metrics endpoint",
+              ),
+              withMessageSenderNote(
+                { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+                "For Deploy API gateway health check, record p99 latency too",
+              ),
             ]);
           }).pipe(Effect.provide(voiceSessionLayer));
         }).pipe(Effect.provide(NodeServices.layer)),

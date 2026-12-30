@@ -106,8 +106,8 @@ describe("Expo Go native module guards", () => {
 
     const i18n = await import("../i18n/I18nProvider");
     const t = i18n.useGT();
-    expect(t("Threads")).toBe("Threads");
-    expect(t("Hello {name}", { name: "Jonathan" })).toBe("Hello {name}");
+    expect(t`Threads`).toBe("Threads");
+    expect(t`Hello ${{ name: "Jonathan" }}`).toBe("Hello Jonathan");
     expect(typeof i18n.I18nProvider).toBe("function");
   });
 

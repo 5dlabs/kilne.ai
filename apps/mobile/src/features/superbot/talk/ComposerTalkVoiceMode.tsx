@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { useRef, useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, Platform, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -56,12 +57,18 @@ export function ComposerTalkVoiceMode({
   const [watchedKey, setWatchedKey] = useState<string | null>(null);
   const [showCards, setShowCards] = useState(false);
   const keyboardShowing = useSoftKeyboardShowing();
+  const gt = useGT();
   const hasVendor = hasVoiceModeVendor();
   const isControlled = controlledOpen !== undefined;
   if (!hasVendor && !isControlled) return null;
   if (!hideTriggerButton && !composer && onOpenConversation) {
     return (
-      <Button label="Open Kilne" size="compact" tone="secondary" onPress={onOpenConversation} />
+      <Button
+        label={gt`Open ${{ product: "Kilne" }}`}
+        size="compact"
+        tone="secondary"
+        onPress={onOpenConversation}
+      />
     );
   }
 
@@ -82,15 +89,15 @@ export function ComposerTalkVoiceMode({
     (talk.state.phase === "connecting" || talk.state.phase === "reconnecting");
   const activeError =
     unavailableError ??
-    (talk.state.phase === "error" ? (talk.state.error ?? "Voice conversation stopped.") : null);
+    (talk.state.phase === "error" ? (talk.state.error ?? gt`Voice conversation stopped.`) : null);
   const presentation = superbotTalkPresentation(talk.state, talk.targetTitle ?? "Kilne");
-  const statusLabel = unavailableError !== null ? "Unavailable" : presentation.status;
+  const statusLabel = unavailableError !== null ? gt`Unavailable` : presentation.status;
 
   return (
     <>
       {!hideTriggerButton ? (
         <Button
-          label="Expand voice mode"
+          label={gt`Expand voice mode`}
           size="compact"
           tone="secondary"
           onPress={() => {
@@ -117,14 +124,14 @@ export function ComposerTalkVoiceMode({
           >
             <View className="flex-row items-center justify-between">
               <Button
-                label="Collapse"
-                accessibilityLabel="Collapse voice mode"
+                label={gt`Collapse`}
+                accessibilityLabel={gt`Collapse voice mode`}
                 size="compact"
                 onPress={collapse}
               />
               {active || !isControlled ? (
                 <Button
-                  label="Stop"
+                  label={gt({ context: "verb, stops voice session" })`Stop`}
                   size="compact"
                   tone="danger"
                   onPress={() => {
@@ -152,7 +159,12 @@ export function ComposerTalkVoiceMode({
                   {activeError}
                 </Text>
                 {unavailableError === null && onRetry ? (
-                  <Button label="Try again" size="compact" tone="secondary" onPress={onRetry} />
+                  <Button
+                    label={gt`Try again`}
+                    size="compact"
+                    tone="secondary"
+                    onPress={() => onRetry()}
+                  />
                 ) : null}
               </View>
             ) : null}
@@ -184,7 +196,7 @@ export function ComposerTalkVoiceMode({
                         appearance={appearance}
                       />
                       <Button
-                        label={appearance === "orb" ? "Use Mascot" : "Use Orb"}
+                        label={appearance === "orb" ? gt`Use Mascot` : gt`Use Orb`}
                         size="compact"
                         tone="text"
                         onPress={() => setAppearance(appearance === "orb" ? "mascot" : "orb")}
@@ -203,7 +215,7 @@ export function ComposerTalkVoiceMode({
                       ) : null}
                       {talk.state.phase === "speaking" ? (
                         <Button
-                          label="Interrupt"
+                          label={gt`Interrupt`}
                           size="compact"
                           tone="secondary"
                           onPress={interruptMobileTalk}

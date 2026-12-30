@@ -1,4 +1,5 @@
 import type { AnkraPipelineRunSummary, AnkraRepository } from "@t3tools/contracts";
+import { T, useGT, Var } from "gt-react";
 import { PlayIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
@@ -40,6 +41,7 @@ export function AnkraDispatchDialog({
     | { readonly ok: false; readonly error: string }
   >;
 }) {
+  const gt = useGT();
   const [refInput, setRefInput] = useState(defaultRef);
   const [headShaInput, setHeadShaInput] = useState("");
   const [fullRun, setFullRun] = useState(false);
@@ -92,11 +94,18 @@ export function AnkraDispatchDialog({
           className="flex min-h-0 flex-1 flex-col"
         >
           <DialogHeader>
-            <DialogTitle>Dispatch workflow</DialogTitle>
+            <DialogTitle>
+              <T>Dispatch workflow</T>
+            </DialogTitle>
             <DialogDescription>
-              {repository
-                ? `Trigger a pipeline run for ${repository.owner}/${repository.name}.`
-                : "Select a repository to dispatch an Ankra pipeline run."}
+              {repository ? (
+                <T>
+                  Trigger a pipeline run for <Var>{repository.owner}</Var>/
+                  <Var>{repository.name}</Var>.
+                </T>
+              ) : (
+                <T>Select a repository to dispatch an Ankra pipeline run.</T>
+              )}
             </DialogDescription>
           </DialogHeader>
 
@@ -112,7 +121,7 @@ export function AnkraDispatchDialog({
                 htmlFor="ankra-dispatch-ref"
                 className="block font-medium text-xs text-foreground"
               >
-                Git ref or branch
+                <T>Git ref or branch</T>
               </label>
               <Input
                 id="ankra-dispatch-ref"
@@ -127,14 +136,14 @@ export function AnkraDispatchDialog({
                 htmlFor="ankra-dispatch-sha"
                 className="block font-medium text-xs text-foreground"
               >
-                Commit SHA (optional)
+                <T>Commit SHA (optional)</T>
               </label>
               <Input
                 id="ankra-dispatch-sha"
                 font="mono"
                 value={headShaInput}
                 onChange={(event) => setHeadShaInput(event.target.value)}
-                placeholder="Leave blank for branch head"
+                placeholder={gt`Leave blank for branch head`}
               />
             </div>
 
@@ -144,10 +153,10 @@ export function AnkraDispatchDialog({
                   htmlFor="ankra-dispatch-full-run"
                   className="block font-medium text-xs text-foreground"
                 >
-                  Full run
+                  <T>Full run</T>
                 </label>
                 <p className="text-xs text-muted-foreground">
-                  Bypass incremental step caching and execute all pipeline stages.
+                  <T>Bypass incremental step caching and execute all pipeline stages.</T>
                 </p>
               </div>
               <Switch
@@ -162,13 +171,13 @@ export function AnkraDispatchDialog({
                 htmlFor="ankra-dispatch-reason"
                 className="block font-medium text-xs text-foreground"
               >
-                Reason (optional)
+                <T>Reason (optional)</T>
               </label>
               <Input
                 id="ankra-dispatch-reason"
                 value={reasonInput}
                 onChange={(event) => setReasonInput(event.target.value)}
-                placeholder="Manual verification after rebase"
+                placeholder={gt`Manual verification after rebase`}
               />
             </div>
           </DialogPanel>
@@ -180,11 +189,11 @@ export function AnkraDispatchDialog({
               onClick={() => onOpenChange(false)}
               disabled={submitting}
             >
-              Cancel
+              <T>Cancel</T>
             </Button>
             <Button type="submit" disabled={!repository || !canDispatch || submitting}>
               <PlayIcon />
-              {submitting ? "Dispatching..." : "Dispatch run"}
+              {submitting ? <T>Dispatching...</T> : <T>Dispatch run</T>}
             </Button>
           </DialogFooter>
         </form>

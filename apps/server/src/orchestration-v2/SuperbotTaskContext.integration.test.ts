@@ -17,6 +17,7 @@ import {
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { superbotTaskContextRecord } from "@t3tools/shared/composerContextReferences";
 import { resolveSuperbotConversationThreadId } from "@t3tools/shared/superbotTaskPicker";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -30,13 +31,13 @@ import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 
@@ -54,20 +55,20 @@ interface StartedSyntheticTurn {
 
 const makeSyntheticAdapter = (cwd: string) =>
   Effect.gen(function* () {
-    const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+    const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
     const startedQueue = yield* Queue.unbounded<StartedSyntheticTurn>();
     const startedTexts: Array<string> = [];
 
     const capabilities: OrchestrationV2ProviderCapabilities = {
-      ...CodexProviderCapabilitiesV2,
+      ...CodexProviderCapabilities,
       turns: {
-        ...CodexProviderCapabilitiesV2.turns,
+        ...CodexProviderCapabilities.turns,
         supportsActiveSteering: false,
         supportsSteeringByInterruptRestart: false,
       },
     };
 
-    const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+    const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
       instanceId,
       driver,
       getCapabilities: () => Effect.succeed(capabilities),
@@ -245,7 +246,7 @@ const makeSyntheticAdapter = (cwd: string) =>
 
 const makeIntegratedLayer = (
   cwd: string,
-  adapter: ProviderAdapter.ProviderAdapterV2["Service"],
+  adapter: ProviderAdapter.ProviderAdapter["Service"],
   projectsById: ReadonlyMap<
     ProjectId,
     { readonly id: ProjectId; readonly name: string; readonly workspaceRoot: string }
@@ -287,6 +288,7 @@ const makeIntegratedLayer = (
     Layer.provideMerge(baseLayer),
     Layer.provide(settingsLayer),
     Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(databaseLayer))),
+    Layer.provide(NodeCrypto.layer),
   );
 };
 

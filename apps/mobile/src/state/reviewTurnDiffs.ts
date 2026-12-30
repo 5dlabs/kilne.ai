@@ -1,6 +1,9 @@
-import type { EnvironmentId, OrchestrationGetTurnDiffResult, ThreadId } from "@t3tools/contracts";
+import { reviewTurnDiffText } from "@t3tools/client-runtime/state/thread-repositories";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationGetTurnDiffResult } from "@t3tools/contracts/checkpointDiff";
 import * as Effect from "effect/Effect";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 const EMPTY_TURN_DIFFS = Object.freeze<Readonly<Record<number, string>>>({});
 
@@ -13,8 +16,12 @@ const lastTurnDiffsFamily = Atom.family((key: string) =>
   ),
 );
 
-export function lastReviewTurnDiffsAtom(environmentId: EnvironmentId, threadId: ThreadId) {
-  return lastTurnDiffsFamily(JSON.stringify([environmentId, threadId]));
+export function lastReviewTurnDiffsAtom(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  ignoreWhitespace = false,
+) {
+  return lastTurnDiffsFamily(JSON.stringify([environmentId, threadId, ignoreWhitespace]));
 }
 
 export const recordReviewTurnDiffAnswer = (
@@ -26,13 +33,15 @@ export const recordReviewTurnDiffAnswer = (
   registry: AtomRegistry.AtomRegistry,
 ) =>
   Effect.sync(() => {
-    // Review shows one turn with whitespace changes; other ranges and whitespace-ignoring
-    // reads are not what a review section displays.
-    if (target.input.ignoreWhitespace === true || value.fromTurnCount !== value.toTurnCount - 1) {
-      return;
-    }
-    const atom = lastReviewTurnDiffsAtom(target.environmentId, value.threadId);
+    // A review section shows one turn, not other ranges.
+    if (value.fromTurnCount !== value.toTurnCount - 1) return;
+    const atom = lastReviewTurnDiffsAtom(
+      target.environmentId,
+      value.threadId,
+      target.input.ignoreWhitespace === true,
+    );
     const current = registry.get(atom);
-    if (current[value.toTurnCount] === value.diff) return;
-    registry.set(atom, { ...current, [value.toTurnCount]: value.diff });
+    const diff = reviewTurnDiffText(value);
+    if (current[value.toTurnCount] === diff) return;
+    registry.set(atom, { ...current, [value.toTurnCount]: diff });
   });

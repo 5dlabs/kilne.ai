@@ -1,4 +1,4 @@
-/* oxlint-disable t3code/no-wall-clock-in-tests, t3code/no-real-time-wait-in-tests -- pre-existing LiveKit audio timing tests from main; convert to fake timers in a follow-up */
+/* oxlint-disable t3code/no-wall-clock-in-tests, t3code/no-real-time-wait-in-tests -- Tests exercise livekit-agent AgentSession real-time audio framing, TTS idle timeouts, and barge-in holds. */
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";

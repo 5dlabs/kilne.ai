@@ -8,6 +8,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
+import { T, useGT } from "gt-react-native";
 import { useEffect, useMemo } from "react";
 import { Modal, Pressable, View } from "react-native";
 
@@ -63,6 +64,7 @@ export function ComposerTalkBanner(props: {
   readonly composer?: CombinedVoiceComposer;
 }) {
   const navigation = useNavigation();
+  const gt = useGT();
   const talk = useMobileTalk();
   const modalState = useMobileTalkPresentation();
   const active = isMobileTalkActive(talk.state);
@@ -138,10 +140,10 @@ export function ComposerTalkBanner(props: {
               accessibilityRole="alert"
               className="min-w-0 flex-1 text-sm text-danger-foreground"
             >
-              {talk.state.error ?? "Voice conversation stopped."}
+              {talk.state.error ?? gt`Voice conversation stopped.`}
             </Text>
             <Pressable
-              accessibilityLabel="Dismiss voice conversation error"
+              accessibilityLabel={gt`Dismiss voice conversation error`}
               accessibilityRole="button"
               className="size-7 items-center justify-center active:opacity-70"
               hitSlop={8}
@@ -159,8 +161,8 @@ export function ComposerTalkBanner(props: {
         {!controlledOpen && active ? (
           <View className="min-w-0 flex-row items-center gap-2 border-b border-border-subtle px-4 py-2">
             <Pressable
-              accessibilityHint="Reopens the full-screen Kilne voice view"
-              accessibilityLabel={`Return to ${targetTitle}. ${presentation.status}`}
+              accessibilityHint={gt`Reopens the full-screen ${{ product: "Kilne" }} voice view`}
+              accessibilityLabel={gt`Return to ${{ targetTitle }}. ${{ status: presentation.status }}`}
               accessibilityRole="button"
               className="min-w-0 flex-1 flex-row items-center gap-2 active:opacity-70"
               onPress={() => openMobileTalkView({ environmentId: props.environmentId })}
@@ -198,7 +200,7 @@ export function ComposerTalkBanner(props: {
               onPress={stopMobileTalk}
             >
               <Text className="text-xs font-t3-semibold" style={{ color: SUPERBOT_PALETTE.ivory }}>
-                End Talk
+                <T>End Talk</T>
               </Text>
             </Pressable>
           </View>
@@ -211,10 +213,10 @@ export function ComposerTalkBanner(props: {
     return (
       <View className="min-w-0 flex-row items-center gap-2 px-4 py-3">
         <Text accessibilityRole="alert" className="min-w-0 flex-1 text-sm text-danger-foreground">
-          {talk.state.error ?? "Voice conversation stopped."}
+          {talk.state.error ?? gt`Voice conversation stopped.`}
         </Text>
         <Pressable
-          accessibilityLabel="Dismiss voice conversation error"
+          accessibilityLabel={gt`Dismiss voice conversation error`}
           accessibilityRole="button"
           className="size-7 items-center justify-center active:opacity-70"
           hitSlop={8}
@@ -282,7 +284,9 @@ export function ComposerTalkBanner(props: {
         hitSlop={6}
         onPress={stopMobileTalk}
       >
-        <Text className="text-xs font-t3-semibold text-danger-foreground">Stop</Text>
+        <Text className="text-xs font-t3-semibold text-danger-foreground">
+          <T context="verb, stops talk">Stop</T>
+        </Text>
       </Pressable>
     </View>
   );
@@ -299,6 +303,7 @@ export function ComposerTalkButton(props: {
   readonly onBeforeOpen?: () => void | Promise<void>;
 }) {
   const { scale } = useAndroidControlSizing();
+  const gt = useGT();
   const talk = useMobileTalk();
   const canOperate = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
   const canRead = useEnvironmentScope(props.environmentId, AuthOrchestrationReadScope);
@@ -438,7 +443,10 @@ export function ComposerTalkButton(props: {
       superbotThread === null ||
       superbotModelSelection === null
     ) {
-      Dialog.alert("Talk unavailable", block ?? "The dedicated Kilne conversation is unavailable.");
+      Dialog.alert(
+        gt`Talk unavailable`,
+        block ?? gt`The dedicated ${{ product: "Kilne" }} conversation is unavailable.`,
+      );
       return;
     }
     startMobileTalk({
@@ -447,6 +455,7 @@ export function ComposerTalkButton(props: {
         threadId: superbotThread.id,
         modelSelection: superbotModelSelection,
       },
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
       targetTitle: superbotThread.title || "Kilne",
       ports: createSuperbotTalkPorts(superbotThread.environmentId, superbotThread.id, prepared),
     });
@@ -454,22 +463,22 @@ export function ComposerTalkButton(props: {
 
   const accessibilityLabel = oneTapEntry
     ? unavailable
-      ? "Open Kilne. Unavailable"
+      ? gt`Open ${{ product: "Kilne" }}. Unavailable`
       : active
-        ? `Open Kilne. ${presentation.status}`
-        : "Open Kilne"
+        ? gt`Open ${{ product: "Kilne" }}. ${{ status: presentation.status }}`
+        : gt`Open ${{ product: "Kilne" }}`
     : unavailable
-      ? "Why Talk is unavailable"
+      ? gt`Why Talk is unavailable`
       : presentation.accessibilityLabel;
 
   const accessibilityHint = oneTapEntry
     ? unavailable
       ? (block ?? undefined)
       : active
-        ? "Reopens the active Kilne voice view"
+        ? gt`Reopens the active ${{ product: "Kilne" }} voice view`
         : __DEV__ && !LIVE_TALK_VERIFIED
           ? SUPERBOT_TALK_DEV_NOTE
-          : "Starts Kilne voice and opens the full-screen view"
+          : gt`Starts ${{ product: "Kilne" }} voice and opens the full-screen view`
     : active
       ? undefined
       : (block ?? (__DEV__ && !LIVE_TALK_VERIFIED ? SUPERBOT_TALK_DEV_NOTE : undefined));

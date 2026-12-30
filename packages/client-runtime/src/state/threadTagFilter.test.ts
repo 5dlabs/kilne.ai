@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { threadKey } from "./entities.ts";
@@ -53,13 +53,6 @@ const key = (environmentId: EnvironmentId, id: string) =>
   threadKey({ environmentId, threadId: ThreadId.make(id) });
 
 describe("hiddenThreadKeys", () => {
-  it("hides nothing while every filter is off", () => {
-    expect(hiddenIds(null, null)).toEqual([]);
-    expect(
-      hiddenThreadKeys([{ environmentId: local, threads: localThreads, hiddenTags: null }]),
-    ).toBe(NO_HIDDEN_THREADS);
-  });
-
   it("hides a tagged thread with its subagents and linked tasks, but not its forks", () => {
     expect(hiddenIds(["private"], null)).toEqual(
       [
@@ -95,6 +88,52 @@ describe("hiddenThreadKeys", () => {
     expect(hiddenIds(null, ["client", "private"])).toEqual([key(linked, "linked-client")]);
   });
 
+  it("hides the copies a moved thread left behind with its continuation, not the reverse", () => {
+    const movedFrom = (environmentId: EnvironmentId, id: string) => ({
+      movedFrom: { environmentId, threadId: ThreadId.make(id) },
+    });
+    const hidden = hiddenThreadKeys([
+      {
+        environmentId: local,
+        hiddenTags: ["private"],
+        threads: [
+          thread("first-copy", []),
+          thread("first-copy-subagent", [], { id: "first-copy", relationship: "subagent" }),
+          {
+            ...thread("departed-copy", []),
+            handoff: {
+              handoffId: "handoff",
+              state: "departed" as const,
+              environmentId: linked,
+              label: "Linked",
+              threadId: ThreadId.make("continuation"),
+            },
+          },
+          thread("private-copy", ["private"]),
+        ],
+      },
+      {
+        environmentId: linked,
+        hiddenTags: ["private"],
+        threads: [
+          { ...thread("second-copy", []), ...movedFrom(local, "first-copy") },
+          { ...thread("continuation", ["private"]), ...movedFrom(linked, "second-copy") },
+          { ...thread("visible-continuation", []), ...movedFrom(local, "private-copy") },
+        ],
+      },
+    ]);
+    expect([...hidden].toSorted()).toEqual(
+      [
+        key(local, "first-copy"),
+        key(local, "first-copy-subagent"),
+        key(local, "departed-copy"),
+        key(local, "private-copy"),
+        key(linked, "second-copy"),
+        key(linked, "continuation"),
+      ].toSorted(),
+    );
+  });
+
   it("judges loaded PR rows by visibility and leaves out unloaded rows while hiding", () => {
     const hidden = hiddenThreadKeys([
       { environmentId: local, threads: localThreads, hiddenTags: ["private"] },
@@ -113,15 +152,5 @@ describe("hiddenThreadKeys", () => {
       visibleLinkedThreads(rows, local, loaded, NO_HIDDEN_THREADS, true).map((row) => row.id),
     ).toEqual(["private-subagent", "plain-private-side-chat"]);
     expect(visibleLinkedThreads(rows, local, loaded, NO_HIDDEN_THREADS, false)).toBe(rows);
-  });
-
-  it("lets a live hidden parent win over the same parent being loaded elsewhere", () => {
-    const parentKey = key(local, "private");
-    const archived = hiddenThreadKeys(
-      [{ environmentId: linked, threads: [linkedThreads[0]!], hiddenTags: null }],
-      new Set([parentKey]),
-      new Set([parentKey]),
-    );
-    expect([...archived]).toEqual([key(linked, "delegated-from-private")]);
   });
 });

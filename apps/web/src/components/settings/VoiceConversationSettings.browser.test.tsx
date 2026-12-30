@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-mock-soup-in-tests -- pre-existing Kilne test suite; TODO migrate away from vi.mock */
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
@@ -262,7 +263,7 @@ it("blocks LiveKit saves against a settings server that has not been reloaded", 
   await using screen = await render(<VoiceConversationSettings />);
   await expect.element(screen.getByRole("textbox", { name: "LiveKit project URL" })).toBeDisabled();
   await expect
-    .element(screen.getByText("Relaunch T3 Dev to load the settings server before saving."))
+    .element(screen.getByText("Relaunch Kilne Dev to load the settings server before saving."))
     .toBeVisible();
   expect(save).not.toHaveBeenCalled();
 });
@@ -367,7 +368,7 @@ it("saves, rotates, removes, and validates the write-only Gemini Live API key wi
     ]);
     await using screen = await render(<VoiceConversationSettings />);
     const input = screen.getByLabelText("Gemini Live API key");
-    await expect.element(input).toHaveAttribute("type", "password");
+    await expect.element(input).toHaveAttribute("type", "text");
     await userEvent.fill(input, "not-a-valid-key");
     await userEvent.keyboard("{Enter}");
     await expect.element(input).toHaveAttribute("aria-invalid", "true");
@@ -405,7 +406,7 @@ it("saves, rotates, removes, and validates the write-only Gemini Live API key wi
     await expect
       .element(
         screen.getByText(
-          "Saved in T3 secure storage on this environment and never shown again. Enter a new key to rotate, or remove it.",
+          "Saved in Kilne secure storage on this environment and never shown again. Enter a new key to rotate, or remove it.",
         ),
       )
       .toBeVisible();

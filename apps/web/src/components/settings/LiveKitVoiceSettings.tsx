@@ -10,6 +10,7 @@ import {
   type SecretReference,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { useEnvironmentScope } from "../../state/session";
@@ -46,6 +47,7 @@ export function LiveKitVoiceSettings({
   const writable = supported && canWrite;
   const sources = useSecretSources(environmentId);
   const snapshot = useVoiceConversation();
+  const gt = useGT();
   const [invalidUrl, setInvalidUrl] = useState<string | null>(null);
   const [invalidGeminiKey, setInvalidGeminiKey] = useState(false);
   const [apiKeyDraft, setApiKeyDraft] = useState<string | SecretReference>(
@@ -81,62 +83,62 @@ export function LiveKitVoiceSettings({
     snapshot?.realtimeDiagnostic?.namedSpeechMode === "gemini-live";
 
   const connectionStatus = !runtimeSupported
-    ? "Runtime not ready"
+    ? gt`Runtime not ready`
     : liveKitError
-      ? "Error"
+      ? gt`Error`
       : namedGeminiConnected
-        ? "Connected (t3-superbot-local · Gemini Live)"
+        ? gt`Connected (t3-superbot-local · Gemini Live)`
         : liveKitConnected
-          ? "Connected"
+          ? gt`Connected`
           : liveKitConnecting
-            ? "Connecting"
+            ? gt`Connecting`
             : config.enabled && configured
-              ? "Ready"
-              : "Idle";
+              ? gt`Ready`
+              : gt`Idle`;
 
   const statusDetail = !supported
-    ? "Relaunch T3 Dev to load the settings server before saving."
+    ? gt`Relaunch Kilne Dev to load the settings server before saving.`
     : !runtimeSupported
-      ? "Relaunch T3 Dev to load the LiveKit Realtime runtime."
+      ? gt`Relaunch Kilne Dev to load the LiveKit Realtime runtime.`
       : liveKitError
         ? liveKitError.message
         : namedGeminiConnected
-          ? "Connected to t3-superbot-local (Gemini Live) over LiveKit."
+          ? gt`Connected to t3-superbot-local (Gemini Live) over LiveKit.`
           : liveKitConnected
-            ? "Realtime voice is routed through LiveKit on this environment."
+            ? gt`Realtime voice is routed through LiveKit on this environment.`
             : namedTalkSupported && config.enabled && liveKitCredsConfigured && !geminiApiKeySaved
-              ? "Named LiveKit Talk requires a Gemini Live API key in Settings → Voice. Fallback to ElevenLabs, Chirp, or fixtures is disabled."
+              ? gt`Named LiveKit Talk requires a Gemini Live API key in Settings → Voice. Fallback to ElevenLabs, Chirp, or fixtures is disabled.`
               : namedTalkSupported && config.enabled && configured
-                ? "Named LiveKit Talk (t3-superbot-local · Gemini Live) is enabled for this Dev environment. Fallback to ElevenLabs, Chirp, or fixtures is disabled."
+                ? gt`Named LiveKit Talk (t3-superbot-local · Gemini Live) is enabled for this Dev environment. Fallback to ElevenLabs, Chirp, or fixtures is disabled.`
                 : config.enabled && configured
-                  ? "LiveKit + ElevenLabs is the default Realtime voice path. Start Realtime in any chat to connect."
+                  ? gt`LiveKit + ElevenLabs is the default Realtime voice path. Start Realtime in any chat to connect.`
                   : config.enabled && hasAnyConfig
-                    ? "LiveKit is selected, but required settings are missing. Direct fallback is disabled."
+                    ? gt`LiveKit is selected, but required settings are missing. Direct fallback is disabled.`
                     : config.enabled
-                      ? "Add your project URL, API key, and API secret to route Realtime voice through LiveKit by default."
+                      ? gt`Add your project URL, API key, and API secret to route Realtime voice through LiveKit by default.`
                       : configured
-                        ? "LiveKit routing is off. Turn it back on to route Realtime voice through LiveKit."
-                        : "LiveKit routing is off. Add credentials and turn it on to route Realtime voice through LiveKit.";
+                        ? gt`LiveKit routing is off. Turn it back on to route Realtime voice through LiveKit.`
+                        : gt`LiveKit routing is off. Add credentials and turn it on to route Realtime voice through LiveKit.`;
 
   const geminiKeyDescription = geminiApiKeyIsRef
-    ? "Linked to a secret source in Settings → Secrets. Remove or switch to Value to store directly in T3 secure storage."
+    ? gt`Linked to a secret source in Settings → Secrets. Remove or switch to Value to store directly in Kilne secure storage.`
     : geminiApiKeySaved
-      ? "Saved in T3 secure storage on this environment and never shown again. Enter a new key to rotate, or remove it."
-      : "Required for Named LiveKit Talk (Gemini Live). Stored securely on this environment and never shown again, or optionally linked to a secret source in Settings → Secrets.";
+      ? gt`Saved in Kilne secure storage on this environment and never shown again. Enter a new key to rotate, or remove it.`
+      : gt`Required for Named LiveKit Talk (Gemini Live). Stored securely on this environment and never shown again, or optionally linked to a secret source in Settings → Secrets.`;
 
   return (
     <div id="livekit-voice-section">
       <SettingsRow
-        title="LiveKit Realtime"
+        title={gt`LiveKit Realtime`}
         description={
           namedTalkSupported
-            ? "Routes Talk over LiveKit to t3-superbot-local (Gemini Live) for any authorized Dev chat. Fallback to ElevenLabs, Chirp, or fixtures is disabled."
-            : "Default Realtime voice transport once configured. Routes voice audio through your hosted LiveKit Cloud project with ElevenLabs; turn off to use direct ElevenLabs instead."
+            ? gt`Routes Talk over LiveKit to t3-superbot-local (Gemini Live) for any authorized Dev chat. Fallback to ElevenLabs, Chirp, or fixtures is disabled.`
+            : gt`Default Realtime voice transport once configured. Routes voice audio through your hosted LiveKit Cloud project with ElevenLabs; turn off to use direct ElevenLabs instead.`
         }
         control={
           <div className="flex flex-col items-end gap-2 text-right text-sm">
             <Switch
-              aria-label="Use LiveKit Realtime"
+              aria-label={gt`Use LiveKit Realtime`}
               checked={config.enabled}
               disabled={!writable}
               onCheckedChange={(enabled) => {
@@ -145,21 +147,29 @@ export function LiveKitVoiceSettings({
               }}
             />
             <div>
-              <p>Configuration · {configured ? "Configured" : "Not configured"}</p>
-              <p>Connection · {connectionStatus}</p>
+              <p>
+                <T>
+                  Configuration · <Var>{configured ? gt`Configured` : gt`Not configured`}</Var>
+                </T>
+              </p>
+              <p>
+                <T>
+                  Connection · <Var>{connectionStatus}</Var>
+                </T>
+              </p>
               <p className="text-muted-foreground">{statusDetail}</p>
             </div>
           </div>
         }
       />
       <SettingsRow
-        title="LiveKit project URL"
-        description="Use the secure WebSocket URL shown in the LiveKit Cloud project, or link a secret reference."
+        title={gt`LiveKit project URL`}
+        description={gt`Use the secure WebSocket URL shown in the LiveKit Cloud project, or link a secret reference.`}
         control={
           projectUrlIsRef ? (
             <div className="flex min-w-0 max-w-80 items-start gap-1.5">
               <SecretSourceInput
-                aria-label="LiveKit project URL"
+                aria-label={gt`LiveKit project URL`}
                 size="sm"
                 value={config.projectUrl}
                 sources={sources}
@@ -185,7 +195,7 @@ export function LiveKitVoiceSettings({
                 type="button"
                 size="xs"
                 variant="ghost-destructive"
-                aria-label="Remove LiveKit project URL"
+                aria-label={gt`Remove LiveKit project URL`}
                 disabled={!writable}
                 onClick={() => {
                   if (!writable) return;
@@ -193,14 +203,14 @@ export function LiveKitVoiceSettings({
                   update({ liveKitVoice: { projectUrl: "" } });
                 }}
               >
-                Remove
+                <T>Remove</T>
               </Button>
             </div>
           ) : (
             <div>
               <DraftInput
                 size="sm"
-                aria-label="LiveKit project URL"
+                aria-label={gt`LiveKit project URL`}
                 aria-invalid={invalidUrl !== null}
                 value={
                   invalidUrl ?? (typeof config.projectUrl === "string" ? config.projectUrl : "")
@@ -221,7 +231,7 @@ export function LiveKitVoiceSettings({
               />
               {invalidUrl !== null ? (
                 <p className="text-2xs text-destructive">
-                  Enter a LiveKit Cloud URL such as wss://project.livekit.cloud.
+                  <T>Enter a LiveKit Cloud URL such as wss://project.livekit.cloud.</T>
                 </p>
               ) : null}
             </div>
@@ -232,14 +242,14 @@ export function LiveKitVoiceSettings({
         [
           {
             field: "apiKey" as const,
-            label: "LiveKit API key",
+            label: gt`LiveKit API key`,
             saved: apiKeySaved,
             draft: apiKeyDraft,
             setDraft: setApiKeyDraft,
           },
           {
             field: "apiSecret" as const,
-            label: "LiveKit API secret",
+            label: gt`LiveKit API secret`,
             saved: apiSecretSaved,
             draft: apiSecretDraft,
             setDraft: setApiSecretDraft,
@@ -252,7 +262,7 @@ export function LiveKitVoiceSettings({
           <SettingsRow
             key={field}
             title={label}
-            description="Saved on this environment and never shown again, or linked to a secret source in Settings → Secrets."
+            description={gt`Saved on this environment and never shown again, or linked to a secret source in Settings → Secrets.`}
             control={
               <div className="flex min-w-0 max-w-80 items-start gap-1.5">
                 <SecretSourceInput
@@ -278,7 +288,7 @@ export function LiveKitVoiceSettings({
                     type="button"
                     size="xs"
                     variant="ghost-destructive"
-                    aria-label={`Remove ${label}`}
+                    aria-label={gt`Remove ${{ label }}`}
                     disabled={!writable}
                     onClick={() => {
                       setDraft("");
@@ -286,7 +296,7 @@ export function LiveKitVoiceSettings({
                       update({ liveKitVoice: { [field]: "" } });
                     }}
                   >
-                    Remove
+                    <T>Remove</T>
                   </Button>
                 ) : null}
               </div>
@@ -295,13 +305,13 @@ export function LiveKitVoiceSettings({
         );
       })}
       <SettingsRow
-        title="Gemini Live API key"
+        title={gt`Gemini Live API key`}
         description={geminiKeyDescription}
         control={
           <div className="flex min-w-0 max-w-80 flex-col gap-1">
             <div className="flex min-w-0 items-start gap-1.5">
               <SecretSourceInput
-                aria-label="Gemini Live API key"
+                aria-label={gt`Gemini Live API key`}
                 aria-invalid={invalidGeminiKey}
                 size="sm"
                 value={geminiApiKeyIsRef ? config.geminiApiKey : geminiApiKeyDraft}
@@ -335,7 +345,7 @@ export function LiveKitVoiceSettings({
                   type="button"
                   size="xs"
                   variant="ghost-destructive"
-                  aria-label="Remove Gemini Live API key"
+                  aria-label={gt`Remove Gemini Live API key`}
                   disabled={!writable}
                   onClick={() => {
                     setInvalidGeminiKey(false);
@@ -344,21 +354,21 @@ export function LiveKitVoiceSettings({
                     update({ liveKitVoice: { geminiApiKey: "" } });
                   }}
                 >
-                  Remove
+                  <T>Remove</T>
                 </Button>
               ) : null}
             </div>
             {invalidGeminiKey ? (
               <p className="text-2xs text-destructive">
-                Enter a valid Gemini Live API key (AIza… or AQ.…), or link a secret source.
+                <T>Enter a valid Gemini Live API key (AIza… or AQ.…), or link a secret source.</T>
               </p>
             ) : null}
           </div>
         }
       />
       <SettingsRow
-        title="Gemini Live voice"
-        description="Voice used by Gemini Live for Kilne speech. Changes apply live on the next reply without reconnecting."
+        title={gt`Gemini Live voice`}
+        description={gt`Voice used by Gemini Live for Kilne speech. Changes apply live on the next reply without reconnecting.`}
         control={
           <Select
             value={config.geminiVoice || DEFAULT_GEMINI_VOICE_VALUE}
@@ -375,7 +385,7 @@ export function LiveKitVoiceSettings({
               update({ liveKitVoice: { geminiVoice: nextVoice } });
             }}
           >
-            <SelectTrigger size="sm" aria-label="Gemini Live voice" className="max-w-56">
+            <SelectTrigger size="sm" aria-label={gt`Gemini Live voice`} className="max-w-56">
               <SelectValue>
                 {config.geminiVoice
                   ? (() => {
@@ -384,11 +394,13 @@ export function LiveKitVoiceSettings({
                       );
                       return entry ? `${entry.name} · ${entry.style}` : config.geminiVoice;
                     })()
-                  : "Default (Puck)"}
+                  : gt`Default (Puck)`}
               </SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
-              <SelectItem value={DEFAULT_GEMINI_VOICE_VALUE}>Default (Puck)</SelectItem>
+              <SelectItem value={DEFAULT_GEMINI_VOICE_VALUE}>
+                <T>Default (Puck)</T>
+              </SelectItem>
               {GEMINI_LIVE_VOICES.map((voice) => (
                 <SelectItem key={voice.name} value={voice.name}>
                   {voice.name} · {voice.style}

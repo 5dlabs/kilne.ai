@@ -1,6 +1,9 @@
 import { formatRelativeTimeCompact } from "@t3tools/client-runtime/voice-conversation";
 import type { OrchestrationV2ConversationMessage, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { msg } from "gt-react-native";
+
+import { m } from "../../i18n/messages";
 
 export type SuperbotDialogueMode = "superbot" | "task";
 
@@ -65,7 +68,7 @@ export function formatDialogueMessageText(
     .trim();
   if (cleaned.length > 0) return cleaned;
   if (message.notification?.summary) return message.notification.summary.trim();
-  if (message.streaming) return "Thinking…";
+  if (message.streaming) return m(msg("Thinking…"));
   return "";
 }
 
@@ -84,16 +87,17 @@ function classifyDialogueAuthor(input: {
       authorKind: "system",
       authorLabel: message.delegatedCompletion
         ? mode === "superbot"
-          ? "Task update"
-          : "Delegated update"
-        : "System",
+          ? m(msg("Task update"))
+          : m(msg("Delegated update"))
+        : m(msg("System")),
     };
   }
 
   if (message.role === "assistant") {
     return {
       authorKind: "assistant",
-      authorLabel: mode === "superbot" ? "Kilne" : "Task reply",
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
+      authorLabel: mode === "superbot" ? "Kilne" : m(msg("Task reply")),
     };
   }
 
@@ -105,7 +109,7 @@ function classifyDialogueAuthor(input: {
     if (matchesSuperbot) {
       return {
         authorKind: "superbot_delegated",
-        authorLabel: "Kilne · delegated",
+        authorLabel: m(msg`Kilne · delegated`),
       };
     }
     const isDelegatedByAgent =
@@ -116,14 +120,16 @@ function classifyDialogueAuthor(input: {
       const linkedTitle = message.linkedSender?.title?.trim();
       return {
         authorKind: "delegated",
-        authorLabel: linkedTitle ? `Delegated · ${linkedTitle}` : "Delegated",
+        authorLabel: linkedTitle
+          ? m(msg`Delegated · ${{ title: linkedTitle }}`)
+          : m(msg("Delegated")),
       };
     }
   }
 
   return {
     authorKind: "user",
-    authorLabel: "You",
+    authorLabel: m(msg("You")),
   };
 }
 

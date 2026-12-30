@@ -1,7 +1,12 @@
 import { ThreadId } from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
 import { PlusIcon, ArrowUpIcon, XIcon } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import type { ComposerFileAttachment, ComposerImageAttachment } from "../../composerDraftStore";
+import {
+  DraftId,
+  type ComposerFileAttachment,
+  type ComposerImageAttachment,
+} from "../../composerDraftStore";
 import { releaseDraftAttachment } from "../../lib/attachmentUploadQueue";
 import { randomUUID } from "../../lib/utils";
 import { shouldHandleComposerAttachmentPaste } from "../chat/composerAttachmentFiles";
@@ -40,6 +45,7 @@ export function SuperbotAttachmentComposer(props: {
   disabled: boolean;
   allowAttachments: boolean;
 }) {
+  const gt = useGT();
   const [draftId] = useState(() => ThreadId.make(randomUUID()));
   const attachmentTargetKey = `superbot-popout:${draftId}`;
   const preparing = usePreparingComposerImages(attachmentTargetKey);
@@ -95,6 +101,7 @@ export function SuperbotAttachmentComposer(props: {
     projectSelectionRequired: false,
     questionAttachmentTarget: null,
     attachmentTargetKey,
+    attachmentDraftTarget: DraftId.make(attachmentTargetKey),
     fileStagingLimit: props.fileStagingLimit,
     promptRef,
     composerImagesRef,
@@ -111,10 +118,18 @@ export function SuperbotAttachmentComposer(props: {
     addComposerImage: (image) => addImages([image]),
     addComposerImagesToDraft: addImages,
     addComposerFilesToDraft: (files) => {
-      if (!mounted.current) return [];
-      composerFilesRef.current.push(...files);
+      if (!mounted.current) return { addedIds: [], committedIds: [] };
+      const existingIds = new Set(composerFilesRef.current.map((file) => file.id));
+      const addedIds: string[] = [];
+      for (const file of files) {
+        if (!existingIds.has(file.id)) {
+          existingIds.add(file.id);
+          composerFilesRef.current.push(file);
+          addedIds.push(file.id);
+        }
+      }
       refresh();
-      return files.map((file) => file.id);
+      return { addedIds, committedIds: addedIds };
     },
     removeComposerImageFromDraft: remove,
     insertAttachmentReferences: () => false,
@@ -149,7 +164,7 @@ export function SuperbotAttachmentComposer(props: {
       }
     } catch (cause) {
       if (mounted.current)
-        setError(cause instanceof Error ? cause.message : "Could not send message to Kilne.");
+        setError(cause instanceof Error ? cause.message : gt`Could not send message to Kilne.`);
     }
     sendingRef.current = false;
     if (mounted.current) setSending(false);
@@ -164,7 +179,7 @@ export function SuperbotAttachmentComposer(props: {
 
   return (
     <form
-      aria-label="Kilne message composer"
+      aria-label={gt`Kilne message composer`}
       data-slot="superbot-composer-bar"
       className="shrink-0 rounded-2xl px-2 py-1.5"
       onSubmit={(event) => {
@@ -182,7 +197,7 @@ export function SuperbotAttachmentComposer(props: {
       }}
     >
       {(attachments.length > 0 || preparing.length > 0) && (
-        <ul aria-label="Attachments" className="mb-2 flex flex-wrap gap-1.5">
+        <ul aria-label={gt`Attachments`} className="mb-2 flex flex-wrap gap-1.5">
           {attachments.map((attachment) => (
             <li
               key={attachment.id}
@@ -198,7 +213,7 @@ export function SuperbotAttachmentComposer(props: {
                 variant="ghost"
                 size="icon-xs"
                 data-slot="superbot-attachment-remove"
-                aria-label={`Remove ${attachment.name}`}
+                aria-label={gt`Remove ${{ name: attachment.name }}`}
                 disabled={sending}
                 onClick={() => remove(attachment.id)}
               >
@@ -208,7 +223,7 @@ export function SuperbotAttachmentComposer(props: {
           ))}
           {preparing.length > 0 && (
             <li data-slot="superbot-attachment-status" className="text-xs" role="status">
-              Preparing attachments…
+              <T>Preparing attachments…</T>
             </li>
           )}
         </ul>
@@ -224,7 +239,7 @@ export function SuperbotAttachmentComposer(props: {
           multiple
           hidden
           ref={input}
-          aria-label="Choose files for Kilne"
+          aria-label={gt`Choose files for Kilne`}
           onChange={(event) => {
             add(Array.from(event.currentTarget.files ?? []));
             event.currentTarget.value = "";
@@ -234,7 +249,7 @@ export function SuperbotAttachmentComposer(props: {
           type="button"
           variant="ghost"
           size="icon-sm"
-          aria-label="Attach files"
+          aria-label={gt`Attach files`}
           disabled={props.disabled || sending || !props.allowAttachments}
           onClick={() => input.current?.click()}
           data-slot="superbot-icon-button"
@@ -242,10 +257,10 @@ export function SuperbotAttachmentComposer(props: {
           <PlusIcon className="size-4" aria-hidden="true" />
         </Button>
         <input
-          aria-label="Send a text message to Kilne"
+          aria-label={gt`Send a text message to Kilne`}
           data-slot="superbot-composer-input"
           className="min-w-0 flex-1 px-1 text-sm focus:outline-none"
-          placeholder="Message Kilne…"
+          placeholder={gt`Message Kilne…`}
           value={draft}
           disabled={props.disabled || sending}
           onChange={(event) => {
@@ -269,7 +284,7 @@ export function SuperbotAttachmentComposer(props: {
         <Button
           type="submit"
           size="icon-sm"
-          aria-label="Send message"
+          aria-label={gt`Send message`}
           data-slot="superbot-send-button"
           disabled={sendDisabled}
         >

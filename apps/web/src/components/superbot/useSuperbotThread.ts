@@ -14,8 +14,10 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 import { useClientSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { m } from "../../i18n/messages";
 import { randomUUID } from "../../lib/utils";
 import { resolveProjectDefaultProviderModelSelection } from "../../providerInstances";
 import {
@@ -245,7 +247,7 @@ export function useSuperbotThread(input: {
   const ensureSuperbotThread = async (): Promise<ThreadId | null> => {
     if (conversationThreadId !== null) return conversationThreadId;
     if (environmentId === null || scopeKey === null || !canOperate || serverSettings === null) {
-      onError?.("Connect to an environment before starting a Kilne conversation.");
+      onError?.(m(msg("Connect to an environment before starting a Kilne conversation.")));
       return null;
     }
 
@@ -264,7 +266,7 @@ export function useSuperbotThread(input: {
         }
       }
       if (hostProjectId === null) {
-        onError?.("Create or open a workspace before starting a Kilne conversation.");
+        onError?.(m(msg("Create or open a workspace before starting a Kilne conversation.")));
         return null;
       }
       const envProviders =
@@ -275,7 +277,7 @@ export function useSuperbotThread(input: {
         serverSettings.fallbackModelSelection ??
         resolveProjectDefaultProviderModelSelection(envProviders, serverSettings, hostProjectId);
       if (modelSelection === null) {
-        onError?.("Configure a default model before starting a Kilne conversation.");
+        onError?.(m(msg("Configure a default model before starting a Kilne conversation.")));
         return null;
       }
       const projectTitle =
@@ -305,7 +307,7 @@ export function useSuperbotThread(input: {
         onError?.(
           failure instanceof Error && failure.message.trim().length > 0
             ? failure.message
-            : "Could not create the Kilne conversation thread.",
+            : m(msg("Could not create the Kilne conversation thread.")),
         );
         return null;
       }
@@ -335,7 +337,7 @@ export function useSuperbotThread(input: {
     if (environmentId === null || scopeKey === null || !canOperate || serverSettings === null) {
       return {
         ok: false,
-        message: "Connect to an environment before starting a Kilne conversation.",
+        message: m(msg("Connect to an environment before starting a Kilne conversation.")),
       };
     }
     const existingPromise = provisioningByScope.get(scopeKey);
@@ -343,7 +345,7 @@ export function useSuperbotThread(input: {
       const resolved = await existingPromise;
       return resolved !== null
         ? { ok: true, threadId: resolved }
-        : { ok: false, message: "Could not create the Kilne conversation thread." };
+        : { ok: false, message: m(msg("Could not create the Kilne conversation thread.")) };
     }
     const created = await ensureSuperbotThread();
     if (created !== null) {
@@ -351,14 +353,14 @@ export function useSuperbotThread(input: {
     }
     return {
       ok: false,
-      message: "Could not create the Kilne conversation thread.",
+      message: m(msg("Could not create the Kilne conversation thread.")),
     };
   };
 
   const elevenLabs = serverSettings?.elevenLabs;
   const voiceBlocker =
     environmentId === null
-      ? "Connect to an environment to start a voice conversation."
+      ? m(msg("Connect to an environment to start a voice conversation."))
       : realtimeSupported || namedTalkSupported
         ? realtimeChatVoiceBlocker({
             realtimeSupported: realtimeSupported || namedTalkSupported,
@@ -391,7 +393,7 @@ export function useSuperbotThread(input: {
       options && "blockerOverride" in options ? options.blockerOverride : voiceBlocker;
     if (effectiveBlocker !== undefined || environmentId === null || prepared === null || !grant) {
       const reason =
-        effectiveBlocker ?? "Set up voice conversation in Settings before starting Talk.";
+        effectiveBlocker ?? m(msg("Set up voice conversation in Settings before starting Talk."));
       options?.onBlocked?.(reason);
       onError?.(reason);
       return false;

@@ -1,3 +1,6 @@
+import { msg } from "gt-react-native";
+
+import { m } from "../../i18n/messages";
 import type { EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
@@ -26,9 +29,9 @@ export function superbotSendBlock(input: {
   readonly connection: EnvironmentConnectionPresentation;
   readonly canOperate: boolean;
 }): string | null {
-  if (!input.canOperate) return "This device cannot start turns on that environment.";
-  if (input.connection.phase !== "connected") return "The environment is not connected.";
-  if (input.text.trim().length === 0 && !input.hasAttachments) return "Type a message.";
+  if (!input.canOperate) return m(msg("This device cannot start turns on that environment."));
+  if (input.connection.phase !== "connected") return m(msg("The environment is not connected."));
+  if (input.text.trim().length === 0 && !input.hasAttachments) return m(msg("Type a message."));
   return null;
 }
 

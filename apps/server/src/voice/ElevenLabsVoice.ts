@@ -116,6 +116,9 @@ const open = Effect.fn("ElevenLabsVoice.open")(function* (
   const writer = yield* socket.writer;
   // Acquiring the reader opens the connection, so a refused handshake fails the conversation here.
   const reader = yield* socket.reader.pipe(
+    Effect.tapError((cause) =>
+      Effect.logDebug("ElevenLabs WebSocket handshake failed", { reason: cause._tag }),
+    ),
     Effect.mapError(() => new VoiceSessionError({ reason: "unavailable" })),
   );
   return {

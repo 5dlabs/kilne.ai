@@ -30,10 +30,13 @@ it.effect("fails a turn whose only reply is OpenClaw's interruption notice", () 
       reply("s1", "has no usable profiles."),
     ]);
     assert.deepStrictEqual(failure, {
-      class: "provider_error",
-      message: "Explicit auth order for openai has no usable profiles.",
-      code: "openclaw_interruption",
-      retryable: null,
+      failure: {
+        class: "provider_error",
+        message: "Explicit auth order for openai has no usable profiles.",
+        code: "openclaw_interruption",
+        retryable: null,
+      },
+      threadDisposition: "reusable",
     });
   }),
 );
