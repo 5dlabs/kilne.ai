@@ -81,12 +81,55 @@ const modelDefinitions = vi.hoisted(() => [
     supportsLanguageDetection: false,
     supportsTranslation: true,
   },
+  {
+    id: "tinyasr-model",
+    name: "TinyASR English, Russian, Ukrainian",
+    description: "tinyasr",
+    size: 16,
+    languages: ["en", "ru", "uk"],
+    accuracy: 0,
+    speed: 0,
+    recommended: false,
+    supportsStreaming: true,
+    supportsLanguageDetection: false,
+    supportsTranslation: false,
+    engine: "tinyasr" as const,
+  },
 ]);
 vi.mock("./native.ts", () => ({
   loadNativeSpeechModel: loadNative,
   listNativeSpeechGpuDevices: vi.fn(async () => [{ id: '["vulkan","gpu-1"]', name: "Test GPU" }]),
 }));
-vi.mock("./model.ts", () => ({
+const tinyAsrRuntime = vi.hoisted(() => ({
+  wasm: { id: "tinyasr/engine", revision: "r", filename: "tinyasr.wasm", size: 1, sha256: "a" },
+  vad: { id: "tinyasr/vad", revision: "r", filename: "silero_vad.onnx.gz", size: 1, sha256: "b" },
+}));
+const tinyAsr = vi.hoisted(() => ({
+  backend: "CPU",
+  engine: "tinyasr" as const,
+  internalVad: true as const,
+  supportsStreaming: true,
+  supportsLongForm: true,
+  supportsTranslation: false,
+  supportsVocabulary: false,
+  languages: ["en", "ru", "uk"] as readonly string[],
+  begin: vi.fn(async (_options?: unknown, _filterSilence?: boolean, _vadPath?: string) => {}),
+  feed: vi.fn(async (_pcm: Float32Array) => ({
+    revision: 1,
+    text: { committed: "privet", tentative: "" } as { committed: string; tentative: string } | null,
+  })),
+  finish: vi.fn(async () => "privet mir"),
+  reset: vi.fn(async () => {}),
+  dispose: vi.fn(async () => {}),
+  transcribe: vi.fn(async (_pcm: Float32Array, _options?: unknown) => ({ text: "privet" })),
+}));
+const loadTinyAsr = vi.hoisted(() =>
+  vi.fn(async (_paths: { wasmPath: string; modelPath: string; vadPath: string }) => tinyAsr),
+);
+vi.mock("./tinyasr.ts", () => ({ loadTinyAsrModelFiles: loadTinyAsr }));
+vi.mock("./model.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./model.ts")>()),
+  TINYASR_RUNTIME: tinyAsrRuntime,
   DEFAULT_SPEECH_MODEL_ID: "test-model",
   SPEECH_MODELS: modelDefinitions,
   getSpeechModel: (modelId: string) => modelDefinitions.find((model) => model.id === modelId),
@@ -129,7 +172,61 @@ beforeEach(() => {
   readyModels.clear();
   readyModels.add("test-model");
   readyModels.add("fallback-model");
+  loadTinyAsr.mockClear();
 });
+
+it.effect("runs TinyASR packs on their own engine, runtime files and VAD", () =>
+  Effect.gen(function* () {
+    const speech = yield* SpeechService.SpeechService;
+    readyModels.add("tinyasr-model");
+    const state = (models: { models: ReadonlyArray<{ id: string; state: string }> }) =>
+      models.models.find((model) => model.id === "tinyasr-model")?.state;
+    // The language pack alone is not installed until the engine and VAD are verified too.
+    expect(state(yield* speech.selectModel("tinyasr-model"))).toBe("downloadable");
+    const missing = yield* Effect.result(
+      speech.transcribe(pcm(), DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS),
+    );
+    expect(Result.isFailure(missing)).toBe(true);
+    expect(loadTinyAsr).not.toHaveBeenCalled();
+
+    download.mockClear();
+    yield* speech.downloadModel("tinyasr-model");
+    expect(download.mock.calls.map(([file]) => file.id).sort()).toEqual([
+      "tinyasr-model",
+      "tinyasr/engine",
+      "tinyasr/vad",
+    ]);
+    expect(download.mock.calls.some(([file]) => file.id === SILERO_VAD.id)).toBe(false);
+
+    readyModels.add("tinyasr/engine");
+    readyModels.add("tinyasr/vad");
+    expect(state(yield* speech.models(false))).toBe("installed");
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const stream = yield* speech.startStream({
+          ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+          speechLanguage: "ru",
+          speechSilenceFiltering: true,
+        });
+        // TinyASR filters silence itself, so no transcribe.cpp Silero path is passed.
+        expect(tinyAsr.begin).toHaveBeenLastCalledWith(
+          { timestamps: "none", language: "ru" },
+          true,
+          undefined,
+        );
+        yield* stream.feed(pcm());
+        expect(yield* stream.finish).toBe("privet mir");
+      }),
+    );
+    expect(loadTinyAsr).toHaveBeenCalledTimes(1);
+    expect(loadTinyAsr).toHaveBeenLastCalledWith({
+      wasmPath: "test.gguf",
+      modelPath: "test.gguf",
+      vadPath: "test.gguf",
+    });
+    expect(loadNative).not.toHaveBeenCalled();
+  }).pipe(Effect.provide(layer)),
+);
 
 it("decodes a pooled Node Buffer without reading adjacent bytes", () => {
   const pool = Buffer.allocUnsafe(64);
