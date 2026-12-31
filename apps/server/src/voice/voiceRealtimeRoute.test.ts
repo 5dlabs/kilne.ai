@@ -143,6 +143,15 @@ const noSecretProviders = SecretResolver.layer({
   secretProviders: Effect.succeed({}),
 }).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer)));
 
+// Exercise the route's batching and vault access decisions without opening a real vault.
+const withVaultRead = (read: SecretResolver.SecretResolver["Service"]["read"]) =>
+  Layer.effect(
+    SecretResolver.SecretResolver,
+    Effect.map(SecretResolver.SecretResolver, (resolver) =>
+      SecretResolver.SecretResolver.of({ ...resolver, read }),
+    ),
+  ).pipe(Layer.provide(noSecretProviders));
+
 it.live(
   "sends a spoken turn to the chat as the user's own message and returns that chat's reply, also after a reconnect",
   () => {
@@ -386,20 +395,19 @@ it.live(
                 scopes: AuthStandardClientScopes,
               }),
           }),
-          Layer.mock(SecretResolver.SecretResolver)({
-            read: (refs) =>
-              Effect.sync(() => {
-                secretReads.push(
-                  refs.map((ref) => ({ provider: ref.provider, reference: ref.reference })),
-                );
-                return refs.map((ref) => {
-                  if (ref.reference.endsWith("/eleven")) return "eleven-secret-key";
-                  if (ref.reference.endsWith("/apiKey")) return "LK_API_KEY";
-                  if (ref.reference.endsWith("/apiSecret")) return "LK_API_SECRET";
-                  return undefined;
-                });
-              }),
-          }),
+          withVaultRead((refs) =>
+            Effect.sync(() => {
+              secretReads.push(
+                refs.map((ref) => ({ provider: ref.provider, reference: ref.reference })),
+              );
+              return refs.map((ref) => {
+                if (ref.reference.endsWith("/eleven")) return "eleven-secret-key";
+                if (ref.reference.endsWith("/apiKey")) return "LK_API_KEY";
+                if (ref.reference.endsWith("/apiSecret")) return "LK_API_SECRET";
+                return undefined;
+              });
+            }),
+          ),
           ServerSettings.layerTest({
             elevenLabs: {
               apiKey: { provider: providerId, reference: "op://Work/Voice/eleven" },
@@ -811,15 +819,14 @@ it.live(
               scopes: AuthStandardClientScopes,
             }),
         }),
-        Layer.mock(SecretResolver.SecretResolver)({
-          read: (refs) =>
-            Effect.sync(() => {
-              secretReads.push(
-                refs.map((ref) => ({ provider: ref.provider, reference: ref.reference })),
-              );
-              return readResult;
-            }),
-        }),
+        withVaultRead((refs) =>
+          Effect.sync(() => {
+            secretReads.push(
+              refs.map((ref) => ({ provider: ref.provider, reference: ref.reference })),
+            );
+            return readResult;
+          }),
+        ),
         ServerSettings.layerTest({
           elevenLabs: { apiKey: "fixture-eleven-literal", voiceId: "VoiceFixture01" },
           liveKitVoice,
@@ -2444,7 +2451,7 @@ it.live(
                   scopes: AuthStandardClientScopes,
                 }),
             }),
-            Layer.mock(SecretResolver.SecretResolver)({ read: secretResolverRead }),
+            withVaultRead(secretResolverRead),
             Layer.succeed(ServerSettings.ServerSettingsService, serverSettings),
             Layer.succeed(HttpClient.HttpClient, HttpClient.make(mint)),
             Layer.mock(ThreadManagement.ThreadManagementService)({
@@ -2606,7 +2613,7 @@ it.live(
                   scopes: AuthStandardClientScopes,
                 }),
             }),
-            Layer.mock(SecretResolver.SecretResolver)({ read: resolverRead }),
+            withVaultRead(resolverRead),
             ServerSettings.layerTest({
               elevenLabs: {
                 ...DEFAULT_SERVER_SETTINGS.elevenLabs,

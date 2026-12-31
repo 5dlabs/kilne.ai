@@ -1,3 +1,4 @@
+import { seedSuperbotProject, superbotProjects } from "./SuperbotProjects.testkit.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -23,9 +24,7 @@ import {
 import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import { type OrchestrationV2ProviderTurn } from "@t3tools/contracts/orchestrationV2";
 import { withMessageSenderNote } from "@t3tools/contracts/orchestrationV2";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -35,31 +34,17 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
-import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
-import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
-import * as ProjectService from "../project/ProjectService.ts";
-import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
-import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
-import * as DocumentText from "../provider/DocumentText.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as TerminalManager from "../terminal/Manager.ts";
-import * as TextGeneration from "../textGeneration/TextGeneration.ts";
-import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VoiceSessionService from "../voice/VoiceSessionService.ts";
-import { VoiceSpeechProvider } from "../voice/VoiceSpeechProvider.ts";
+import * as ElevenLabsVoice from "../voice/ElevenLabsVoice.ts";
 import * as VoiceWatch from "../voice/VoiceWatch.ts";
-import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as SuperbotDelegationRelay from "./SuperbotDelegationRelay.ts";
 import {
@@ -425,28 +410,6 @@ describe("SuperbotTaskRouting shared server entry-point integration", () => {
               getDescriptor: Effect.die("unused"),
             }),
           );
-          const projectRecord = {
-            id: projectId,
-            title: "monorepo",
-            name: "monorepo",
-            workspaceRoot: cwd,
-            defaultModelSelection: MODEL_SELECTION,
-            scripts: [],
-            createdAt: "2026-01-01T00:00:00.000Z",
-            updatedAt: "2026-01-01T00:00:00.000Z",
-          };
-          const projectStoreLayer = Layer.succeed(ProjectStore.ProjectStoreV2, {
-            getShell: (id: ProjectId) =>
-              Effect.succeed(
-                id === projectId ? Option.some(projectRecord as never) : Option.none(),
-              ),
-          } as unknown as ProjectStore.ProjectStoreV2["Service"]);
-          const projectServiceLayer = Layer.mock(ProjectService.ProjectService)({
-            getById: (id: ProjectId) =>
-              Effect.succeed(
-                id === projectId ? Option.some(projectRecord as never) : Option.none(),
-              ),
-          });
           const adaptersLayer = ProviderAdapterRegistry.layerFromAdapters([controlled.adapter]);
           const receiptsLayer = CommandReceiptStore.layer.pipe(Layer.provide(databaseLayer));
           const projectionLayer = ProjectionStore.layer.pipe(Layer.provide(databaseLayer));
@@ -455,39 +418,21 @@ describe("SuperbotTaskRouting shared server entry-point integration", () => {
             adaptersLayer,
             { databaseLayer, runEffectWorker: true, serverSettingsLayer: settingsLayer },
           );
-          const baseLayer = Layer.mergeAll(
-            DocumentText.layer,
-            IdAllocator.layer,
-            ServerConfig.ServerConfig.layerTest(cwd, { prefix: "t3-superbot-routing-cfg-" }),
-            databaseLayer,
-            settingsLayer,
-            envLayer,
-            projectStoreLayer,
-            projectServiceLayer,
-            projectionLayer,
-            receiptsLayer,
-            harnessLayer,
-            Layer.mock(GitVcsDriver.GitVcsDriver)({}),
-            Layer.mock(GitWorkflow.GitWorkflowService)({
-              currentBranch: () => Effect.succeed(null),
-            }),
-            WorktreeSetupTracker.layer,
-            Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({
-              get: () => Effect.succeed(null),
-            }),
-            Layer.mock(TerminalManager.TerminalManager)({}),
-            Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
-            Layer.mock(ProviderRegistry.ProviderRegistry)({
-              getProviders: Effect.succeed([]),
-            }),
-            Layer.mock(TextGeneration.TextGeneration)({}),
-            Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-              namedProjectsRoot: cwd,
-              folderForThread: () => Effect.succeedNone,
-            }),
-            Layer.mock(CheckpointStore.CheckpointStore)({}),
-            Layer.mock(TaskFolders.TaskFolders)({}),
-          ).pipe(Layer.provideMerge(NodeServices.layer), Layer.provideMerge(NodeCrypto.layer));
+          const baseLayer = superbotProjects.pipe(
+            Layer.provideMerge(
+              Layer.mergeAll(
+                ServerConfig.ServerConfig.layerTest(cwd, { prefix: "t3-superbot-routing-cfg-" }),
+                databaseLayer,
+                settingsLayer,
+                envLayer,
+                projectionLayer,
+                receiptsLayer,
+                harnessLayer,
+              ),
+            ),
+            Layer.provideMerge(NodeServices.layer),
+            Layer.provideMerge(NodeCrypto.layer),
+          );
           const threadManagementLayer = ThreadManagementService.layer.pipe(
             Layer.provideMerge(baseLayer),
           );
@@ -499,8 +444,7 @@ describe("SuperbotTaskRouting shared server entry-point integration", () => {
           );
           const voiceWatchLayer = VoiceWatch.layer.pipe(Layer.provideMerge(relayLayer));
           const voiceSessionLayer = VoiceSessionService.layer.pipe(
-            Layer.provide(Layer.mock(VoiceSpeechProvider)({})),
-            Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
+            Layer.provide(ElevenLabsVoice.layer),
             Layer.provideMerge(voiceWatchLayer),
           );
 
@@ -513,6 +457,7 @@ describe("SuperbotTaskRouting shared server entry-point integration", () => {
             const eventSink = yield* EventSink.EventSinkV2;
             const projections = yield* ProjectionStore.ProjectionStoreV2;
 
+            yield* seedSuperbotProject(projectId, cwd, MODEL_SELECTION);
             yield* settings.updateSettings({
               superbotThreadId: superThreadId,
               voiceRouterThreadId: legacyVoiceRouterId,

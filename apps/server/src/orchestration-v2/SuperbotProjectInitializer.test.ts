@@ -10,15 +10,9 @@ import { type OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrat
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as SqlClient from "effect/sql/SqlClient";
 import { describe, expect } from "vite-plus/test";
 
-import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as Orchestrator from "./Orchestrator.ts";
-import * as ProjectionStore from "./ProjectionStore.ts";
 import * as SuperbotProjectInitializer from "./SuperbotProjectInitializer.ts";
 
 describe("SuperbotProjectInitializer", () => {
@@ -37,43 +31,20 @@ describe("SuperbotProjectInitializer", () => {
           },
         };
 
-        const testLayer = SuperbotProjectInitializer.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.mock(Orchestrator.OrchestratorV2)({
-                dispatch: (command) =>
-                  Effect.sync(() => {
-                    dispatched.push(command);
-                  }) as never,
+        const handle = SuperbotProjectInitializer.makeProjectCreatedHandler({
+          dispatch: (command) => Effect.sync(() => dispatched.push(command)),
+          getProviders: Effect.succeed([]),
+          getThread: () => Effect.succeed(null),
+          settings: {
+            getSettings: Effect.sync(() => currentSettings),
+            updateSettings: (patch) =>
+              Effect.sync(() => {
+                settingPatches.push(patch);
+                currentSettings = applyServerSettingsPatch(currentSettings, patch);
+                return currentSettings;
               }),
-              Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({
-                eventLogId: "test",
-                holdsCursor: () => true,
-                latestApplicationSequence: Effect.succeed(0),
-              }),
-              Layer.mock(ProjectionStore.ProjectionStoreV2)({
-                getThread: () => Effect.fail("not-found" as never),
-              }),
-              Layer.mock(ServerSettings.ServerSettingsService)({
-                getSettings: Effect.sync(() => currentSettings),
-                updateSettings: (patch) =>
-                  Effect.sync(() => {
-                    settingPatches.push(patch);
-                    currentSettings = applyServerSettingsPatch(currentSettings, patch);
-                    return currentSettings;
-                  }),
-              }),
-              Layer.mock(ProviderRegistry.ProviderRegistry)({
-                getProviders: Effect.succeed([]),
-              }),
-              Layer.succeed(SqlClient.SqlClient, {} as SqlClient.SqlClient),
-            ),
-          ),
-        );
-
-        const initializer = yield* SuperbotProjectInitializer.SuperbotProjectInitializer.pipe(
-          Effect.provide(testLayer),
-        );
+          },
+        });
         const createdEvent: ApplicationStoredEvent = {
           sequence: 1,
           eventId: EventId.make("evt-project-created-1"),
@@ -98,7 +69,7 @@ describe("SuperbotProjectInitializer", () => {
           },
         };
 
-        yield* initializer.handle(createdEvent);
+        yield* handle(createdEvent);
 
         const expectedThreadId = SuperbotProjectInitializer.projectSuperbotThreadId(projectId);
         expect(dispatched).toHaveLength(1);
@@ -128,46 +99,20 @@ describe("SuperbotProjectInitializer", () => {
         const existingThreadId = ThreadId.make("thread-superbot-existing");
         const dispatched: Array<OrchestrationV2ServerCommand> = [];
 
-        const testLayer = SuperbotProjectInitializer.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.mock(Orchestrator.OrchestratorV2)({
-                dispatch: (command) =>
-                  Effect.sync(() => {
-                    dispatched.push(command);
-                  }) as never,
+        const handle = SuperbotProjectInitializer.makeProjectCreatedHandler({
+          dispatch: (command) => Effect.sync(() => dispatched.push(command)),
+          getProviders: Effect.succeed([]),
+          getThread: (id) =>
+            Effect.succeed(id === existingThreadId ? { deletedAt: null, archivedAt: null } : null),
+          settings: yield* ServerSettings.ServerSettingsService.pipe(
+            Effect.provide(
+              ServerSettings.layerTest({
+                superbotThreadIdsByProject: { [projectId]: existingThreadId },
               }),
-              Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({
-                eventLogId: "test",
-                holdsCursor: () => true,
-                latestApplicationSequence: Effect.succeed(0),
-              }),
-              Layer.mock(ProjectionStore.ProjectionStoreV2)({
-                getThread: () =>
-                  Effect.succeed({
-                    id: existingThreadId,
-                    deletedAt: null,
-                    archivedAt: null,
-                  } as never),
-              }),
-              Layer.mock(ServerSettings.ServerSettingsService)({
-                getSettings: Effect.succeed({
-                  ...DEFAULT_SERVER_SETTINGS,
-                  superbotThreadIdsByProject: { [projectId]: existingThreadId },
-                }),
-              }),
-              Layer.mock(ProviderRegistry.ProviderRegistry)({
-                getProviders: Effect.succeed([]),
-              }),
-              Layer.succeed(SqlClient.SqlClient, {} as SqlClient.SqlClient),
             ),
           ),
-        );
-
-        const initializer = yield* SuperbotProjectInitializer.SuperbotProjectInitializer.pipe(
-          Effect.provide(testLayer),
-        );
-        yield* initializer.handle({
+        });
+        yield* handle({
           sequence: 2,
           eventId: EventId.make("evt-project-created-2"),
           aggregateKind: "project",

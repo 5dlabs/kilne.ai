@@ -1,3 +1,8 @@
+import { seedSuperbotProject, superbotProjects } from "./SuperbotProjects.testkit.ts";
+import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
 import { it, assert } from "@effect/vitest";
 import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import {
@@ -35,20 +40,16 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ProjectService from "../project/ProjectService.ts";
-import * as DocumentText from "../provider/DocumentText.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VoiceWatch from "../voice/VoiceWatch.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as SuperbotDelegationRelay from "./SuperbotDelegationRelay.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
@@ -299,6 +300,37 @@ const awaitThreadProjection = (
     ),
   );
 
+const delegationServices = OrchestratorMcpService.layer.pipe(
+  Layer.provide(Layer.mergeAll(RemoteDelegation.layer, ScheduledTaskService.layer)),
+  Layer.provide(
+    Layer.mergeAll(
+      PeerForwarding.layer,
+      ThreadLaunchService.layer,
+      SecretRequests.layer,
+      Scheduler.layer,
+    ),
+  ),
+  Layer.provideMerge(PeerMcpClient.layer),
+  Layer.provideMerge(PeerLinks.layer),
+  Layer.provideMerge(ServerSecretStore.layer),
+  Layer.provideMerge(superbotProjects),
+);
+
+const environmentLayer = Layer.mergeAll(
+  Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+    getEnvironmentId: Effect.succeed(LOCAL_ENV),
+  }),
+  Layer.succeed(ServerEnvironment.ServerEnvironment, {
+    getEnvironmentId: Effect.succeed(LOCAL_ENV),
+    getDescriptor: Effect.succeed({
+      environmentId: LOCAL_ENV,
+      label: "Superbot test server",
+      platform: { os: "linux", arch: "x64" } as const,
+      serverVersion: "0.0.0-test",
+      capabilities: { repositoryIdentity: true },
+    }),
+  }),
+);
 it.live(
   "delivers delayed inter-thread delegation completions and failures exactly once back to the originating Super Thread across selection changes, duplicate events, and reconnect replay while enforcing permission scope",
   () =>
@@ -313,9 +345,6 @@ it.live(
         });
         const databaseLayer = SqlitePersistence.layerMemory;
         const settingsLayer = ServerSettings.ServerSettingsService.layerTest();
-        const envLayer = Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
-          getEnvironmentId: Effect.succeed(LOCAL_ENV),
-        });
         const adaptersLayer = ProviderAdapterRegistry.layerFromAdapters([controlled.adapter]);
         const receiptsLayer = CommandReceiptStore.layer.pipe(Layer.provide(databaseLayer));
         const projectionLayer = ProjectionStore.layer.pipe(Layer.provide(databaseLayer));
@@ -327,7 +356,7 @@ it.live(
         const orchestrationLayer = Layer.mergeAll(
           databaseLayer,
           settingsLayer,
-          envLayer,
+          environmentLayer,
           projectionLayer,
           receiptsLayer,
           harnessLayer,
@@ -339,25 +368,12 @@ it.live(
           Layer.provideMerge(threadManagementLayer),
         );
         const voiceWatchLayer = VoiceWatch.layer.pipe(Layer.provideMerge(relayLayer));
-        const fullLayer = OrchestratorMcpService.layer.pipe(
-          Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
-          Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+        const fullLayer = delegationServices.pipe(
           Layer.provideMerge(voiceWatchLayer),
-          Layer.provide(
-            Layer.mergeAll(
-              adaptersLayer,
-              Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
-              Layer.mock(ProjectService.ProjectService)({}),
-              Layer.mock(SecretRequests.SecretRequests)({}),
-              Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-              NodeServices.layer,
-              NodeCrypto.layer,
-            ),
-          ),
+          Layer.provide(adaptersLayer),
           Layer.provideMerge(NodeServices.layer),
+          Layer.provideMerge(NodeCrypto.layer),
         );
-
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const settings = yield* ServerSettings.ServerSettingsService;
@@ -758,27 +774,6 @@ it.live(
             voiceAnnounceAllThreads: false,
             voiceWatchedThreadIds: [taskAId, taskBId],
           });
-          const envLayer = Layer.mergeAll(
-            Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
-              getEnvironmentId: Effect.succeed(LOCAL_ENV),
-            }),
-            Layer.succeed(ServerEnvironment.ServerEnvironment, {
-              getEnvironmentId: Effect.succeed(LOCAL_ENV),
-              getDescriptor: Effect.die("unused"),
-            }),
-          );
-          const projectStoreLayer = Layer.succeed(ProjectStore.ProjectStoreV2, {
-            getShell: (id: ProjectId) =>
-              Effect.succeed(
-                id === projectId
-                  ? Option.some({
-                      id: projectId,
-                      name: "monorepo",
-                      workspaceRoot: cwd,
-                    } as never)
-                  : Option.none(),
-              ),
-          } as unknown as ProjectStore.ProjectStoreV2["Service"]);
           const adaptersLayer = ProviderAdapterRegistry.layerFromAdapters([adapter]);
           const receiptsLayer = CommandReceiptStore.layer.pipe(Layer.provide(databaseLayer));
           const projectionLayer = ProjectionStore.layer.pipe(Layer.provide(databaseLayer));
@@ -788,12 +783,10 @@ it.live(
             { databaseLayer, runEffectWorker: true },
           );
           const orchestrationLayer = Layer.mergeAll(
-            DocumentText.layer,
             ServerConfig.ServerConfig.layerTest(cwd, { prefix: "t3-superbot-scratch-cfg-" }),
             databaseLayer,
             settingsLayer,
-            envLayer,
-            projectStoreLayer,
+            environmentLayer,
             projectionLayer,
             receiptsLayer,
             harnessLayer,
@@ -805,23 +798,11 @@ it.live(
             Layer.provideMerge(threadManagementLayer),
           );
           const voiceWatchLayer = VoiceWatch.layer.pipe(Layer.provideMerge(relayLayer));
-          return OrchestratorMcpService.layer.pipe(
-            Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
-            Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+          return delegationServices.pipe(
             Layer.provideMerge(voiceWatchLayer),
-            Layer.provide(
-              Layer.mergeAll(
-                adaptersLayer,
-                Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
-                Layer.mock(ProjectService.ProjectService)({}),
-                Layer.mock(SecretRequests.SecretRequests)({}),
-                Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-                Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-                NodeServices.layer,
-                NodeCrypto.layer,
-              ),
-            ),
+            Layer.provide(adaptersLayer),
             Layer.provideMerge(NodeServices.layer),
+            Layer.provideMerge(NodeCrypto.layer),
           );
         };
 
@@ -838,6 +819,7 @@ it.live(
             const layer = makeScratchServerLayer(controlled.adapter);
 
             yield* Effect.gen(function* () {
+              yield* seedSuperbotProject(projectId, cwd, modelSelection);
               const orchestrator = yield* Orchestrator.OrchestratorV2;
               const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
               const relay = yield* SuperbotDelegationRelay.SuperbotDelegationRelay;
