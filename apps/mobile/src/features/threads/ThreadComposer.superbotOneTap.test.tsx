@@ -1,50 +1,10 @@
-import { composerInputs } from "./ThreadComposer.testkit";
+import { composerInputs, connectComposerEnvironment } from "./ThreadComposer.testkit";
 
 import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const { voiceStart, keyboardDismiss } = composerInputs;
-
-vi.mock("expo-crypto", () => ({
-  randomUUID: () => "uuid-1",
-  getRandomBytes: (size: number) => new Uint8Array(size),
-  digest: vi.fn(async () => new ArrayBuffer(32)),
-  CryptoDigestAlgorithm: { SHA256: "SHA-256" },
-}));
-
-vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: () => null }));
-vi.mock("../../state/threads", () => ({
-  useEnvironmentThread: vi.fn(() => ({
-    status: "live",
-    error: Option.none(),
-    data: Option.none(),
-  })),
-}));
-vi.mock("../../state/entities", () => ({
-  useProject: () => null,
-  useVisibleThreadShells: () => [],
-  useServerConfigs: vi.fn(),
-  useThreadShells: vi.fn(),
-  useThreadShell: () => null,
-  useEnvironmentServerConfig: vi.fn(),
-  useProjects: vi.fn(() => []),
-}));
-vi.mock("../../state/environments", () => ({
-  useMentionableEnvironments: () => [],
-  useEnvironments: () => ({
-    presentationById: new Map([
-      ["env-mini", { connection: { phase: "connected", error: null, traceId: null } }],
-    ]),
-  }),
-}));
-
-vi.mock(import("../../state/session"), async (original) => ({
-  ...(await original()),
-  useEnvironmentScope: vi.fn(),
-  useEnvironmentScopeDenied: () => false,
-  usePreparedConnection: vi.fn(),
-}));
 
 vi.mock("../superbot/talk/voiceModeVendor", () => ({
   hasVoiceModeVendor: () => true,
@@ -72,13 +32,7 @@ import {
   type RealtimeVoiceSocket,
 } from "@t3tools/client-runtime/voice-conversation";
 import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
-import {
-  EnvironmentId,
-  MessageId,
-  ProjectId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts/baseSchemas";
+import { MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { type ServerConfig } from "@t3tools/contracts/server";
@@ -103,7 +57,7 @@ import { createSuperbotTalkPorts } from "../superbot/talk/superbotTalkPorts";
 import type { SuperbotTalkPorts } from "../superbot/talk/superbotTalkConversation";
 import { ThreadComposer } from "./ThreadComposer";
 
-const ENV = EnvironmentId.make("env-mini");
+const ENV = connectComposerEnvironment("env-mini");
 const PROJECT = ProjectId.make("proj-1");
 const SUPERBOT_THREAD = ThreadId.make("superbot-thread");
 const DRAFT_THREAD = ThreadId.make("draft-thread");

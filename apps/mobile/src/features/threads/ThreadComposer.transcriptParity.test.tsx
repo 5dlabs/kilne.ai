@@ -1,51 +1,10 @@
-import { composerInputs } from "./ThreadComposer.testkit";
+import { composerInputs, connectComposerEnvironment } from "./ThreadComposer.testkit";
 
 import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const { voiceStart } = composerInputs;
-
-vi.mock("expo-crypto", () => ({
-  randomUUID: () => "uuid-parity-1",
-  getRandomBytes: (size: number) => new Uint8Array(size),
-  digest: vi.fn(async () => new ArrayBuffer(32)),
-  CryptoDigestAlgorithm: { SHA256: "SHA-256" },
-}));
-
-vi.mock("../../components/ui/ListChoiceRow", () => ({
-  ListChoiceRow: ({ label, onPress }: { label: string; onPress?: () => void }) => (
-    <button onClick={onPress}>{label}</button>
-  ),
-}));
-vi.mock("../../state/threads", () => ({
-  useEnvironmentThread: vi.fn(),
-}));
-vi.mock("../../state/entities", () => ({
-  useProject: () => null,
-  useVisibleThreadShells: () => [],
-  useServerConfigs: vi.fn(),
-  useThreadShells: vi.fn(),
-  useThreadShell: vi.fn(),
-  useEnvironmentServerConfig: vi.fn(),
-  useProjects: vi.fn(() => []),
-}));
-vi.mock("../../state/environments", () => ({
-  useMentionableEnvironments: () => [],
-  useEnvironments: () => ({
-    presentationById: new Map([
-      ["env-parity-ios", { connection: { phase: "connected", error: null, traceId: null } }],
-    ]),
-  }),
-}));
-
-vi.mock(import("../../state/session"), async (original) => ({
-  ...(await original()),
-  readEnvironmentScope: vi.fn(() => true),
-  useEnvironmentScope: vi.fn(),
-  useEnvironmentScopeDenied: () => false,
-  usePreparedConnection: vi.fn(),
-}));
 
 vi.mock("../superbot/talk/voiceModeVendor", () => ({
   hasVoiceModeVendor: () => true,
@@ -71,14 +30,7 @@ import {
 } from "@t3tools/client-runtime/voice-conversation";
 import { RegistryContext } from "@effect/atom-react";
 import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
-import {
-  EnvironmentId,
-  MessageId,
-  ProjectId,
-  RunId,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts/baseSchemas";
+import { MessageId, ProjectId, RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { VOICE_UTTERANCE_PREFIX } from "@t3tools/contracts/voiceSession";
 import { type ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -103,7 +55,7 @@ import { createSuperbotTalkPorts } from "../superbot/talk/superbotTalkPorts";
 import type { SuperbotTalkPorts } from "../superbot/talk/superbotTalkConversation";
 import { ThreadComposer } from "./ThreadComposer";
 
-const ENV = EnvironmentId.make("env-parity-ios");
+const ENV = connectComposerEnvironment("env-parity-ios");
 const PROJECT = ProjectId.make("proj-parity");
 const SUPERBOT_THREAD = ThreadId.make("thread-superbot-parity");
 const TASK_THREAD = ThreadId.make("thread-mobile-ui-review");

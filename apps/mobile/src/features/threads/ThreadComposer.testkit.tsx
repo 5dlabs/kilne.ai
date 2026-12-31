@@ -1,3 +1,5 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Option from "effect/Option";
 import type { ReactNode } from "react";
 import { Component } from "react";
 import { useGT } from "gt-react-native";
@@ -20,18 +22,41 @@ const { Children, keyboardDismiss, navigate, voiceStart, voiceCancel, voiceStop 
 );
 
 vi.mock("expo", () => ({
-  requireNativeModule: () => ({}),
+  Platform: { OS: "ios" },
+  requireNativeModule: (name: string) => {
+    switch (name) {
+      case "ExpoCrypto":
+        return {
+          randomUUID: () => "00000000-0000-4000-8000-000000000001",
+          getRandomValues: (bytes: Uint8Array<ArrayBuffer>) =>
+            globalThis.crypto.getRandomValues(bytes),
+          digestAsync: (algorithm: string, bytes: ArrayBuffer) =>
+            globalThis.crypto.subtle.digest(algorithm, bytes),
+        };
+      case "ExpoCryptoAES": {
+        // Expo Crypto extends these native classes when the module loads.
+        function UnavailableAES(): never {
+          throw new Error("Native AES is unavailable in the composer test environment");
+        }
+        return { EncryptionKey: UnavailableAES, SealedData: UnavailableAES };
+      }
+      case "ExpoSecureStore":
+        return {
+          getValueWithKeyAsync: async () => null,
+          setValueWithKeyAsync: async () => {},
+          deleteValueWithKeyAsync: async () => {},
+        };
+      default:
+        return {};
+    }
+  },
   requireNativeView: () => Children,
-  requireOptionalNativeModule: () => null,
+  requireOptionalNativeModule: (name: string) =>
+    name === "ExpoHaptics" ? { impactAsync: async () => {}, selectionAsync: async () => {} } : null,
 }));
 vi.mock("expo-constants", () => ({ default: { expoConfig: {} } }));
 vi.mock("../voice-input/voiceDestination", () => ({ hasEnvironmentVoiceCapture: false }));
 
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(async () => null),
-  setItemAsync: vi.fn(async () => {}),
-  deleteItemAsync: vi.fn(async () => {}),
-}));
 vi.mock("expo-file-system", () => ({
   File: class {
     exists = false;
@@ -49,11 +74,7 @@ vi.mock("expo-clipboard", () => ({
   getStringAsync: vi.fn(async () => ""),
   setStringAsync: vi.fn(async () => {}),
 }));
-vi.mock("expo-haptics", () => ({
-  impactAsync: vi.fn(async () => {}),
-  selectionAsync: vi.fn(async () => {}),
-  ImpactFeedbackStyle: { Light: "light", Medium: "medium" },
-}));
+
 vi.mock("react-native-svg", () => ({
   default: ({
     children,
@@ -68,6 +89,7 @@ vi.mock("react-native-svg", () => ({
       {children}
     </svg>
   ),
+  Svg: "svg",
   Circle: () => <circle />,
   Defs: ({ children }: { children?: ReactNode }) => <defs>{children}</defs>,
   Ellipse: () => <ellipse />,
@@ -80,9 +102,13 @@ vi.mock("react-native-svg", () => ({
   Stop: () => <stop />,
 }));
 vi.mock("uniwind", () => ({
+  useResolveClassNames: () => ({}),
   withUniwind: <T,>(Component: T) => Component,
 }));
+vi.mock("react-native-gesture-handler", () => ({ GestureDetector: Children }));
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
+
   Text: ({
     children,
     accessibilityLiveRegion,
@@ -172,6 +198,7 @@ vi.mock("react-native-reanimated", () => {
       View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
       createAnimatedComponent: <T,>(Component: T) => Component,
     },
+
     Easing: {
       cubic: (t: number) => t,
       linear: (t: number) => t,
@@ -276,8 +303,6 @@ vi.mock("../../components/ComposerAttachmentStrip", () => ({
 }));
 vi.mock("./ComposerAttachmentButton", () => ({ ComposerAttachmentButton: () => null }));
 
-vi.mock("../../components/ComposerModelControl", () => ({ ComposerModelControl: () => null }));
-
 vi.mock("./ComposerQueuedEdit", () => ({ ComposerQueuedEditAttachments: () => null }));
 
 vi.mock("../agent-awareness/remoteRegistration", () => ({
@@ -312,3 +337,41 @@ vi.mock("../voice-input/VoiceInputProvider", async () => ({
 vi.mock("../superbot/talk/liveKitTalkRoom", () => ({ liveKitTalkAvailable: () => true }));
 vi.mock("../superbot/talk/superbotTalkPorts", () => ({ createSuperbotTalkPorts: vi.fn() }));
 export const composerInputs = { keyboardDismiss, voiceStart };
+
+const presentationById = new Map<
+  EnvironmentId,
+  { connection: { phase: "connected"; error: null; traceId: null } }
+>();
+export function connectComposerEnvironment(id: string) {
+  const env = EnvironmentId.make(id);
+  presentationById.set(env, { connection: { phase: "connected", error: null, traceId: null } });
+  return env;
+}
+
+vi.mock("../../state/threads", () => ({
+  useEnvironmentThread: vi.fn(() => ({
+    status: "live",
+    error: Option.none(),
+    data: Option.none(),
+  })),
+}));
+vi.mock("../../state/entities", () => ({
+  useProject: () => null,
+  useVisibleThreadShells: () => [],
+  useServerConfigs: vi.fn(),
+  useThreadShells: vi.fn(),
+  useThreadShell: vi.fn(() => null),
+  useEnvironmentServerConfig: vi.fn(),
+  useProjects: vi.fn(() => []),
+}));
+vi.mock("../../state/environments", () => ({
+  useMentionableEnvironments: () => [],
+  useEnvironments: () => ({
+    presentationById,
+  }),
+}));
+vi.mock(import("../../state/session"), async (original) => ({
+  ...(await original()),
+  useEnvironmentScope: vi.fn(),
+  usePreparedConnection: vi.fn(),
+}));

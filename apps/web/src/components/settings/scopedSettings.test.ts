@@ -301,6 +301,7 @@ describe("scoped settings writes", () => {
         upgradedLaptop({ reviewGuidesEnabled: true }),
       );
       expect(result.failed).toHaveLength(1);
+      expect(result.failed[0]!.message).not.toContain("Update T3 Code on it");
       expect(result.failed[0]!.message).not.toContain("Update Kilne on it");
     });
 

@@ -85,7 +85,16 @@ describe("Expo Go native module guards", () => {
     loadRuntime("expo-go");
     vi.doMock("../state/preferences", () => ({ mobilePreferencesAtom: {} }));
     const i18n = await import("../i18n/I18nProvider");
-    const { getNativeLocales, mSource, msg } = await import("gt-react-native");
+    const { getNativeLocales, mSource, msg, useGT } = await import("gt-react-native");
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    function TranslationProbe() {
+      const t = useGT();
+      expect(t`Threads`).toBe("Threads");
+      expect(t`Hello ${{ name: "Jonathan" }}`).toBe("Hello Jonathan");
+      return null;
+    }
+    renderToStaticMarkup(createElement(TranslationProbe));
     expect(getNativeLocales()).toEqual([]);
     expect(mSource(msg("Threads"))).toBe("Threads");
     expect(mSource(msg`Hello ${{ name: "Jonathan" }}`)).toBe("Hello Jonathan");
