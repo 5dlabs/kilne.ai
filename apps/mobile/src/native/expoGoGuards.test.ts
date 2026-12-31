@@ -1,3 +1,4 @@
+import { setLinkedExpoModules } from "./expo.testkit";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 // Native modules are selected at import time, so each scenario reloads the
@@ -5,17 +6,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 function loadRuntime(build: "expo-go" | "custom" | "stock") {
   vi.resetModules();
   const custom = build === "custom";
-  const linked = new Set(
+  setLinkedExpoModules(
     custom ? ["T3NativeControls", "T3ComposerEditor"] : build === "expo-go" ? ["ExpoGo"] : [],
   );
-  vi.doMock("expo", () => ({
-    requireOptionalNativeModule: (name: string) => (linked.has(name) ? {} : null),
-    requireNativeView: (name: string) => {
-      if (!linked.has(name))
-        throw new Error("requireNativeView must not be called when native module is absent");
-      return "MockNativeView";
-    },
-  }));
   vi.doMock("react-native", () => ({
     Platform: { OS: "ios", Version: custom ? 26 : 18 },
     TurboModuleRegistry: {
@@ -83,7 +76,6 @@ describe("Expo Go native module guards", () => {
 
   it("falls back safely in I18nProvider when GtReactNative TurboModule is absent", async () => {
     loadRuntime("expo-go");
-    vi.doMock("../state/preferences", () => ({ mobilePreferencesAtom: {} }));
     const i18n = await import("../i18n/I18nProvider");
     const { getNativeLocales, mSource, msg, useGT } = await import("gt-react-native");
     const { createElement } = await import("react");

@@ -1,3 +1,5 @@
+import "../../native/expo.testkit";
+
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import type { ReactNode } from "react";
@@ -20,42 +22,6 @@ const { Children, keyboardDismiss, navigate, voiceStart, voiceCancel, voiceStop 
     };
   },
 );
-
-vi.mock("expo", () => ({
-  Platform: { OS: "ios" },
-  requireNativeModule: (name: string) => {
-    switch (name) {
-      case "ExpoCrypto":
-        return {
-          randomUUID: () => "00000000-0000-4000-8000-000000000001",
-          getRandomValues: (bytes: Uint8Array<ArrayBuffer>) =>
-            globalThis.crypto.getRandomValues(bytes),
-          digestAsync: (algorithm: string, bytes: ArrayBuffer) =>
-            globalThis.crypto.subtle.digest(algorithm, bytes),
-        };
-      case "ExpoCryptoAES": {
-        // Expo Crypto extends these native classes when the module loads.
-        function UnavailableAES(): never {
-          throw new Error("Native AES is unavailable in the composer test environment");
-        }
-        return { EncryptionKey: UnavailableAES, SealedData: UnavailableAES };
-      }
-      case "ExpoSecureStore":
-        return {
-          getValueWithKeyAsync: async () => null,
-          setValueWithKeyAsync: async () => {},
-          deleteValueWithKeyAsync: async () => {},
-        };
-      default:
-        return {};
-    }
-  },
-  requireNativeView: () => Children,
-  requireOptionalNativeModule: (name: string) =>
-    name === "ExpoHaptics" ? { impactAsync: async () => {}, selectionAsync: async () => {} } : null,
-}));
-vi.mock("expo-constants", () => ({ default: { expoConfig: {} } }));
-vi.mock("../voice-input/voiceDestination", () => ({ hasEnvironmentVoiceCapture: false }));
 
 vi.mock("expo-file-system", () => ({
   File: class {
@@ -107,6 +73,7 @@ vi.mock("uniwind", () => ({
 }));
 vi.mock("react-native-gesture-handler", () => ({ GestureDetector: Children }));
 vi.mock("react-native", () => ({
+  Alert: { alert: vi.fn() },
   useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
 
   Text: ({
@@ -253,20 +220,15 @@ vi.mock("../layout/AdaptiveWorkspaceLayout", () => ({
 vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({
     fontScale: 1,
-    themeVariables: { "--color-composer-panel": "#1b1b1e" },
+    appearance: { baseFontSize: 16 },
+    themeVariables: {
+      "--color-composer-panel": "#1b1b1e",
+      "--color-foreground": "#f3efe6",
+      "--color-background": "#111113",
+      "--color-border": "#333338",
+    },
   }),
   useAndroidFloatingTabs: () => false,
-}));
-vi.mock("../settings/appearance/useScaledTextRole", () => ({
-  useScaledTextRole: () => ({ fontSize: 16, lineHeight: 22 }),
-  useComposerTextRole: () => ({ fontSize: 16, lineHeight: 22 }),
-}));
-vi.mock("../../lib/useUniwindTheme", () => ({
-  useUniwindTheme: () => ({
-    "--color-foreground": "#f3efe6",
-    "--color-background": "#111113",
-    "--color-border": "#333338",
-  }),
 }));
 vi.mock("../superbot/SuperbotRouteScreen", () => ({ LIVE_TALK_VERIFIED: true }));
 vi.mock("@react-navigation/elements", async () => ({
@@ -281,7 +243,6 @@ vi.mock("react-native-screens", () => ({
 
 vi.mock("../../components/ui/VideoPreviewModal", () => ({ VideoPreviewModal: () => null }));
 
-vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
 vi.mock("../../components/ui/AppSymbol", () => ({
   SymbolView: ({ name }: { name: string }) => <span data-icon={name} />,
 }));
@@ -330,9 +291,6 @@ vi.mock("../voice-input/useVoiceInputController", () => ({
     cancel: voiceCancel,
     queueSend: vi.fn(),
   }),
-}));
-vi.mock("../voice-input/VoiceInputProvider", async () => ({
-  rawAudioChoiceAtom: (await import("effect/reactivity/Atom")).make(false),
 }));
 vi.mock("../superbot/talk/liveKitTalkRoom", () => ({ liveKitTalkAvailable: () => true }));
 vi.mock("../superbot/talk/superbotTalkPorts", () => ({ createSuperbotTalkPorts: vi.fn() }));

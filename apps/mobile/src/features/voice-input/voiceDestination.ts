@@ -29,10 +29,10 @@ import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { requireOptionalNativeModule } from "expo";
 import { File } from "expo-file-system";
 import { fetch as expoFetch } from "expo/fetch";
 
+import { decodeRecording, hasEnvironmentVoiceCapture } from "../../native/voiceCapture";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentPresentations } from "../../state/presentation";
 import { environmentSession, sessionHasScope } from "../../state/session";
@@ -91,20 +91,6 @@ export function pendingCloudVoiceChoice(
   return () => {
     if (revision === choiceRevision) chooseVoiceDestination(id, provider, model);
   };
-}
-
-const native = requireOptionalNativeModule<{
-  decodeRecording?: (uri: string) => Promise<Uint8Array>;
-}>("T3VoiceTranscription");
-export const hasEnvironmentVoiceCapture = typeof native?.decodeRecording === "function";
-
-export function decodeRecording(uri: string) {
-  if (!native?.decodeRecording)
-    throw new VoiceTranscriptionError({
-      code: "unavailable",
-      ...translatableMessage(msg("Update T3 Code to transcribe on an environment.")),
-    });
-  return native.decodeRecording(uri);
 }
 
 const voiceConnections = (capability: "voiceTranscription" | "cloudVoiceTranscription") =>

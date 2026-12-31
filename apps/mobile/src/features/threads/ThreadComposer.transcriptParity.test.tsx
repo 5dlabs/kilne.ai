@@ -15,13 +15,6 @@ vi.mock("../superbot/talk/voiceModeVendor", () => ({
     <button onClick={onSend}>{`Send ${text || "message"}`}</button>
   ),
 }));
-vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@t3tools/client-runtime/state/runtime")>()),
-  runAtomCommand: vi.fn(async () => ({
-    _tag: "Success",
-    value: { liveKitVoice: { geminiVoice: "Kore" } },
-  })),
-}));
 
 import {
   createMemoryRealtimeConversationStorage,

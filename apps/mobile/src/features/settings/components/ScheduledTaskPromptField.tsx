@@ -88,6 +88,7 @@ export function ScheduledTaskPromptField(props: {
         />
       </View>
       <ComposerDictationError
+        showSilenceNote={voice.showSilenceNote}
         error={phase === "error" ? voice.state.error : null}
         code={voice.state.errorCode}
         onDismiss={voice.cancel}

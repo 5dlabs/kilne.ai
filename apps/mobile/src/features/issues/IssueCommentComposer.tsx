@@ -295,6 +295,7 @@ export function IssueCommentComposer(props: {
           ) : (
             <>
               <ComposerDictationError
+                showSilenceNote={voiceInput.showSilenceNote}
                 error={voiceInput.state.phase === "error" ? voiceInput.state.error : null}
                 code={voiceInput.state.errorCode}
                 onDismiss={voiceInput.cancel}

@@ -20,6 +20,7 @@ import {
   type MicrophoneKind,
   microphoneEntryKey,
 } from "../../lib/microphonePriority";
+import { hasEnvironmentVoiceCapture } from "../../native/voiceCapture";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
@@ -32,7 +33,6 @@ import {
   cloudVoiceConnectionAtom,
   voiceConnectionAtom,
   voiceGrantAtom,
-  hasEnvironmentVoiceCapture,
 } from "../voice-input/voiceDestination";
 import {
   EnvironmentVoiceStatus,

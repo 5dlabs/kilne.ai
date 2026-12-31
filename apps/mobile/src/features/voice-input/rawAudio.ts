@@ -20,7 +20,7 @@ import {
 } from "../../lib/composerImages";
 import { startComposerDraftOperation } from "../../state/composerDraftOperations";
 import { appendComposerDraftAttachments } from "../../state/use-composer-drafts";
-import { decodeRecording } from "./voiceDestination";
+import { decodeRecording } from "../../native/voiceCapture";
 
 export async function attachVoiceRecording(input: {
   readonly draftKey: string;

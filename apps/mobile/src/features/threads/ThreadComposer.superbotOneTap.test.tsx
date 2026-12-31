@@ -128,7 +128,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     keyboardDismiss.mockClear();
     voiceStart.mockClear();
-    vi.mocked(Dialog.alert).mockClear();
+    using _alert = vi.spyOn(Dialog, "alert");
 
     const serverConfig = {
       environment: { capabilities: { voiceRealtime: true, liveKitVoiceRuntime: true } },
@@ -979,6 +979,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
 
   it("resolves per-project superbotThreadIdsByProject on an existing thread when legacy global IDs are unset", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    using _alert = vi.spyOn(Dialog, "alert");
     const EXISTING_THREAD = ThreadId.make("thread-existing-work");
     const SUPERBOT_ALPHA = ThreadId.make("thread-superbot-alpha");
     const talkFixture = createMockTalkPorts(undefined, SUPERBOT_ALPHA);

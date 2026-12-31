@@ -64,6 +64,7 @@ function EdgeDictationPill() {
     return (
       <View pointerEvents="none" className="absolute inset-x-4 items-center" style={{ bottom }}>
         <ComposerDictationError
+          showSilenceNote={voice.showSilenceNote}
           floating
           error={voice.state.error}
           code={voice.state.errorCode}

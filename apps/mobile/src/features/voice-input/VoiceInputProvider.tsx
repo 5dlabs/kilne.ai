@@ -20,7 +20,11 @@ import {
 } from "../../lib/microphonePriority";
 import { getLocalVoiceTranscriber } from "../../native/voiceTranscription";
 import { createVoiceRecorder } from "../../native/voiceRecorder";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import {
+  mobilePreferencesAtom,
+  rawAudioChoiceAtom,
+  saveMobilePreferences,
+} from "../../state/preferences";
 import { getNativeShowcaseScene } from "../showcase/nativeShowcaseScene";
 import {
   resolveVoiceInputState,
@@ -82,13 +86,6 @@ export const localVoiceTranscriberAtom = makePermissionStatusAtom<
     return getLocalVoiceTranscriber().catch(() => null);
   },
 }).pipe(Atom.keepAlive);
-
-export const rawAudioChoiceAtom = Atom.make((get) => {
-  const preferences = get(mobilePreferencesAtom);
-  return AsyncResult.isSuccess(preferences) && preferences.value.dictationEnabled !== false
-    ? preferences.value.rawAudioEnabled
-    : false;
-});
 
 const dictationEnabledAtom = Atom.make((get) => {
   const preferences = get(mobilePreferencesAtom);
@@ -261,6 +258,7 @@ export function useGlobalVoiceInput() {
     audioLevels,
     isBusy: voiceInputBlocksSubmission(snapshot.state),
     session,
+    showSilenceNote: useCallback(() => session.showSilenceNote(), [session]),
     stop: () => session.controller.stop(),
     cancel: useCallback(() => {
       if (snapshot.state.phase === "error" && session.getSnapshot().state !== snapshot.state)

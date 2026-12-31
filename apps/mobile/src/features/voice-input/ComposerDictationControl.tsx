@@ -1,5 +1,4 @@
 import type { VoiceInputErrorCode, VoiceInputState } from "@t3tools/client-runtime/voice-input";
-import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 import { memo, use, useEffect, useRef, useState } from "react";
@@ -27,7 +26,6 @@ import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSi
 import { cn } from "../../lib/cn";
 import { InspectorSheetContext } from "../layout/workspace-inspector-sheet";
 import { VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
-import { voiceInputAtom } from "./VoiceInputProvider";
 
 const WAVEFORM_BAR_HEIGHT = 32;
 const WAVEFORM_MIN_BAR_HEIGHT = 2;
@@ -237,18 +235,19 @@ export function ComposerDictationError(props: {
   readonly error: string | null;
   readonly code?: VoiceInputErrorCode | undefined;
   readonly floating?: boolean;
+  readonly showSilenceNote: () => boolean;
   readonly onDismiss: () => void;
 }) {
   const gt = useGT();
   const heardNothing = props.error !== null && props.code === "no-speech";
-  const { session } = useAtomValue(voiceInputAtom);
+  const { showSilenceNote } = props;
   const note = heardNothing ? props.error : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- notify the session and VoiceOver when the note first becomes visible
   useEffect(() => {
-    if (note === null || !session.showSilenceNote()) return;
+    if (note === null || !showSilenceNote()) return;
     // Live regions reach TalkBack; VoiceOver needs an explicit announcement.
     if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(note);
-  }, [note, session]);
+  }, [note, showSilenceNote]);
   if (!props.error) return null;
   return (
     <View
