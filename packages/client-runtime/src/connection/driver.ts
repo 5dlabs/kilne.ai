@@ -376,11 +376,20 @@ const preflightRoute = (
     ),
   );
 
-/** @public */
-export const make = Effect.gen(function* () {
-  const resolver = yield* ConnectionResolver.ConnectionResolver;
-  const sessions = yield* RpcSession.RpcSessionFactory;
-  const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+interface DriverDependencies {
+  readonly resolver: Pick<Effect.Success<typeof ConnectionResolver.ConnectionResolver>, "prepare">;
+  readonly sessions: Effect.Success<typeof RpcSession.RpcSessionFactory>;
+  readonly remote: Pick<
+    Effect.Success<typeof RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization>,
+    "rememberCheckedDescriptor" | "renewDpopBeforeExpiry"
+  >;
+}
+
+export const makeWith = Effect.fnUntraced(function* ({
+  resolver,
+  sessions,
+  remote,
+}: DriverDependencies) {
   const routeOrder = yield* ConnectionRouteOrder;
   const httpClient = yield* HttpClient.HttpClient;
   const connectivity = yield* Connectivity.Connectivity;
@@ -724,6 +733,14 @@ export const make = Effect.gen(function* () {
     ).pipe(Effect.withSpan("ConnectionDriver.preflight"));
 
   return ConnectionDriver.of({ connect, preflight, checkHost });
+});
+
+/** @public */
+export const make = Effect.gen(function* () {
+  const resolver = yield* ConnectionResolver.ConnectionResolver;
+  const sessions = yield* RpcSession.RpcSessionFactory;
+  const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+  return yield* makeWith({ resolver, sessions, remote });
 });
 
 export const layer = Layer.effect(ConnectionDriver, make);

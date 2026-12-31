@@ -126,6 +126,23 @@ function connection(url: string) {
   };
 }
 
+const localEnvironment = (environmentId: EnvironmentId) =>
+  Layer.succeed(ServerEnvironment, {
+    getEnvironmentId: Effect.succeed(environmentId),
+    getDescriptor: Effect.succeed({
+      environmentId,
+      label: "Voice test server",
+      platform: { os: "linux", arch: "x64" } as const,
+      serverVersion: "0.0.0-test",
+      capabilities: { repositoryIdentity: true },
+    }),
+  });
+
+const noSecretProviders = SecretResolver.layer({
+  drivers: [],
+  secretProviders: Effect.succeed({}),
+}).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer)));
+
 it.live(
   "sends a spoken turn to the chat as the user's own message and returns that chat's reply, also after a reconnect",
   () => {
@@ -145,7 +162,7 @@ it.live(
                 scopes: AuthStandardClientScopes,
               }),
           }),
-          Layer.mock(SecretResolver.SecretResolver)({}),
+          noSecretProviders,
           ServerSettings.layerTest({
             elevenLabs: { apiKey: "fixture-key", voiceId: "VoiceFixture01" },
           }),
@@ -528,7 +545,7 @@ it.live(
               scopes: AuthStandardClientScopes,
             }),
         }),
-        Layer.mock(SecretResolver.SecretResolver)({}),
+        noSecretProviders,
         ServerSettings.layerTest({
           elevenLabs: { apiKey: "fixture-key", voiceId: "VoiceFixture01" },
           ...(liveKitVoice ? { liveKitVoice } : {}),
@@ -1037,7 +1054,7 @@ it.live(
                 scopes: AuthStandardClientScopes,
               }),
           }),
-          Layer.mock(SecretResolver.SecretResolver)({}),
+          noSecretProviders,
           ServerSettings.layerTest({
             elevenLabs: { apiKey: "sk-secret-fixture-value", voiceId: "VoiceFixture01" },
           }),
@@ -1184,7 +1201,7 @@ it.live(
                 scopes: AuthStandardClientScopes,
               }),
           }),
-          Layer.mock(SecretResolver.SecretResolver)({}),
+          noSecretProviders,
           ServerSettings.layerTest({
             elevenLabs: { apiKey: "sk-synthetic-redacted", voiceId: "VoiceFixture01" },
           }),
@@ -1334,7 +1351,7 @@ it.live(
               });
             },
           }),
-          Layer.mock(SecretResolver.SecretResolver)({}),
+          noSecretProviders,
           ServerSettings.layerTest({
             elevenLabs: { apiKey: "sk-synthetic-unused", voiceId: "VoiceFixture01" },
             liveKitVoice: {
@@ -1414,7 +1431,7 @@ it.live(
                 scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
               }),
           }),
-          Layer.mock(SecretResolver.SecretResolver)({}),
+          noSecretProviders,
           ServerSettings.layerTest({
             elevenLabs: { apiKey: "sk-synthetic-lk", voiceId: "VoiceFixture01" },
             liveKitVoice: {
@@ -1742,7 +1759,7 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
+            localEnvironment(environmentId),
             Layer.mock(EnvironmentAuth.EnvironmentAuth)({
               authenticateWebSocketUpgrade: () =>
                 Effect.succeed({
@@ -1752,7 +1769,7 @@ it.live(
                   scopes: AuthStandardClientScopes,
                 }),
             }),
-            Layer.mock(SecretResolver.SecretResolver)({}),
+            noSecretProviders,
             ServerSettings.layerTest({
               elevenLabs: {
                 ...DEFAULT_SERVER_SETTINGS.elevenLabs,
@@ -2155,7 +2172,7 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
+            localEnvironment(environmentId),
             Layer.mock(EnvironmentAuth.EnvironmentAuth)({
               authenticateWebSocketUpgrade: () =>
                 Effect.succeed({
@@ -2165,7 +2182,7 @@ it.live(
                   scopes: AuthStandardClientScopes,
                 }),
             }),
-            Layer.mock(SecretResolver.SecretResolver)({}),
+            noSecretProviders,
             ServerSettings.layerTest({
               elevenLabs: {
                 ...DEFAULT_SERVER_SETTINGS.elevenLabs,
@@ -2307,7 +2324,7 @@ it.live.each([
               tailscaleServeEnabled: false,
             })),
           ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-          Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
+          localEnvironment(environmentId),
           Layer.mock(EnvironmentAuth.EnvironmentAuth)({
             authenticateWebSocketUpgrade: () =>
               Effect.succeed({
@@ -2317,7 +2334,7 @@ it.live.each([
                 scopes: AuthStandardClientScopes,
               }),
           }),
-          Layer.mock(SecretResolver.SecretResolver)({}),
+          noSecretProviders,
           ServerSettings.layerTest({
             elevenLabs: {
               ...DEFAULT_SERVER_SETTINGS.elevenLabs,
@@ -2417,7 +2434,7 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
+            localEnvironment(environmentId),
             Layer.mock(EnvironmentAuth.EnvironmentAuth)({
               authenticateWebSocketUpgrade: () =>
                 Effect.succeed({
@@ -2579,7 +2596,7 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
+            localEnvironment(environmentId),
             Layer.mock(EnvironmentAuth.EnvironmentAuth)({
               authenticateWebSocketUpgrade: () =>
                 Effect.succeed({
@@ -2727,7 +2744,7 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
+            localEnvironment(environmentId),
             Layer.mock(EnvironmentAuth.EnvironmentAuth)({
               authenticateWebSocketUpgrade: () =>
                 Effect.succeed({
@@ -2737,7 +2754,7 @@ it.live(
                   scopes: AuthStandardClientScopes,
                 }),
             }),
-            Layer.mock(SecretResolver.SecretResolver)({}),
+            noSecretProviders,
             ServerSettings.layerTest({
               superbotThreadId: durableSuperThread,
               liveKitVoice: {
@@ -2993,7 +3010,7 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
+            localEnvironment(environmentId),
             Layer.mock(EnvironmentAuth.EnvironmentAuth)({
               authenticateWebSocketUpgrade: () =>
                 Effect.succeed({
@@ -3003,7 +3020,7 @@ it.live(
                   scopes: AuthStandardClientScopes,
                 }),
             }),
-            Layer.mock(SecretResolver.SecretResolver)({}),
+            noSecretProviders,
             ServerSettings.layerTest({
               superbotThreadId: durableSuperThread,
               liveKitVoice: {
@@ -3210,9 +3227,9 @@ it.live(
           Layer.provide(
             Layer.mergeAll(
               lanDesktopConfigLayer,
-              Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
+              localEnvironment(environmentId),
               Layer.succeed(EnvironmentAuth.EnvironmentAuth, auth),
-              Layer.mock(SecretResolver.SecretResolver)({}),
+              noSecretProviders,
               ServerSettings.layerTest({
                 superbotThreadId: durableSuperThread,
                 liveKitVoice: {
@@ -3628,7 +3645,7 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
+            localEnvironment(environmentId),
             Layer.mock(EnvironmentAuth.EnvironmentAuth)({
               authenticateWebSocketUpgrade: () =>
                 Effect.succeed({
@@ -3638,7 +3655,7 @@ it.live(
                   scopes: AuthStandardClientScopes,
                 }),
             }),
-            Layer.mock(SecretResolver.SecretResolver)({}),
+            noSecretProviders,
             ServerSettings.layerTest({
               superbotThreadId: authorizedThread,
               liveKitVoice: {
@@ -4098,9 +4115,7 @@ it.live(
               envLayer,
               Layer.succeed(EnvironmentAuth.EnvironmentAuth, auth),
               Layer.succeed(ServerSecretStore.ServerSecretStore, secretStore),
-              Layer.mock(ServerEnvironment)({
-                getEnvironmentId: Effect.succeed(localEnvironmentId),
-              }),
+              localEnvironment(localEnvironmentId),
               managedRuntimeMock,
               serverConfigLayer,
               ServerSettings.layerTest({
@@ -4113,7 +4128,7 @@ it.live(
                   geminiApiKey: "AIzaSyCloudOwnerFixtureGeminiKey1234567890",
                 },
               }),
-              Layer.mock(SecretResolver.SecretResolver)({}),
+              noSecretProviders,
               Layer.mock(ThreadManagement.ThreadManagementService)({
                 getThreadShell: (id) =>
                   Effect.succeed(
@@ -4712,9 +4727,7 @@ it.live(
           Layer.succeed(SessionStore.SessionStore, sessions),
           Layer.succeed(ServerSecretStore.ServerSecretStore, secretStore),
           Layer.succeed(ServerConfig, config),
-          Layer.mock(ServerEnvironment)({
-            getEnvironmentId: Effect.succeed(environmentId),
-          }),
+          localEnvironment(environmentId),
           ServerSettings.layerTest({
             superbotThreadId: durableSuperThread,
             liveKitVoice: {
@@ -4725,7 +4738,7 @@ it.live(
               geminiApiKey: "AIzaSyTestGeminiLiveKey0123456789abcdef",
             },
           }),
-          Layer.mock(SecretResolver.SecretResolver)({}),
+          noSecretProviders,
           Layer.mock(ThreadManagement.ThreadManagementService)({
             getThreadShell: (id) =>
               Effect.succeed(
@@ -5081,7 +5094,7 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
+            localEnvironment(environmentId),
             Layer.mock(EnvironmentAuth.EnvironmentAuth)({
               authenticateWebSocketUpgrade: () =>
                 Effect.succeed({
@@ -5091,7 +5104,7 @@ it.live(
                   scopes: AuthStandardClientScopes,
                 }),
             }),
-            Layer.mock(SecretResolver.SecretResolver)({}),
+            noSecretProviders,
             Layer.succeed(ServerSettings.ServerSettingsService, serverSettings),
             Layer.succeed(
               HttpClient.HttpClient,
@@ -5220,7 +5233,7 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest("/tmp", "/tmp"))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
+            localEnvironment(environmentId),
             Layer.mock(EnvironmentAuth.EnvironmentAuth)({
               authenticateWebSocketUpgrade: () =>
                 Effect.succeed({
@@ -5230,7 +5243,7 @@ it.live(
                   scopes: AuthStandardClientScopes,
                 }),
             }),
-            Layer.mock(SecretResolver.SecretResolver)({}),
+            noSecretProviders,
             Layer.succeed(ServerSettings.ServerSettingsService, serverSettings),
             Layer.succeed(
               HttpClient.HttpClient,
