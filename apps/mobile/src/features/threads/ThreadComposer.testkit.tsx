@@ -95,7 +95,7 @@ vi.mock("react-native", () => ({
     <p role={accessibilityRole ?? (accessibilityLiveRegion ? "status" : undefined)}>{children}</p>
   ),
   ActivityIndicator: () => <span data-testid="activity-indicator" />,
-  Image: () => <img alt="" />,
+  Image: () => null,
 
   Platform: { OS: "ios", select: (obj: Record<string, unknown>) => obj.ios ?? obj.default },
   I18nManager: { isRTL: false },
