@@ -1,29 +1,37 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
+// Native modules are selected at import time, so each scenario reloads the
+// adapters after choosing the modules present in its iOS binary.
+function loadRuntime(build: "expo-go" | "custom" | "stock") {
+  vi.resetModules();
+  const custom = build === "custom";
+  const linked = new Set(
+    custom ? ["T3NativeControls", "T3ComposerEditor"] : build === "expo-go" ? ["ExpoGo"] : [],
+  );
+  vi.doMock("expo", () => ({
+    requireOptionalNativeModule: (name: string) => (linked.has(name) ? {} : null),
+    requireNativeView: (name: string) => {
+      if (!linked.has(name))
+        throw new Error("requireNativeView must not be called when native module is absent");
+      return "MockNativeView";
+    },
+  }));
+  vi.doMock("react-native", () => ({
+    Platform: { OS: "ios", Version: custom ? 26 : 18 },
+    TurboModuleRegistry: {
+      get: (name: string) => (custom && name === "KeyboardController" ? {} : null),
+    },
+    View: "View",
+    Text: "Text",
+    TextInput: "TextInput",
+    Keyboard: { dismiss: vi.fn(), addListener: vi.fn(() => ({ remove: vi.fn() })) },
+    KeyboardAvoidingView: "KeyboardAvoidingView",
+  }));
+}
+
 describe("Expo Go native module guards", () => {
   it("detects Expo Go and disables custom native views and v5 screens fork when ExpoGo is linked", async () => {
-    vi.resetModules();
-    vi.doMock("expo", () => ({
-      requireOptionalNativeModule: (name: string) => (name === "ExpoGo" ? {} : null),
-      requireNativeView: vi.fn(() => {
-        throw new Error("requireNativeView must not be called when native module is absent");
-      }),
-    }));
-    vi.doMock("react-native", () => ({
-      Platform: { OS: "ios", Version: 18 },
-      TurboModuleRegistry: {
-        get: () => null,
-      },
-      View: "View",
-      Text: "Text",
-      TextInput: "TextInput",
-      Keyboard: {
-        dismiss: vi.fn(),
-        addListener: vi.fn(() => ({ remove: vi.fn() })),
-      },
-      KeyboardAvoidingView: "KeyboardAvoidingView",
-    }));
-
+    loadRuntime("expo-go");
     const optionalNative = await import("./optionalNative");
     expect(optionalNative.isExpoGoRuntime()).toBe(true);
     expect(optionalNative.hasV5ScreensSupport()).toBe(false);
@@ -63,19 +71,7 @@ describe("Expo Go native module guards", () => {
   });
 
   it("preserves custom build support when ExpoGo is absent and custom modules are linked", async () => {
-    vi.resetModules();
-    vi.doMock("expo", () => ({
-      requireOptionalNativeModule: (name: string) =>
-        name === "T3NativeControls" || name === "T3ComposerEditor" ? {} : null,
-      requireNativeView: vi.fn(() => "MockNativeView"),
-    }));
-    vi.doMock("react-native", () => ({
-      Platform: { OS: "ios", Version: 26 },
-      TurboModuleRegistry: {
-        get: (name: string) => (name === "KeyboardController" ? {} : null),
-      },
-    }));
-
+    loadRuntime("custom");
     const optionalNative = await import("./optionalNative");
     expect(optionalNative.isExpoGoRuntime()).toBe(false);
     expect(optionalNative.hasV5ScreensSupport()).toBe(true);
@@ -86,24 +82,8 @@ describe("Expo Go native module guards", () => {
   });
 
   it("falls back safely in I18nProvider when GtReactNative TurboModule is absent", async () => {
-    vi.resetModules();
-    vi.doMock("expo", () => ({
-      requireOptionalNativeModule: (name: string) => (name === "ExpoGo" ? {} : null),
-      requireNativeModule: vi.fn(() => ({})),
-      requireNativeView: vi.fn(),
-    }));
-    vi.doMock("react-native", () => ({
-      Platform: { OS: "ios", Version: 18 },
-      TurboModuleRegistry: {
-        get: () => null,
-      },
-      View: "View",
-    }));
-    vi.doMock("../i18n/intl-polyfills", () => ({}));
-    vi.doMock("../state/preferences", () => ({
-      mobilePreferencesAtom: {},
-    }));
-
+    loadRuntime("expo-go");
+    vi.doMock("../state/preferences", () => ({ mobilePreferencesAtom: {} }));
     const i18n = await import("../i18n/I18nProvider");
     const { getNativeLocales, mSource, msg } = await import("gt-react-native");
     expect(getNativeLocales()).toEqual([]);
@@ -113,18 +93,7 @@ describe("Expo Go native module guards", () => {
   });
 
   it("falls back safely in agentLiveActivity.ios when ExpoWidgets is absent", async () => {
-    vi.resetModules();
-    vi.doMock("expo", () => ({
-      requireOptionalNativeModule: () => null,
-      requireNativeView: vi.fn(),
-    }));
-    vi.doMock("react-native", () => ({
-      Platform: { OS: "ios", Version: 18 },
-      TurboModuleRegistry: {
-        get: () => null,
-      },
-    }));
-
+    loadRuntime("stock");
     const liveActivity = await import("../features/agent-awareness/agentLiveActivity.ios");
     expect(liveActivity.getAgentLiveActivities()).toEqual([]);
     expect(() => liveActivity.dismissEndedAgentLiveActivities()).not.toThrow();
