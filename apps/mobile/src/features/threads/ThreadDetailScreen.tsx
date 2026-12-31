@@ -134,8 +134,8 @@ import {
   KeyboardController,
   KeyboardStickyView,
   useKeyboardState,
-  useReanimatedKeyboardAnimation,
 } from "react-native-keyboard-controller";
+import { useReanimatedKeyboardAnimation } from "../../native/keyboardReanimated";
 import Animated, {
   Easing,
   FadeInDown,

@@ -1539,9 +1539,10 @@ describe("DesktopWindow", () => {
         const openHandler = vi.mocked(fakeWindow.window.webContents.setWindowOpenHandler).mock
           .calls[0]?.[0];
         assert.isDefined(openHandler);
+        yield* desktopWindow.allowThreadPopout("t3-superbot-voice:1");
         const decision = openHandler!({
           url: "about:blank",
-          frameName: "t3-superbot-voice",
+          frameName: "t3-superbot-voice:1",
         } as Electron.HandlerDetails);
         assert.equal(decision.action, "allow");
         if (decision.action === "allow") {
@@ -1570,6 +1571,15 @@ describe("DesktopWindow", () => {
           assert.isTrue(options[0]?.alwaysOnTop);
           assert.isTrue(options[0]?.webPreferences?.sandbox);
           assert.equal(new URL(fake.loadURL.mock.calls[0]![0]!).searchParams.get("superbot"), "1");
+          for (const event of ["will-navigate", "will-redirect"]) {
+            const guard = fake.webContentsListeners.get(event);
+            assert.isDefined(guard);
+            const preventDefault = vi.fn();
+            guard!({ preventDefault, url: fake.loadURL.mock.calls[0]![0]! });
+            assert.equal(preventDefault.mock.calls.length, 0);
+            guard!({ preventDefault, url: "https://example.com/" });
+            assert.equal(preventDefault.mock.calls.length, 1);
+          }
           assert.strictEqual(Option.getOrNull(yield* Ref.get(mainWindow)), main.window);
           yield* Ref.set(mainWindow, Option.none());
           yield* windows.openSuperBot;
@@ -1609,7 +1619,15 @@ describe("DesktopWindow", () => {
             })
           | undefined;
         assert.isFunction(handler);
-        const popout = handler!({ url: "about:blank", frameName: "t3-superbot-voice" });
+        assert.equal(
+          handler!({ url: "about:blank", frameName: "t3-superbot-voice" }).action,
+          "deny",
+        );
+        const request = { url: "about:blank", frameName: "t3-superbot-voice:2" };
+        assert.equal(handler!(request).action, "deny");
+        yield* windows.allowThreadPopout(request.frameName);
+        const popout = handler!(request);
+        assert.equal(handler!(request).action, "deny");
         assert.equal(popout.action, "allow");
         assert.equal(popout.overrideBrowserWindowOptions?.title, "Kilne: Voice Assistant");
         const denied = handler!({ url: "https://example.com", frameName: "t3-superbot-voice" });

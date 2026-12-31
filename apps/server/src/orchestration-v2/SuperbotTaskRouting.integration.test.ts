@@ -1,28 +1,28 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
   CommandId,
   EnvironmentId,
   EventId,
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   RuntimeRequestId,
   ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
   VOICE_REALTIME_MESSAGE_ID_PREFIX,
   VOICE_UTTERANCE_PREFIX,
-  withMessageSenderNote,
-  type ModelSelection,
-  type OrchestrationV2ProviderTurn,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/voiceSession";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type OrchestrationV2ProviderTurn } from "@t3tools/contracts/orchestrationV2";
+import { withMessageSenderNote } from "@t3tools/contracts/orchestrationV2";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";

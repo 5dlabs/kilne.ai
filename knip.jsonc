@@ -13,6 +13,11 @@
         ".coderabbit.config.ts",
         // scripts/i18n-untranslated.ts passes it to `vp lint --config`.
         "vite.i18n-audit.config.ts",
+        // Standalone archive, preview, and release CLIs.
+        ".github/scripts/fork-archives.cjs",
+        ".github/scripts/mobile-ios-preview-record.cjs",
+        ".github/scripts/set-mobile-version.cjs",
+        ".github/scripts/set-release-version.cjs",
         ".github/scripts/thread-transfer-report.cjs",
         ".github/scripts/pr-limits.cjs",
         ".github/scripts/test-delta.cjs",
@@ -125,6 +130,8 @@
         "src/components/wrapped/mobileWrappedEntry.tsx!",
         "src/components/wrapped/mobileWrappedUtilsShim.ts!",
         "scripts/warm-dep-cache.ts",
+        "scripts/verify-built-boot.ts",
+        "scripts/verify-eager-chunks.ts",
         "test/fixtures/**/*.mjs",
       ],
       // UI component modules are copied and adapted as cohesive sets. Keep their
@@ -143,6 +150,7 @@
       "ignore": ["public/**"],
     },
     "apps/mobile-nitro": {
+      "entry": ["src/index.tsx!", "scripts/ios-release-identity.ts"],
       // Nitro UI loads the bundler plugin by its path in app.json.
       "ignore": ["bundler/stripImportMetaEnv.ts"],
     },

@@ -93,6 +93,9 @@
     "./worktreeMcp": "./src/worktreeMcp.ts",
     "./worktreeSetup": "./src/worktreeSetup.ts",
     "./wrapped": "./src/wrapped.ts",
+    "./ankraPipeline": "./src/ankraPipeline.ts",
+    "./openClawCredentials": "./src/openClawCredentials.ts",
+    "./voiceSession": "./src/voiceSession.ts",
     ".": "./src/index.ts"
   },
   "dependencies": {

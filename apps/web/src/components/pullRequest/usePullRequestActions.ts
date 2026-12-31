@@ -45,6 +45,7 @@ import { toastManager } from "../ui/toast";
 import { offHeadPullRequestCheckoutToast } from "./pullRequestCheckoutToast";
 import {
   checkoutFailureDescription,
+  isBranchInProjectCheckout,
   appendHandoff,
   mergeHeadPin,
   readableFailure,
@@ -545,6 +546,16 @@ export function usePullRequestHandoffs({
     }
     setHandoff(null);
     if (prepared._tag === "Failure") {
+      const failure = isAtomCommandInterrupted(prepared)
+        ? undefined
+        : squashAtomCommandFailure(prepared);
+      let retried = false;
+      const workInProjectFolder = () => {
+        if (retried) return;
+        retried = true;
+        toastManager.close(toastId);
+        void startHandoff(kind, task, "local");
+      };
       toastManager.update(toastId, {
         type: "error",
         title: m(
@@ -557,10 +568,15 @@ export function usePullRequestHandoffs({
             },
           )} checkout`,
         ),
-        description: checkoutFailureDescription(
-          isAtomCommandInterrupted(prepared) ? undefined : squashAtomCommandFailure(prepared),
-          m,
-        ),
+        description: checkoutFailureDescription(failure, m),
+        ...(mode === "worktree" && isBranchInProjectCheckout(failure)
+          ? {
+              actionProps: {
+                children: m(msg("Work in project folder")),
+                onClick: workInProjectFolder,
+              },
+            }
+          : {}),
       });
       return "failed";
     }

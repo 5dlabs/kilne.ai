@@ -1,3 +1,5 @@
+import { PullRequestFixAllButton } from "./PullRequestFixAllButton";
+import { pullRequestNeedsAttention } from "./pullRequestDetail.logic";
 import type { PullRequestAction } from "@t3tools/contracts/pullRequest";
 import { type EnvironmentPullRequestEntry } from "@t3tools/client-runtime/pull-request-list-merge";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -188,7 +190,9 @@ function PullRequestRowImpl({
   closing = false,
   sweeping = false,
   onCloseSweepStart,
+  allowFixAll,
 }: {
+  allowFixAll: boolean;
   entry: EnvironmentPullRequestEntry;
   selected: boolean;
   showProjectTitle: boolean;
@@ -348,6 +352,9 @@ function PullRequestRowImpl({
           layout="page"
         />
       </button>
+      {allowFixAll && pullRequestNeedsAttention(entry) ? (
+        <PullRequestFixAllButton entry={entry} />
+      ) : null}
       {hostActions.size > 0 ? (
         <PullRequestSpeedActions
           entry={entry}

@@ -1,6 +1,6 @@
 import "~/index.css";
 
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -345,7 +345,7 @@ describe("RightPanelTabs Computer tab wiring", () => {
     expect(computerItem?.textContent).toContain("C");
 
     // Disabled launcher item must not trigger onAddComputer
-    await userEvent.click(computerItem!);
+    computerItem!.click();
     expect(onAddComputer).not.toHaveBeenCalled();
   });
 

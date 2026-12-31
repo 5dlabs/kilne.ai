@@ -105,7 +105,8 @@ describe("Expo Go native module guards", () => {
     }));
 
     const i18n = await import("../i18n/I18nProvider");
-    const { mSource, msg } = await import("gt-react-native");
+    const { getNativeLocales, mSource, msg } = await import("gt-react-native");
+    expect(getNativeLocales()).toEqual([]);
     expect(mSource(msg("Threads"))).toBe("Threads");
     expect(mSource(msg`Hello ${{ name: "Jonathan" }}`)).toBe("Hello Jonathan");
     expect(typeof i18n.I18nProvider).toBe("function");

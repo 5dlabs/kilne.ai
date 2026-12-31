@@ -3,11 +3,9 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
-  GEMINI_LIVE_VOICES,
-  type EnvironmentId,
-  type GeminiLiveVoiceSetting,
-  type ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { GEMINI_LIVE_VOICES, type GeminiLiveVoiceSetting } from "@t3tools/contracts/voiceSession";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { SuperbotConversationEntry } from "@t3tools/shared/superbotConversationProjection";
 import { buildSuperbotTurnPayload } from "@t3tools/shared/superbotTaskPicker";

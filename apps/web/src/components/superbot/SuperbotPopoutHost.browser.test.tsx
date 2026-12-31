@@ -1,16 +1,12 @@
 /* oxlint-disable t3code/no-mock-soup-in-tests -- pre-existing Kilne test suite; TODO migrate away from vi.mock */
 import "~/index.css";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type ServerSettings,
-  type ServerSettingsPatch,
-} from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ServerSettings, type ServerSettingsPatch } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { useSyncExternalStore } from "react";
@@ -172,7 +168,13 @@ vi.mock("../../state/session", () => ({
   readPreparedConnection: () => null,
   useEnvironmentScope: () => true,
   usePreparedConnection: (environmentId: EnvironmentId | null) =>
-    environmentId ? Option.some({ environmentId }) : Option.none(),
+    environmentId
+      ? Option.some({
+          environmentId,
+          target: { _tag: "PrimaryConnectionTarget" },
+          httpBaseUrl: "http://127.0.0.1",
+        })
+      : Option.none(),
 }));
 
 vi.mock("../../state/entities", () => ({
@@ -526,6 +528,7 @@ describe("SuperbotPopoutHost durable Super Thread identity", () => {
       archivedThreads: [],
     });
     harnessState.serverConfigsMap.set(ENV_ID, {
+      environment: { capabilities: {} },
       providers: [
         {
           instanceId: ProviderInstanceId.make("codex"),

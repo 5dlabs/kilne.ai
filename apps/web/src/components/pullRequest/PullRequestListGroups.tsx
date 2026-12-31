@@ -114,6 +114,7 @@ export function PullRequestListGroups({
                 <Fragment key={entryKey}>
                   {index > 0 ? <Separator /> : null}
                   <PullRequestRow
+                    allowFixAll={group.key === "authored"}
                     statsKey={entryKey}
                     statsRef={statsRef}
                     entry={entry}

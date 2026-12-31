@@ -1,4 +1,4 @@
-import type { PullRequestPipeline } from "@t3tools/contracts";
+import type { PullRequestPipeline } from "@t3tools/contracts/pullRequest";
 import {
   parsePullRequestAnchor,
   pullRequestAnchorMatchesUrl,
@@ -41,7 +41,7 @@ import {
   type PullRequestContextMetadata,
 } from "@t3tools/contracts/composerContext";
 import type { RepositoryIdentity } from "@t3tools/contracts/environment";
-import { GitCommandError, type VcsRef } from "@t3tools/contracts/git";
+import { GitCommandError, GitManagerError, type VcsRef } from "@t3tools/contracts/git";
 import {
   PullRequestDetail,
   PullRequestOperationError,
@@ -1673,13 +1673,20 @@ export function readableFailure(failure: unknown, hint: string): string {
 }
 
 const isGitCommandError = Schema.is(GitCommandError);
+const isGitManagerError = Schema.is(GitManagerError);
+
+export function isBranchInProjectCheckout(failure: unknown): boolean {
+  return isGitManagerError(failure) && failure.reason === "head_branch_in_project_checkout";
+}
 
 export function checkoutFailureDescription(failure: unknown, m: M): string {
   const description = isGitCommandError(failure)
     ? failure.reason === undefined
       ? failure.detail
       : `${failure.detail} (${failure.reason})`
-    : failure;
+    : isGitManagerError(failure)
+      ? failure.detail
+      : failure;
   return readableFailure(
     description,
     m(msg("Check that the branch still exists and is not checked out elsewhere, then try again.")),

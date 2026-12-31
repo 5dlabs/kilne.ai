@@ -1,13 +1,14 @@
 import {
   type AnkraRepository,
-  type EnvironmentId,
-  type RepositoryIdentity,
-  WS_METHODS,
   normalizeAnkraPipelineStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ankraPipeline";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type RepositoryIdentity } from "@t3tools/contracts/environment";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { parseGitHubSlugFromRemoteUrl } from "@t3tools/shared/ankraPipeline";
 import * as Effect from "effect/Effect";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";

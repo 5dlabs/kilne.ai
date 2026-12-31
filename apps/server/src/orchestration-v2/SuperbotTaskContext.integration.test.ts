@@ -1,19 +1,19 @@
 import { assert, it } from "@effect/vitest";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
   CommandId,
   EnvironmentId,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
   ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderTurn,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { superbotTaskContextRecord } from "@t3tools/shared/composerContextReferences";
 import { resolveSuperbotConversationThreadId } from "@t3tools/shared/superbotTaskPicker";

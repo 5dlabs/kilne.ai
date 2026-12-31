@@ -974,7 +974,10 @@ export const make = Effect.gen(function* () {
       return { action: "deny" } as const;
     };
     window.webContents.setWindowOpenHandler((details) => {
-      if (details.url === "about:blank" && details.frameName === "t3-superbot-voice") {
+      if (details.url !== "about:blank" || !allowedThreadPopoutNames.delete(details.frameName)) {
+        return openWebLink(details);
+      }
+      if (details.frameName.startsWith("t3-superbot-voice:")) {
         return {
           action: "allow",
           overrideBrowserWindowOptions: {
@@ -987,9 +990,6 @@ export const make = Effect.gen(function* () {
             webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
           },
         };
-      }
-      if (details.url !== "about:blank" || !allowedThreadPopoutNames.delete(details.frameName)) {
-        return openWebLink(details);
       }
       const { workAreaSize } = Electron.screen.getDisplayMatching(window.getBounds());
       return {
@@ -1761,16 +1761,13 @@ export const make = Effect.gen(function* () {
       }
       return { action: "deny" };
     });
-    window.webContents.on("will-navigate", (event, target) => {
-      if (
-        !isSameOriginRendererNavigation({
-          applicationUrl,
-          navigationUrl: target,
-        })
-      ) {
+    const guardNavigation = (event: { readonly url: string; preventDefault(): void }) => {
+      if (!isSameOriginRendererNavigation({ applicationUrl, navigationUrl: event.url })) {
         event.preventDefault();
       }
-    });
+    };
+    window.webContents.on("will-navigate", guardNavigation);
+    window.webContents.on("will-redirect", guardNavigation);
     window.webContents.on("did-finish-load", () => {
       if (
         environment.isDevelopment &&

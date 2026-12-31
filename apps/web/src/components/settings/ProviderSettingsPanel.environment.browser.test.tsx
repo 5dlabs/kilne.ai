@@ -36,6 +36,7 @@ const state = vi.hoisted(() => ({
   updateModelPreferences: vi.fn(),
   mutateProviderInstance: vi.fn(),
   confirm: vi.fn<() => Promise<boolean>>(),
+  openInstance: vi.fn(),
 }));
 
 vi.mock(import("../../state/server"), async (original) => {
@@ -206,7 +207,7 @@ const setProviders = (providers: ReadonlyArray<ServerProvider>) =>
 
 function panel(options?: {
   readonly readOnly?: boolean;
-  readonly targetInstanceId?: ProviderInstanceId;
+  readonly openInstanceId?: ProviderInstanceId;
 }) {
   return (
     <RegistryContext.Provider value={appAtomRegistry}>
@@ -215,7 +216,8 @@ function panel(options?: {
           environmentId={environmentId}
           environmentLabel="Remote device"
           {...(options?.readOnly === undefined ? {} : { readOnly: options.readOnly })}
-          targetInstanceId={options?.targetInstanceId}
+          openInstanceId={options?.openInstanceId}
+          onOpenInstance={state.openInstance}
         />
       </div>
     </RegistryContext.Provider>
@@ -236,6 +238,7 @@ async function setup() {
   state.updateModelPreferences.mockReset();
   state.mutateProviderInstance.mockReset().mockResolvedValue(AsyncResult.success({}));
   state.confirm.mockReset().mockResolvedValue(false);
+  state.openInstance.mockReset();
   state.refresh.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.updateProvider.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.uninstall.mockReset().mockResolvedValue(AsyncResult.success({}));
@@ -260,7 +263,7 @@ describe("EnvironmentProviderSettings routing", () => {
           },
         },
       };
-      await using _screen = await render(panel({ targetInstanceId: instanceId }));
+      await using _screen = await render(panel({ openInstanceId: instanceId }));
       const logos = [...document.querySelectorAll("img")].filter((image) =>
         image.src.includes(`${command}.png`),
       );
@@ -273,7 +276,7 @@ describe("EnvironmentProviderSettings routing", () => {
   it("does not substitute another account when the requested instance was removed", async () => {
     await setup();
     await setProviders([provider()]);
-    await using _screen = await render(panel({ targetInstanceId: customId }));
+    await using _screen = await render(panel({ openInstanceId: customId }));
     await expect
       .element(page.getByText("This provider is no longer available on this device."))
       .toBeVisible();
@@ -292,7 +295,7 @@ describe("EnvironmentProviderSettings routing", () => {
         },
       },
     };
-    await using _screen = await render(panel({ targetInstanceId: customId }));
+    await using _screen = await render(panel({ openInstanceId: customId }));
     await userEvent.click(page.getByRole("switch", { name: "Enable Work" }).first());
 
     expect(state.mutateProviderInstance).toHaveBeenCalledWith(
@@ -324,7 +327,7 @@ describe("EnvironmentProviderSettings routing", () => {
         },
       },
     };
-    await using screen = await render(panel({ targetInstanceId: id }));
+    await using screen = await render(panel({ openInstanceId: id }));
     await expect.element(screen.getByText("Not configured in Kilne")).toBeVisible();
     await expect.element(screen.getByLabelText("Baseten API key")).toBeDisabled();
     expect(state.mutateProviderInstance).not.toHaveBeenCalled();
@@ -358,7 +361,7 @@ describe("EnvironmentProviderSettings routing", () => {
         auth: { status: "unauthenticated", action },
       },
     ]);
-    await using _screen = await render(panel({ targetInstanceId: instanceId }));
+    await using _screen = await render(panel({ openInstanceId: instanceId }));
     const link = page.getByRole("link", { name: "Continue authentication" });
     link.element().addEventListener("click", (event) => event.preventDefault());
     await userEvent.click(link);
@@ -428,7 +431,7 @@ describe("EnvironmentProviderSettings routing", () => {
         runtimePaths: { homePath: "/home/me/.codex", shadowHomePath: null },
       },
     ]);
-    await using _screen = await render(panel({ targetInstanceId: codexId }));
+    await using _screen = await render(panel({ openInstanceId: codexId }));
     await expect.element(page.getByRole("button", { name: "Reconnect account" })).toBeVisible();
     state.confirm.mockResolvedValue(true);
     await userEvent.click(page.getByRole("button", { name: "Switch", exact: true }).element());
@@ -469,7 +472,7 @@ describe("EnvironmentProviderSettings instance removal", () => {
         },
       },
     };
-    await using _screen = await render(panel({ targetInstanceId: instanceId }));
+    await using _screen = await render(panel({ openInstanceId: instanceId }));
 
     await userEvent.click(page.getByRole("button", { name: "More actions for Antigravity" }));
     await expect.element(page.getByRole("menuitem", { name: "Remove provider" })).toBeVisible();
@@ -483,7 +486,7 @@ describe("EnvironmentProviderSettings instance removal", () => {
         [customId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
       },
     };
-    await using _screen = await render(panel({ targetInstanceId: customId }));
+    await using _screen = await render(panel({ openInstanceId: customId }));
     const remove = async () => {
       await userEvent.click(page.getByRole("button", { name: "More actions for Codex" }));
       await userEvent.click(page.getByRole("menuitem", { name: "Remove provider" }));
@@ -501,9 +504,7 @@ describe("EnvironmentProviderSettings instance removal", () => {
         instanceId: customId,
       }),
     );
-    await expect
-      .element(page.getByRole("button", { name: "More actions for Codex" }))
-      .not.toBeInTheDocument();
+    await vi.waitFor(() => expect(state.openInstance).toHaveBeenCalledWith(null));
   });
   it("keeps an edit made while the previous one is still saving", async () => {
     await setup();
@@ -521,7 +522,7 @@ describe("EnvironmentProviderSettings instance removal", () => {
           );
         }),
     );
-    await using _screen = await render(panel({ targetInstanceId: customId }));
+    await using _screen = await render(panel({ openInstanceId: customId }));
 
     await userEvent.fill(page.getByRole("textbox", { name: "Display name" }), "Home");
     await userEvent.click(page.getByRole("switch", { name: /in Usage/ }));

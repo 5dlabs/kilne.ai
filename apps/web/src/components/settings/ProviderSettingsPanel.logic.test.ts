@@ -1,18 +1,19 @@
 import {
-  AuthProvidersManageScope,
-  EnvironmentId,
-  ProjectId,
+  buildProviderInstanceOverridePatch,
+  resolveRemoteOperateAccess,
+} from "@t3tools/client-runtime/provider-instance-settings";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import {
   ProviderDriverKind,
   type ProviderInstanceConfig,
   ProviderInstanceId,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import { type ServerSettings } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildProviderEnvironmentOptions,
-  buildProviderInstanceOverridePatch,
-  resolveRemoteOperateAccess,
   resolveSelectedProviderEnvironmentId,
   shouldAdoptManagedCodexAfterEnable,
   shouldClearCodexEnableProbe,

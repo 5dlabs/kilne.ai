@@ -1,3 +1,6 @@
+import { isOpenClawProviderInstance } from "@t3tools/contracts/openClawCredentials";
+import { OpenClawDecisionSection } from "./OpenClawDecisionSection";
+import { OpenClawCredentialsSection } from "./OpenClawCredentialsSection";
 import { usageAccessReadsSentence } from "@t3tools/client-runtime/state/usage-access";
 import {
   readInstanceCustomModels,
@@ -701,6 +704,22 @@ export function ProviderInstanceDetail({
         </div>
       </SettingsSection>
 
+      {isOpenClawProviderInstance(instanceId, instance) ? (
+        <OpenClawDecisionSection
+          key={`${environmentId}/${instanceId}`}
+          environmentId={environmentId}
+          readOnly={readOnly || instanceLocks?.wholeEnvironment === true}
+        />
+      ) : null}
+
+      {isOpenClawProviderInstance(instanceId, instance) ? (
+        <OpenClawCredentialsSection
+          environmentId={environmentId}
+          instanceId={instanceId}
+          secretSources={secretSources}
+          readOnly={readOnly || instanceLocks?.wholeEnvironment === true}
+        />
+      ) : null}
       <SettingsSection title={gt`Appearance`}>
         <SettingsRow
           title={

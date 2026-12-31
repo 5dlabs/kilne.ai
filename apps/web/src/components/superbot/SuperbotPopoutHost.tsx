@@ -23,15 +23,14 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   isValidGeminiLiveVoice,
-  MessageId,
   type GeminiLiveVoiceSetting,
-  type ModelSelection,
-  type ProjectId,
-  type ServerProvider,
-  type ServerSettings,
-  type ThreadId,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+} from "@t3tools/contracts/voiceSession";
+import { MessageId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ServerProvider } from "@t3tools/contracts/server";
+import { type ServerSettings } from "@t3tools/contracts/settings";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
 import {
   lazy,
@@ -217,6 +216,7 @@ export function SuperbotPopoutHost(props: SuperbotPopoutHostProps) {
           existing.focus();
           return;
         }
+        if (window.desktopBridge) return;
         syncOpenAttemptedRef.current = true;
         const opened =
           typeof window !== "undefined" && typeof window.open === "function"
@@ -272,70 +272,86 @@ export function SuperbotPopoutHost(props: SuperbotPopoutHostProps) {
 
     const hadSyncAttempt = syncOpenAttemptedRef.current;
     syncOpenAttemptedRef.current = false;
-    let popup = popupRef.current;
-    if (popup && popup.closed) {
-      popup = null;
-      popupRef.current = null;
-    }
-    if (!popup && !hadSyncAttempt) {
-      popup =
-        typeof window !== "undefined" && typeof window.open === "function"
-          ? window.open("about:blank", POPOUT_WINDOW_NAME, POPOUT_FEATURES)
-          : null;
-    }
-
-    if (!popup || !popup.document) {
-      // Popup blocked by browser policy: stay in standalone Orb Session overlay fallback
-      // without disconnecting the live voice session.
-      markSuperbotPopupBlocked(true);
-      setSharedPortalTarget(null);
-      return;
-    }
-
-    popupRef.current = popup;
-    popup.document.head.replaceChildren();
-    popup.document.body.replaceChildren();
-    popup.document.title = "Kilne: Voice Assistant";
-    cloneDocumentStyles(document, popup.document);
-
-    const mount = popup.document.createElement("div");
-    mount.id = "t3-superbot-popout-root";
-    mount.style.height = "100%";
-    mount.style.width = "100%";
-    popup.document.body.appendChild(mount);
-    setSharedPortalTarget(mount);
-
-    // Closing the standalone window docks back cleanly without stopping the live voice session.
-    const handleUnload = () => {
-      if (popupRef.current === popup) {
-        popupRef.current = null;
+    const adopt = () => {
+      const existing = popupRef.current;
+      const popup =
+        existing && !existing.closed
+          ? existing
+          : !hadSyncAttempt && !window.desktopBridge && typeof window.open === "function"
+            ? window.open("about:blank", POPOUT_WINDOW_NAME, POPOUT_FEATURES)
+            : null;
+      if (!popup || !popup.document) {
+        // Popup blocked by browser policy: stay in standalone Orb Session overlay fallback
+        // without disconnecting the live voice session.
+        markSuperbotPopupBlocked(true);
+        setSharedPortalTarget(null);
+        return;
       }
-      setSharedPortalTarget(null);
-      dockBackSuperbot({ focusDock: true });
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && (event.metaKey || event.ctrlKey)) {
-        event.preventDefault();
+
+      popupRef.current = popup;
+      popup.document.head.replaceChildren();
+      popup.document.body.replaceChildren();
+      popup.document.title = "Kilne: Voice Assistant";
+      cloneDocumentStyles(document, popup.document);
+
+      const mount = popup.document.createElement("div");
+      mount.id = "t3-superbot-popout-root";
+      mount.style.height = "100%";
+      mount.style.width = "100%";
+      popup.document.body.appendChild(mount);
+      setSharedPortalTarget(mount);
+
+      // Closing the standalone window docks back cleanly without stopping the live voice session.
+      const handleUnload = () => {
+        if (popupRef.current === popup) {
+          popupRef.current = null;
+        }
+        setSharedPortalTarget(null);
         dockBackSuperbot({ focusDock: true });
-      }
+      };
+      const handleKeyDown = (event: KeyboardEvent) => {
+        if (event.key === "Escape" && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          dockBackSuperbot({ focusDock: true });
+        }
+      };
+
+      popup.addEventListener("beforeunload", handleUnload);
+      popup.addEventListener("pagehide", handleUnload);
+      popup.addEventListener("keydown", handleKeyDown);
+      popup.focus();
+
+      return () => {
+        popup.removeEventListener("beforeunload", handleUnload);
+        popup.removeEventListener("pagehide", handleUnload);
+        popup.removeEventListener("keydown", handleKeyDown);
+        if (popupRef.current === popup) {
+          popupRef.current = null;
+        }
+        setSharedPortalTarget(null);
+        if (!popup.closed) {
+          popup.close();
+        }
+      };
     };
-
-    popup.addEventListener("beforeunload", handleUnload);
-    popup.addEventListener("pagehide", handleUnload);
-    popup.addEventListener("keydown", handleKeyDown);
-    popup.focus();
-
+    if (!window.desktopBridge || (popupRef.current && !popupRef.current.closed)) return adopt();
+    // Electron accepts only the next blank window authorized by the app renderer.
+    const name = POPOUT_WINDOW_NAME + ":" + randomUUID();
+    let disposed = false;
+    let cleanup: (() => void) | undefined;
+    void window.desktopBridge.allowThreadPopout(name).then(
+      () => {
+        if (disposed) return;
+        popupRef.current = window.open("about:blank", name, POPOUT_FEATURES);
+        cleanup = adopt();
+      },
+      () => {
+        if (!disposed) markSuperbotPopupBlocked(true);
+      },
+    );
     return () => {
-      popup.removeEventListener("beforeunload", handleUnload);
-      popup.removeEventListener("pagehide", handleUnload);
-      popup.removeEventListener("keydown", handleKeyDown);
-      if (popupRef.current === popup) {
-        popupRef.current = null;
-      }
-      setSharedPortalTarget(null);
-      if (!popup.closed) {
-        popup.close();
-      }
+      disposed = true;
+      cleanup?.();
     };
   }, [surfaceState.surface]);
 

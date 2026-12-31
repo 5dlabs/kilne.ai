@@ -1,3 +1,5 @@
+import * as ElevenLabsVoice from "../voice/ElevenLabsVoice.ts";
+import * as CommandReceiptStoreV2 from "../orchestration-v2/CommandReceiptStore.ts";
 import * as AnkraPipelineService from "../ankra/AnkraPipelineService.ts";
 import * as MemoryService from "../memory/MemoryService.ts";
 import * as VoiceSessionService from "../voice/VoiceSessionService.ts";
@@ -319,13 +321,16 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(PullRequestSyncReactor.layer),
   Layer.provide(
     Layer.mergeAll(
-      Layer.mock(AnkraPipelineService.AnkraPipelineService)({}),
-      Layer.mock(MemoryService.MemoryService)({}),
-      Layer.mock(VoiceSessionService.VoiceSessionService)({}),
-      Layer.mock(VoiceWatch.VoiceWatch)({}),
-      Layer.mock(VoiceWatchdog.VoiceWatchdog)({}),
+      AnkraPipelineService.layer,
+      MemoryService.layer,
+      VoiceWatch.layer.pipe(
+        Layer.provide(RuntimeLayer.layerEventSink),
+        Layer.provide(CommandReceiptStoreV2.layerFromApplicationReceipts),
+      ),
+      VoiceWatchdog.layer,
     ),
   ),
+  Layer.provide(VoiceSessionService.layer.pipe(Layer.provide(ElevenLabsVoice.layer))),
   Layer.provide(layerPeersAndHandoff),
 );
 

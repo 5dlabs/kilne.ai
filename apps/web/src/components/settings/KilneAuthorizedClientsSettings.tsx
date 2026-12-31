@@ -1,11 +1,16 @@
+import { AccessScopeSummary } from "./AuthorizedClientsSettings";
+import {
+  clientSessionName,
+  endpointDefaultPreferenceKey,
+} from "@t3tools/client-runtime/environment-access";
 import { isLoopbackHostname } from "~/environments/primary/target";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { AUTH_SCOPE_OPTIONS as PAIRING_SCOPE_OPTIONS } from "@t3tools/shared/authScopeOptions";
 import { CheckIcon, PlugIcon, PlusIcon, QrCodeIcon } from "lucide-react";
-import { type ReactNode, memo, useId, useRef, useState } from "react";
-import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
+import { memo, useId, useRef, useState } from "react";
+import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 import {
   AuthAccessWriteScope,
   AuthDiagnosticsReadScope,
@@ -16,6 +21,8 @@ import {
   AuthStandardClientScopes,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
+} from "@t3tools/contracts/auth";
+import {
   type AuthClientMetadata,
   type AuthEnvironmentScope,
   type AuthGrantScope,
@@ -23,9 +30,9 @@ import {
   type AuthPairingCredentialResult,
   TemporaryTalkRouteMinutes,
   type TemporaryTalkRoute,
-  type AdvertisedEndpoint,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { type AdvertisedEndpoint } from "@t3tools/contracts/remoteAccess";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -59,7 +66,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../ui/dialog";
-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { QRCodeSvg } from "../ui/qr-code";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Button } from "../ui/button";
@@ -70,7 +76,7 @@ import {
 } from "./KilneConnectionsSettings.logic";
 import { authEnvironment } from "~/state/auth";
 import { readEnvironmentScope } from "~/state/session";
-import { useManagedPolicy, usePrimaryManagedPolicy } from "~/state/managedPolicy";
+import { useManagedPolicy } from "~/state/managedPolicy";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { ManagedControl } from "../ManagedPolicy";
 import { openUseInAnotherApp } from "../mcp/useInAnotherAppDialogStore";
@@ -79,74 +85,12 @@ import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import {
   formatAccessTimestamp,
   selectPairingEndpoint,
-  isTailscaleHttpsEndpoint,
-  endpointDefaultPreferenceKey,
   resolveAdvertisedEndpointPairingUrl,
   resolveCurrentOriginPairingUrl,
   isHostedAppPairingUrl,
   endpointShareHint,
 } from "./KilneConnectionsSettings.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-
-function AccessScopeSummary({
-  scopes,
-  label,
-}: {
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
-  readonly label: string;
-}) {
-  const gt = useGT();
-  const scopeCountLabel = gt`${plural(
-    { count: scopes.length },
-    {
-      one: part`${{ count: scopes.length }} scope`,
-      other: part`${{ count: scopes.length }} scopes`,
-    },
-  )}`;
-
-  return (
-    <Popover>
-      <PopoverTrigger
-        openOnHover
-        delay={250}
-        closeDelay={100}
-        render={
-          <button
-            type="button"
-            aria-label={gt`${{ label }}: show ${{ scopes: scopeCountLabel }}`}
-            className="cursor-help underline decoration-border underline-offset-2 focus-visible:outline-hidden hover:text-foreground focus-visible:text-foreground"
-          />
-        }
-      >
-        {scopeCountLabel}
-      </PopoverTrigger>
-      <PopoverPopup
-        side="top"
-        align="start"
-        tooltipStyle
-        className="w-max max-w-80 whitespace-normal"
-      >
-        <p className="mb-1 font-medium">
-          <T>Granted scopes</T>
-        </p>
-        <div className="flex flex-col gap-0.5">
-          {scopes.map((scope) => (
-            <code key={scope} className="font-mono text-foreground/85">
-              {scope}
-            </code>
-          ))}
-        </div>
-      </PopoverPopup>
-    </Popover>
-  );
-}
-
-function endpointRowClassName(isAvailable: boolean) {
-  return cn(
-    "relative first:rounded-t-xl last:rounded-b-xl px-3 py-3 sm:px-4",
-    !isAvailable && "bg-muted/15",
-  );
-}
 
 type PairingLinkListRowProps = {
   pairingLink: ServerPairingLinkRecord;
@@ -330,7 +274,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
           </p>
           {temporaryTalkPairingUrl ? (
             <p className="text-2xs text-muted-foreground/70">
-              Scan this code in the T3 mobile app.
+              <T>Scan this code in the T3 mobile app.</T>
             </p>
           ) : !credential ? (
             <p className="text-2xs text-muted-foreground/70">
@@ -582,6 +526,18 @@ type ConnectedClientListRowProps = {
     | undefined;
 };
 
+function clientDeviceInfo(
+  { client }: ServerClientSessionRecord,
+  resolve: ReturnType<typeof useMessages>,
+) {
+  return [
+    client.deviceType !== "unknown" ? resolve(DEVICE_TYPE_LABELS[client.deviceType]) : null,
+    client.os,
+    client.browser,
+    client.ipAddress,
+  ].filter(Boolean);
+}
+
 const ConnectedClientListRow = memo(function ConnectedClientListRow({
   clientSession,
   revokingClientSessionId,
@@ -602,17 +558,8 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
     : lastConnectedAt
       ? gt`Last connected at ${{ time: formatAccessTimestamp(lastConnectedAt, timestampFormat) }}`
       : gt`Not connected yet.`;
-  const { deviceType } = clientSession.client;
-  const deviceInfoBits = [
-    deviceType !== "unknown" ? m(DEVICE_TYPE_LABELS[deviceType]) : null,
-    clientSession.client.os ?? null,
-    clientSession.client.browser ?? null,
-    clientSession.client.ipAddress ?? null,
-  ].filter((value): value is string => value !== null);
-  const primaryLabel =
-    clientSession.client.label ??
-    ([clientSession.client.os, clientSession.client.browser].filter(Boolean).join(" · ") ||
-      clientSession.subject);
+  const deviceInfoBits = clientDeviceInfo(clientSession, m);
+  const primaryLabel = clientSessionName(clientSession);
   const isUpdatingNamedTalk = updatingNamedTalkSessionId === clientSession.sessionId;
   const pendingTalkEnrollment = namedTalkDevice?.pendingEnrollment;
 
@@ -638,15 +585,15 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
             ) : null}
             {namedTalkDevice?.status === "active" ? (
               <span className="text-3xs rounded-md border border-success/40 bg-success/10 px-1.5 py-0.5 text-success">
-                Named Talk · {namedTalkDevice.allowedHost}
+                {gt`Named Talk · ${{ host: namedTalkDevice.allowedHost }}`}
               </span>
             ) : namedTalkDevice?.status === "revoked" ? (
               <span className="text-3xs rounded-md border border-border/50 bg-muted/40 px-1.5 py-0.5 text-muted-foreground">
-                Named Talk revoked
+                <T>Named Talk revoked</T>
               </span>
             ) : namedTalkDevice?.status === "expired" ? (
               <span className="text-3xs rounded-md border border-border/50 bg-muted/40 px-1.5 py-0.5 text-muted-foreground">
-                Named Talk expired
+                <T>Named Talk expired</T>
               </span>
             ) : null}
           </div>
@@ -664,14 +611,14 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
               <div className="min-w-0 space-y-0.5">
                 <p className="text-xs font-medium text-foreground">
                   {pendingTalkEnrollment.isKeyRotation
-                    ? "Named Talk key rotation pending"
-                    : "Named Talk approval pending"}
+                    ? gt`Named Talk key rotation pending`
+                    : gt`Named Talk approval pending`}
                   <span className="ml-2 rounded bg-muted px-1.5 py-0.5 font-mono text-xs tracking-wider text-foreground">
                     {pendingTalkEnrollment.verificationCode}
                   </span>
                 </p>
                 <p className="text-2xs text-muted-foreground">
-                  Confirm this code matches your device for {pendingTalkEnrollment.allowedHost}.
+                  {gt`Confirm this code matches your device for ${{ host: pendingTalkEnrollment.allowedHost }}.`}
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
@@ -687,7 +634,7 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
                       )
                     }
                   >
-                    {isUpdatingNamedTalk ? "Approving…" : "Approve Talk"}
+                    {isUpdatingNamedTalk ? gt`Approving…` : gt`Approve Talk`}
                   </Button>
                 ) : null}
                 {onRevokeNamedTalkDevice ? (
@@ -697,7 +644,7 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
                     disabled={!canRevoke || isUpdatingNamedTalk}
                     onClick={() => onRevokeNamedTalkDevice(clientSession.sessionId)}
                   >
-                    Deny
+                    <T>Deny</T>
                   </Button>
                 ) : null}
               </div>
@@ -714,7 +661,7 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
               disabled={!canRevoke || isUpdatingNamedTalk}
               onClick={() => onRevokeNamedTalkDevice(clientSession.sessionId)}
             >
-              {isUpdatingNamedTalk ? "Updating…" : "Revoke Talk"}
+              {isUpdatingNamedTalk ? gt`Updating…` : gt`Revoke Talk`}
             </Button>
           ) : null}
           {!clientSession.current ? (
@@ -734,6 +681,7 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
 });
 
 type AuthorizedClientsHeaderActionProps = {
+  initiallyOpen: boolean;
   environmentId: EnvironmentId;
   onPairingLinkCreated: (result: AuthPairingCredentialResult) => void;
   clientSessions: ReadonlyArray<ServerClientSessionRecord> | null;
@@ -750,6 +698,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
   isRevokingOtherClients,
   onRevokeOtherClients,
   delegatableScopes,
+  initiallyOpen,
   canOptInNamedTalk = false,
 }: AuthorizedClientsHeaderActionProps) {
   const gt = useGT();
@@ -762,7 +711,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
   const createPairingCredential = useAtomCommand(authEnvironment.createPairingCredential, {
     reportFailure: false,
   });
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(initiallyOpen);
   const pairingDialogSessionRef = useRef(0);
   const [pairingLabel, setPairingLabel] = useState("");
   const [pairingScopes, setPairingScopes] = useState<ReadonlyArray<AuthGrantScope>>([
@@ -992,11 +941,13 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                   />
                   <span className="min-w-0">
                     <span className="block text-xs font-medium text-foreground">
-                      Allow automatic Named Talk enrollment
+                      <T>Allow automatic Named Talk enrollment</T>
                     </span>
                     <span className="block text-xs leading-snug text-muted-foreground">
-                      Restricts this link to chat scopes only and binds the paired device&apos;s
-                      verified hardware key automatically on connect.
+                      <T>
+                        Restricts this link to chat scopes only and binds the paired device&apos;s
+                        verified hardware key automatically on connect.
+                      </T>
                     </span>
                   </span>
                 </label>
@@ -1004,7 +955,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
               {effectiveNamedTalkEnrollment ? (
                 <label className="block space-y-1.5">
                   <span className="block text-xs font-medium text-foreground">
-                    Temporary HTTPS route
+                    <T>Temporary HTTPS route</T>
                   </span>
                   <select
                     className="w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm"
@@ -1018,7 +969,9 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                       );
                     }}
                   >
-                    <option value="">Don’t open a temporary route</option>
+                    <option value="">
+                      <T>Don’t open a temporary route</T>
+                    </option>
                     {TemporaryTalkRouteMinutes.literals.map((minutes) => (
                       <option key={minutes} value={minutes}>
                         {minutes < 60
@@ -1028,8 +981,10 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                     ))}
                   </select>
                   <span className="block text-xs text-muted-foreground">
-                    Opens a temporary public HTTPS address protected by T3 pairing and device
-                    authorization. The one-time code still expires separately.
+                    <T>
+                      Opens a temporary public HTTPS address protected by T3 pairing and device
+                      authorization. The one-time code still expires separately.
+                    </T>
                   </span>
                 </label>
               ) : null}
@@ -1191,143 +1146,3 @@ export const PairingClientsList = memo(function PairingClientsList({
     </>
   );
 });
-
-type AdvertisedEndpointListRowProps = {
-  endpoint: AdvertisedEndpoint;
-  isDefault: boolean;
-  onSetDefault: (endpoint: AdvertisedEndpoint) => void;
-  onSetupTailscaleServe: (endpoint: AdvertisedEndpoint) => void;
-  onDisableTailscaleServe: (endpoint: AdvertisedEndpoint) => void;
-  isUpdatingTailscaleServe: boolean;
-};
-
-export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow({
-  endpoint,
-  isDefault,
-  onSetDefault,
-  onSetupTailscaleServe,
-  onDisableTailscaleServe,
-  isUpdatingTailscaleServe,
-}: AdvertisedEndpointListRowProps) {
-  const gt = useGT();
-  const isAvailable = endpoint.status === "available";
-  const needsTailscaleSetup = isTailscaleHttpsEndpoint(endpoint) && endpoint.status !== "available";
-  const canDisableTailscaleServe =
-    isTailscaleHttpsEndpoint(endpoint) && endpoint.status === "available";
-  const shouldShowEndpointUrl = !needsTailscaleSetup;
-  const m = useMessages();
-  const remoteDenial = managedCapabilityDenial(usePrimaryManagedPolicy(), "remoteClients", m);
-  return (
-    <div className={endpointRowClassName(isAvailable)}>
-      {isDefault ? (
-        <span className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-primary" aria-hidden />
-      ) : null}
-      <div className="flex min-h-7 min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
-        <div className="flex min-h-7 min-w-0 flex-1 items-center gap-3">
-          <h3 className="shrink-0 text-sm leading-5 font-medium text-foreground">
-            {endpoint.label}
-          </h3>
-          {shouldShowEndpointUrl ? (
-            <SharedTooltipTrigger
-              render={
-                <p className="min-w-0 truncate text-xs leading-5 text-muted-foreground">
-                  {endpoint.httpBaseUrl}
-                </p>
-              }
-              label={endpoint.httpBaseUrl}
-            />
-          ) : null}
-          {!isAvailable ? (
-            <span className="inline-flex h-6 shrink-0 items-center rounded-md border border-border/70 px-1.5 text-3xs text-muted-foreground">
-              <T>Setup required</T>
-            </span>
-          ) : null}
-        </div>
-        <div className="ml-auto flex min-h-7 shrink-0 items-center justify-end gap-2">
-          {isDefault ? (
-            <span className="inline-flex h-6 items-center rounded-md border border-primary/30 bg-primary/10 px-1.5 text-3xs text-primary">
-              {gt({ context: "default endpoint badge" })`Default`}
-            </span>
-          ) : null}
-          {needsTailscaleSetup ? (
-            <ManagedControl reason={remoteDenial}>
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => onSetupTailscaleServe(endpoint)}
-                disabled={isUpdatingTailscaleServe || remoteDenial !== undefined}
-              >
-                {isUpdatingTailscaleServe ? gt`Restarting…` : gt({ context: "verb" })`Setup`}
-              </Button>
-            </ManagedControl>
-          ) : null}
-          {canDisableTailscaleServe ? (
-            <Button
-              size="xs"
-              variant="destructive-outline"
-              onClick={() => onDisableTailscaleServe(endpoint)}
-              disabled={isUpdatingTailscaleServe}
-            >
-              {isUpdatingTailscaleServe ? gt`Restarting…` : gt`Disable`}
-            </Button>
-          ) : null}
-          {!needsTailscaleSetup && !isDefault ? (
-            <Button size="xs" variant="outline" onClick={() => onSetDefault(endpoint)}>
-              <T>Set as default</T>
-            </Button>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  );
-});
-
-export function NetworkAccessDescription({
-  endpoint,
-  hiddenEndpointCount,
-  expanded,
-  onToggleExpanded,
-  fallback,
-}: {
-  endpoint: AdvertisedEndpoint | null;
-  hiddenEndpointCount: number;
-  expanded: boolean;
-  onToggleExpanded: () => void;
-  fallback: ReactNode;
-}) {
-  const gt = useGT();
-  if (!endpoint) {
-    return fallback;
-  }
-
-  const summary = (
-    <>
-      <span className="min-w-0 truncate">{endpoint.httpBaseUrl}</span>
-      {hiddenEndpointCount > 0 ? (
-        <span className="shrink-0 text-xs font-medium">
-          {expanded ? gt`Hide` : `+${hiddenEndpointCount}`}
-        </span>
-      ) : null}
-    </>
-  );
-
-  return (
-    <span className="inline-flex min-w-0 max-w-full items-baseline gap-1">
-      <span className="shrink-0">
-        <T>Reachable at</T>
-      </span>
-      {hiddenEndpointCount > 0 ? (
-        <button
-          type="button"
-          className="inline-flex min-w-0 max-w-full items-baseline gap-2 border-b border-dotted border-muted-foreground/60 text-left text-muted-foreground underline-offset-4 hover:border-foreground hover:text-foreground"
-          onClick={onToggleExpanded}
-          aria-expanded={expanded}
-        >
-          {summary}
-        </button>
-      ) : (
-        <span className="inline-flex min-w-0 max-w-full items-baseline gap-2">{summary}</span>
-      )}
-    </span>
-  );
-}

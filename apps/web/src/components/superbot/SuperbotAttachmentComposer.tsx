@@ -1,5 +1,5 @@
 import type { IndirectUploadRoute } from "@t3tools/client-runtime/connection";
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
 import { PlusIcon, ArrowUpIcon, XIcon } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";

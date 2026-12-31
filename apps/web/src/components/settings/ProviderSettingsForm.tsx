@@ -22,7 +22,7 @@ import { Button, InlineButton } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ArgumentRows } from "./ArgumentRows";
-import { SaveMark, type SaveResult, useSaveFeedback } from "./SaveFeedback";
+import { SaveMark, useSaveFeedback } from "./SaveFeedback";
 import { SecretInput } from "./SecretInput";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";

@@ -148,39 +148,38 @@ export const layer = Api.make(
     });
 
     const managedEndpointTunnelBinding = yield* ManagedTunnelBinding.ManagedTunnel();
-    const health = observability
-      ? yield* Effect.gen(function* () {
-          const analyticsAccountId = yield* observability.analyticsToken.accountId;
-          const analyticsTokenValue = yield* observability.analyticsToken.value;
-          const hyperdriveId = yield* relayHyperdrive.hyperdriveId;
-          const metrics = (yield* RelayDb.usesExternalRelayDatabase)
-            ? undefined
-            : yield* Effect.gen(function* () {
-                const { database: planetscaleDatabase, branch: planetscaleBranch } =
-                  yield* RelayDb.PlanetscaleDatabase;
-                const planetscaleOrganization = yield* planetscaleDatabase.organization;
-                const planetscaleDatabaseName = yield* planetscaleDatabase.name;
-                const planetscaleBranchName = planetscaleBranch
-                  ? yield* planetscaleBranch.name
-                  : yield* planetscaleDatabase.defaultBranch;
-                // A read-only service token; stages without one skip the CPU reading.
-                const planetscaleMetricsTokenId = yield* Config.option(
-                  Config.String("PLANETSCALE_METRICS_TOKEN_ID"),
-                );
-                const planetscaleMetricsToken = yield* Config.option(
-                  Config.Redacted("PLANETSCALE_METRICS_TOKEN"),
-                );
-                return {
-                  planetscaleOrganization,
-                  planetscaleDatabaseName,
-                  planetscaleBranchName,
-                  planetscaleMetricsTokenId,
-                  planetscaleMetricsToken,
-                };
-              });
-          return { analyticsAccountId, analyticsTokenValue, hyperdriveId, metrics };
-        })
-      : undefined;
+    const readHealth = Effect.fn("RelayWorker.readHealth")(function* () {
+      if (!observability) return undefined;
+      const analyticsAccountId = yield* observability.analyticsToken.accountId;
+      const analyticsTokenValue = yield* observability.analyticsToken.value;
+      const hyperdriveId = yield* relayHyperdrive.hyperdriveId;
+      let metrics;
+      if (!(yield* RelayDb.usesExternalRelayDatabase)) {
+        const { database: planetscaleDatabase, branch: planetscaleBranch } =
+          yield* RelayDb.PlanetscaleDatabase;
+        const planetscaleOrganization = yield* planetscaleDatabase.organization;
+        const planetscaleDatabaseName = yield* planetscaleDatabase.name;
+        const planetscaleBranchName = planetscaleBranch
+          ? yield* planetscaleBranch.name
+          : yield* planetscaleDatabase.defaultBranch;
+        // A read-only service token; stages without one skip the CPU reading.
+        const planetscaleMetricsTokenId = yield* Config.option(
+          Config.String("PLANETSCALE_METRICS_TOKEN_ID"),
+        );
+        const planetscaleMetricsToken = yield* Config.option(
+          Config.Redacted("PLANETSCALE_METRICS_TOKEN"),
+        );
+        metrics = {
+          planetscaleOrganization,
+          planetscaleDatabaseName,
+          planetscaleBranchName,
+          planetscaleMetricsTokenId,
+          planetscaleMetricsToken,
+        };
+      }
+      return { analyticsAccountId, analyticsTokenValue, hyperdriveId, metrics };
+    });
+    const health = yield* readHealth();
     // Keep Worker custom-domain reconciliation ordered after API zone provisioning.
     yield* yield* relayApiZone.zoneId;
     const managedEndpointDnsBinding = yield* Cloudflare.DNS.ReadWriteDns(managedEndpointZone);
@@ -207,13 +206,6 @@ export const layer = Api.make(
       },
     });
     const hookInboxes = yield* HookInboxObject.HookInboxObject;
-    const mobileTelemetryRateLimit = yield* Cloudflare.RateLimit("MOBILE_TELEMETRY_RATE_LIMIT", {
-      namespaceId: 1003,
-      simple: {
-        limit: MobileTelemetry.MOBILE_TELEMETRY_RATE_LIMIT.limit,
-        period: MobileTelemetry.MOBILE_TELEMETRY_RATE_LIMIT.periodSeconds,
-      },
-    });
     const hostRequestCreateRateLimit = yield* Cloudflare.RateLimit(
       "HOST_REQUEST_CREATE_RATE_LIMIT",
       {

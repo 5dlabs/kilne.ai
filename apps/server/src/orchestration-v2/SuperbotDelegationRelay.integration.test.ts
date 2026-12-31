@@ -1,22 +1,22 @@
 import { it, assert } from "@effect/vitest";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
   CommandId,
   EnvironmentId,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
   ThreadId,
-  withMessageSenderNote,
-  type ModelSelection,
+  type RunId,
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderTurn,
-  type RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { withMessageSenderNote } from "@t3tools/contracts/orchestrationV2";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -723,7 +723,7 @@ it.live(
             "VoiceWatch must not duplicate SuperbotDelegationRelay returns",
           );
           assert.equal(afterReplayProjection.runs.length, 4);
-        }).pipe(Effect.provide(fullLayer), Effect.provide(configLayer));
+        }).pipe(Effect.provide(fullLayer.pipe(Layer.provideMerge(configLayer))));
       }).pipe(Effect.provide(NodeServices.layer)),
     ),
 );

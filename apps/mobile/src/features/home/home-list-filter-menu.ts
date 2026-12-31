@@ -136,14 +136,13 @@ export function buildHomeListFilterMenuItems(
 
 export interface HomeListFilterMenuStatus {
   readonly value: ThreadListStatusFilter;
-  readonly label: string;
 }
 
 export const THREAD_LIST_STATUS_FILTER_OPTIONS: ReadonlyArray<HomeListFilterMenuStatus> = [
-  { value: "running", label: "Running" },
-  { value: "completed", label: "Completed" },
-  { value: "stopped", label: "Stopped" },
-  { value: "failed", label: "Failed" },
+  { value: "running" },
+  { value: "completed" },
+  { value: "stopped" },
+  { value: "failed" },
 ];
 
 export function threadListStatusFilterLabel(

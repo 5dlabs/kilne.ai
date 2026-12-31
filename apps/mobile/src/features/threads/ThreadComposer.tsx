@@ -1,3 +1,4 @@
+import { ComposerTalkBanner, ComposerTalkButton } from "../superbot/talk/ComposerTalkButton";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -776,6 +777,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onEditorFocusChange?.(true);
   };
 
+  const prepareTalk = async () => {
+    await inputRef.current?.flushPendingInput();
+    const { text } = getComposerDraftSnapshot(composerDraftKey);
+    rememberComposerDraftSelection(composerDraftKey, text, {
+      start: text.length,
+      end: text.length,
+    });
+    Keyboard.dismiss();
+  };
   const handleBlur = () => {
     setIsFocused(false);
     settingsSheetPresentation.onEditorFocusChange(false);
@@ -1106,6 +1116,43 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           }}
         >
           {showsCommandMenu ? dictationError : null}
+          <ComposerTalkBanner
+            environmentId={props.environmentId}
+            projectId={props.selectedThread.projectId}
+            threadId={props.selectedThread.id}
+            isDraft={props.isDraft === true}
+            {...(queuedEdit === null
+              ? {
+                  composer: {
+                    text: draftMessage,
+                    onChangeText: props.onChangeDraftMessage,
+                    onChangeSelection: (selection) =>
+                      rememberComposerDraftSelection(composerDraftKey, draftMessage, selection),
+                    attachmentControl: (
+                      <ComposerAttachmentButton
+                        supportsFiles={
+                          props.serverConfig?.environment.capabilities.fileAttachments !== undefined
+                        }
+                        disabled={isEditorLocked}
+                        onPickMedia={props.onPickDraftMedia}
+                        onPickFiles={props.onPickDraftFiles}
+                      />
+                    ),
+                    attachments: editingAttachments,
+                    hasAttachments: draftAttachments.length > 0,
+                    editable: !isEditorLocked,
+                    canSend,
+                    sendBlockedReason,
+                    onSend: () => {
+                      if (canSend) void handleSend();
+                    },
+                    modelLabel: currentModelOption?.label ?? currentModelSelection.model,
+                    onModelPress: openSettings,
+                    onExpand: prepareTalk,
+                  },
+                }
+              : {})}
+          />
           {showAttachmentStrip ? editingAttachments : null}
           {attachmentBlockReason !== null ? (
             <View className="flex-row items-center gap-1.5 px-4 py-1.5">
@@ -1386,6 +1433,16 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   onStart={startVoiceInput}
                   onStop={voiceInput.stop}
                   onCancel={voiceInput.cancel}
+                />
+                <ComposerTalkButton
+                  size={usesLargeControls ? "large" : "regular"}
+                  environmentId={props.environmentId}
+                  projectId={props.selectedThread.projectId}
+                  serverConfig={props.serverConfig}
+                  connected={props.connectionState === "connected"}
+                  isDraft={props.isDraft === true}
+                  disabled={isSubmissionLocked}
+                  onBeforeOpen={prepareTalk}
                 />
                 {showStopAction && !dictationOwnsSend ? (
                   <ComposerActionButton

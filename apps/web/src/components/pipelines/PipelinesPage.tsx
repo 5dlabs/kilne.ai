@@ -7,13 +7,13 @@ import {
   matchAnkraRepositoryToProject,
 } from "@t3tools/client-runtime/state/ankra-pipelines";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   type AnkraMergeTrainEntry,
   type AnkraPipelineRunSummary,
   type AnkraRepository,
-  EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ankraPipeline";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ankraPortalRepoUrl, normalizeAnkraStepTone } from "@t3tools/shared/ankraPipeline";
 import {
   AlertTriangleIcon,
@@ -428,7 +428,7 @@ export function PipelinesPage() {
     } else if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: "Could not rerun the pipeline",
+        title: gt`Could not rerun the pipeline`,
         description: commandErrorMessage(result),
       });
     }
@@ -455,14 +455,14 @@ export function PipelinesPage() {
     } else if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: "Could not cancel the run",
+        title: gt`Could not cancel the run`,
         description: commandErrorMessage(result),
       });
     }
   };
 
   const handleAddToTrain = async (input: AddToMergeTrainInput): Promise<string | null> => {
-    if (!selectedEnvironmentId || !selectedRepo) return "No connected environment selected.";
+    if (!selectedEnvironmentId || !selectedRepo) return gt`No connected environment selected.`;
     const result = await runAddToTrain({
       environmentId: selectedEnvironmentId,
       input: { repositoryId: selectedRepo.id, ...input },
@@ -782,7 +782,7 @@ export function PipelinesPage() {
 
         {selectedRepo && !showUnconfiguredState ? (
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
-            <div role="group" aria-label="Pipelines view" className="flex gap-1">
+            <div role="group" aria-label={gt`Pipelines view`} className="flex gap-1">
               <Button
                 type="button"
                 size="xs"
@@ -790,7 +790,7 @@ export function PipelinesPage() {
                 aria-pressed={!isTrainView}
                 onClick={() => updateSearch({ view: undefined })}
               >
-                Runs
+                <T>Runs</T>
               </Button>
               <Button
                 type="button"
@@ -799,7 +799,7 @@ export function PipelinesPage() {
                 aria-pressed={isTrainView}
                 onClick={() => updateSearch({ view: "train" })}
               >
-                Merge train
+                <T>Merge train</T>
               </Button>
             </div>
           </div>

@@ -3,8 +3,9 @@ import {
   SuperbotAttachmentComposer,
   type SuperbotDraftAttachment,
 } from "./SuperbotAttachmentComposer";
-import type { GeminiLiveVoiceSetting, ProjectId, ThreadId } from "@t3tools/contracts";
-import { GEMINI_LIVE_VOICES } from "@t3tools/contracts";
+import type { GeminiLiveVoiceSetting } from "@t3tools/contracts/voiceSession";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { GEMINI_LIVE_VOICES } from "@t3tools/contracts/voiceSession";
 import type { SuperbotTaskOption, SuperbotTaskSelection } from "@t3tools/shared/superbotTaskPicker";
 import {
   CheckIcon,

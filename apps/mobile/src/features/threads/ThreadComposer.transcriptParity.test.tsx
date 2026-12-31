@@ -29,11 +29,7 @@ vi.mock("expo-crypto", () => ({
   CryptoDigestAlgorithm: { SHA256: "SHA-256" },
 }));
 vi.mock("expo-constants", () => ({ default: { expoConfig: {} } }));
-vi.mock("expo-modules-core", () => ({
-  requireOptionalNativeModule: () => null,
-  requireNativeModule: () => ({}),
-  EventEmitter: vi.fn(),
-}));
+vi.mock("../voice-input/voiceDestination", () => ({ hasEnvironmentVoiceCapture: false }));
 vi.mock("../../state/composer-attachment-uploads", async () => {
   const { Atom } = await import("effect/reactivity");
   return {
@@ -189,11 +185,18 @@ vi.mock("react-native-reanimated", () => {
     cancelAnimation: () => undefined,
     interpolate: (value: number) => value,
     useAnimatedStyle: () => ({}),
-    useDerivedValue: (fn: () => unknown) => ({ value: fn() }),
+    useAnimatedReaction: <T,>(read: () => T, apply: (value: T) => void) =>
+      useLayoutEffect(() => {
+        apply(read());
+      }, [read, apply]),
+    useDerivedValue: (fn: () => unknown) => ({ value: fn(), get: fn }),
     useReducedMotion: () => false,
     useSharedValue: <T,>(value: T) => {
       const shared = {
         value,
+        get() {
+          return shared.value;
+        },
         set(next: T) {
           shared.value = next;
         },
@@ -213,6 +216,7 @@ vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("@react-navigation/native", () => ({
+  createNavigationContainerRef: () => ({ isReady: () => false }),
   useNavigation: () => ({
     dispatch: navigate,
     navigate,
@@ -248,11 +252,16 @@ vi.mock("../../lib/useUniwindTheme", () => ({
     "--color-border": "#333338",
   }),
 }));
-vi.mock("../../lib/mobileTheme", () => ({
-  themeColorWithAlpha: (color: string) => color,
+vi.mock("../superbot/SuperbotRouteScreen", () => ({ LIVE_TALK_VERIFIED: true }));
+vi.mock("@react-navigation/elements", async () => ({
+  HeaderHeightContext: (await import("react")).createContext(0),
 }));
-vi.mock("../../lib/composerImageGallery", () => ({ composerImageGallery: {} }));
-vi.mock("../../lib/filePreviewGallery", () => ({ filePreviewGallery: {} }));
+vi.mock("react-native-screens", () => ({
+  ScreenStackHeaderConfig: Children,
+  FullWindowOverlay: Children,
+  FormSheet: Children,
+  Screen: Children,
+}));
 vi.mock("../../components/ui/FilePreviewModal", () => ({ FilePreviewModal: () => null }));
 vi.mock("../../components/ui/VideoPreviewModal", () => ({ VideoPreviewModal: () => null }));
 vi.mock("../../components/ui/GlassSurface", () => ({ GlassSurface: Children }));
@@ -339,7 +348,13 @@ vi.mock("./use-thread-settings-sheet-presentation", () => ({
 vi.mock("../agent-awareness/remoteRegistration", () => ({
   armAgentAwarenessLiveActivityForLocalWork: vi.fn(),
 }));
-vi.mock("../keyboard/useSoftKeyboardShowing", () => ({ useSoftKeyboardShowing: () => false }));
+vi.mock("react-native-keyboard-controller", () => ({
+  KeyboardController: { isVisible: () => false },
+  KeyboardEvents: { addListener: vi.fn() },
+  KeyboardAvoidingView: Children,
+  KeyboardStickyView: Children,
+  useKeyboardState: () => false,
+}));
 vi.mock("../superbot/SuperbotTaskPickerSection", () => ({
   SuperbotTaskPickerSection: ({
     watchableThreads,
@@ -368,13 +383,19 @@ vi.mock("../../components/ui/ListChoiceRow", () => ({
 vi.mock("../../state/threads", () => ({
   useEnvironmentThread: vi.fn(),
 }));
-vi.mock("../../state/server", () => ({
-  serverEnvironment: {
-    updateSettings: {},
-    dispatchCommand: {},
-    refreshProviders: { label: "refreshProviders" },
-  },
-}));
+vi.mock("../../state/server", async () => {
+  const Atom = await import("effect/reactivity/Atom");
+  const config = Atom.make(null);
+  return {
+    serverEnvironment: {
+      configValueAtom: () => config,
+      storePastedSecret: { permissionAtom: Atom.family(() => Atom.make(false)) },
+      updateSettings: {},
+      dispatchCommand: {},
+      refreshProviders: { label: "refreshProviders" },
+    },
+  };
+});
 vi.mock("../../lib/clock", () => ({
   useNowMinuteMs: () => Date.parse("2026-12-01T10:02:00.000Z"),
 }));
@@ -426,7 +447,9 @@ vi.mock("../voice-input/useVoiceInputController", () => ({
     queueSend: vi.fn(),
   }),
 }));
-vi.mock("../superbot/SuperbotRouteScreen", () => ({ LIVE_TALK_VERIFIED: true }));
+vi.mock("../voice-input/VoiceInputProvider", async () => ({
+  rawAudioChoiceAtom: (await import("effect/reactivity/Atom")).make(false),
+}));
 vi.mock("../superbot/talk/liveKitTalkRoom", () => ({ liveKitTalkAvailable: () => true }));
 vi.mock("../superbot/talk/superbotTalkPorts", () => ({ createSuperbotTalkPorts: vi.fn() }));
 vi.mock("../superbot/talk/voiceModeVendor", () => ({
@@ -438,7 +461,8 @@ vi.mock("../superbot/talk/voiceModeVendor", () => ({
     <button onClick={onSend}>{`Send ${text || "message"}`}</button>
   ),
 }));
-vi.mock("@t3tools/client-runtime/state/runtime", () => ({
+vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/client-runtime/state/runtime")>()),
   runAtomCommand: vi.fn(async () => ({
     _tag: "Success",
     value: { liveKitVoice: { geminiVoice: "Kore" } },
@@ -451,20 +475,19 @@ import {
   type RealtimeVoiceSocket,
 } from "@t3tools/client-runtime/voice-conversation";
 import { RegistryContext } from "@effect/atom-react";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
   EnvironmentId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   ThreadId,
   TurnItemId,
-  VOICE_UTTERANCE_PREFIX,
-  type ModelSelection,
-  type ServerConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { VOICE_UTTERANCE_PREFIX } from "@t3tools/contracts/voiceSession";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ServerConfig } from "@t3tools/contracts/server";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
@@ -523,6 +546,7 @@ function createServerConfig(): ServerConfig {
     providers: [
       {
         instanceId: MODEL_SELECTION.instanceId,
+        driver: "codex",
         enabled: true,
         status: "ready",
         models: [{ slug: MODEL_SELECTION.model, name: "GPT-5.4", isDefault: true }],

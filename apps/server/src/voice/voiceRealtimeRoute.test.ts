@@ -26,19 +26,20 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  AuthSessionId,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentHttpApi,
-  EnvironmentId,
   AuthStandardClientScopes,
+} from "@t3tools/contracts/auth";
+import {
+  AuthSessionId,
+  EnvironmentId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
-  SecretProviderId,
   ThreadId,
-  VOICE_REALTIME_PATH,
-  VoiceRealtimeEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { SecretProviderId } from "@t3tools/contracts/secretReference";
+import { VOICE_REALTIME_PATH, VoiceRealtimeEvent } from "@t3tools/contracts/voiceSession";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { it } from "@effect/vitest";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -50,13 +51,11 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientResponse,
-  HttpRouter,
-  HttpServer,
-} from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 import type * as NetAddress from "effect/net/NetAddress";
 import { expect, vi } from "vite-plus/test";
 import * as AuthHttp from "../auth/http.ts";

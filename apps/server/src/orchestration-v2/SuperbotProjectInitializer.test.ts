@@ -1,14 +1,12 @@
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  DEFAULT_SERVER_SETTINGS,
-  EventId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type ApplicationStoredEvent,
-  type OrchestrationV2ServerCommand,
   type ServerSettings as ServerSettingsType,
   type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { type ApplicationStoredEvent } from "@t3tools/contracts/applicationEvent";
+import { type OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

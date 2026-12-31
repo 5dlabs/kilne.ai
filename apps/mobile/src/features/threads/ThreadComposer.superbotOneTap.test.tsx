@@ -17,7 +17,10 @@ const { Children, keyboardDismiss, navigate, voiceStart, voiceCancel, voiceStop 
   },
 );
 
-vi.mock("expo", () => ({}));
+vi.mock("expo", () => ({
+  requireNativeModule: () => ({}),
+  requireOptionalNativeModule: () => null,
+}));
 vi.mock("expo-crypto", () => ({
   randomUUID: () => "uuid-1",
   getRandomBytes: (size: number) => new Uint8Array(size),
@@ -25,11 +28,7 @@ vi.mock("expo-crypto", () => ({
   CryptoDigestAlgorithm: { SHA256: "SHA-256" },
 }));
 vi.mock("expo-constants", () => ({ default: { expoConfig: {} } }));
-vi.mock("expo-modules-core", () => ({
-  requireOptionalNativeModule: () => null,
-  requireNativeModule: () => ({}),
-  EventEmitter: vi.fn(),
-}));
+vi.mock("../voice-input/voiceDestination", () => ({ hasEnvironmentVoiceCapture: false }));
 vi.mock("../../state/composer-attachment-uploads", async () => {
   const { Atom } = await import("effect/reactivity");
   return {
@@ -183,11 +182,18 @@ vi.mock("react-native-reanimated", () => {
     cancelAnimation: () => undefined,
     interpolate: (value: number) => value,
     useAnimatedStyle: () => ({}),
-    useDerivedValue: (fn: () => unknown) => ({ value: fn() }),
+    useAnimatedReaction: <T,>(read: () => T, apply: (value: T) => void) =>
+      useLayoutEffect(() => {
+        apply(read());
+      }, [read, apply]),
+    useDerivedValue: (fn: () => unknown) => ({ value: fn(), get: fn }),
     useReducedMotion: () => false,
     useSharedValue: <T,>(value: T) => {
       const shared = {
         value,
+        get() {
+          return shared.value;
+        },
         set(next: T) {
           shared.value = next;
         },
@@ -207,6 +213,7 @@ vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("@react-navigation/native", () => ({
+  createNavigationContainerRef: () => ({ isReady: () => false }),
   useNavigation: () => ({
     dispatch: navigate,
     navigate,
@@ -242,11 +249,16 @@ vi.mock("../../lib/useUniwindTheme", () => ({
     "--color-border": "#333338",
   }),
 }));
-vi.mock("../../lib/mobileTheme", () => ({
-  themeColorWithAlpha: (color: string) => color,
+vi.mock("../superbot/SuperbotRouteScreen", () => ({ LIVE_TALK_VERIFIED: true }));
+vi.mock("@react-navigation/elements", async () => ({
+  HeaderHeightContext: (await import("react")).createContext(0),
 }));
-vi.mock("../../lib/composerImageGallery", () => ({ composerImageGallery: {} }));
-vi.mock("../../lib/filePreviewGallery", () => ({ filePreviewGallery: {} }));
+vi.mock("react-native-screens", () => ({
+  ScreenStackHeaderConfig: Children,
+  FullWindowOverlay: Children,
+  FormSheet: Children,
+  Screen: Children,
+}));
 vi.mock("../../components/ui/FilePreviewModal", () => ({ FilePreviewModal: () => null }));
 vi.mock("../../components/ui/VideoPreviewModal", () => ({ VideoPreviewModal: () => null }));
 vi.mock("../../components/ui/GlassSurface", () => ({ GlassSurface: Children }));
@@ -333,7 +345,13 @@ vi.mock("./use-thread-settings-sheet-presentation", () => ({
 vi.mock("../agent-awareness/remoteRegistration", () => ({
   armAgentAwarenessLiveActivityForLocalWork: vi.fn(),
 }));
-vi.mock("../keyboard/useSoftKeyboardShowing", () => ({ useSoftKeyboardShowing: () => false }));
+vi.mock("react-native-keyboard-controller", () => ({
+  KeyboardController: { isVisible: () => false },
+  KeyboardEvents: { addListener: vi.fn() },
+  KeyboardAvoidingView: Children,
+  KeyboardStickyView: Children,
+  useKeyboardState: () => false,
+}));
 vi.mock("../superbot/SuperbotTaskPickerSection", () => ({ SuperbotTaskPickerSection: () => null }));
 vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: () => null }));
 vi.mock("../../state/threads", () => ({
@@ -343,9 +361,17 @@ vi.mock("../../state/threads", () => ({
     data: Option.none(),
   })),
 }));
-vi.mock("../../state/server", () => ({
-  serverEnvironment: { refreshProviders: { label: "refreshProviders" } },
-}));
+vi.mock("../../state/server", async () => {
+  const Atom = await import("effect/reactivity/Atom");
+  const config = Atom.make(null);
+  return {
+    serverEnvironment: {
+      configValueAtom: () => config,
+      storePastedSecret: { permissionAtom: Atom.family(() => Atom.make(false)) },
+      refreshProviders: { label: "refreshProviders" },
+    },
+  };
+});
 vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => 1 }));
 vi.mock("../../state/entities", () => ({
   useProject: () => null,
@@ -394,7 +420,9 @@ vi.mock("../voice-input/useVoiceInputController", () => ({
     queueSend: vi.fn(),
   }),
 }));
-vi.mock("../superbot/SuperbotRouteScreen", () => ({ LIVE_TALK_VERIFIED: true }));
+vi.mock("../voice-input/VoiceInputProvider", async () => ({
+  rawAudioChoiceAtom: (await import("effect/reactivity/Atom")).make(false),
+}));
 vi.mock("../superbot/talk/liveKitTalkRoom", () => ({ liveKitTalkAvailable: () => true }));
 vi.mock("../superbot/talk/superbotTalkPorts", () => ({ createSuperbotTalkPorts: vi.fn() }));
 vi.mock("../superbot/talk/voiceModeVendor", () => ({
@@ -422,18 +450,17 @@ import {
   openRealtimeConversationRecord,
   type RealtimeVoiceSocket,
 } from "@t3tools/client-runtime/voice-conversation";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
   EnvironmentId,
   MessageId,
-  type ModelSelection,
   ProjectId,
-  ProviderInstanceId,
   RunId,
-  type ServerConfig,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ServerConfig } from "@t3tools/contracts/server";
 import * as Option from "effect/Option";
 
 import { RegistryContext } from "@effect/atom-react";
@@ -533,6 +560,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
       providers: [
         {
           instanceId: MODEL_SELECTION.instanceId,
+          driver: "codex",
           enabled: true,
           status: "ready",
           models: [{ slug: MODEL_SELECTION.model, name: "GPT 6.2", isDefault: true }],

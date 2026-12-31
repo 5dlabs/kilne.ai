@@ -1,11 +1,8 @@
 /* oxlint-disable t3code/no-mock-soup-in-tests -- pre-existing Kilne test suite; TODO migrate away from vi.mock */
-import {
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  SecretProviderId,
-  SecretProviderKind,
-  ThreadId,
-} from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { SecretProviderId } from "@t3tools/contracts/secretReference";
+import { SecretProviderKind } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -400,9 +397,7 @@ it("saves, rotates, removes, and validates the write-only Gemini Live API key wi
     await using screen = await render(<VoiceConversationSettings />);
     const input = screen.getByLabelText("Gemini Live API key");
     await expect.element(input).toHaveValue("");
-    await expect
-      .element(input)
-      .toHaveAttribute("placeholder", "Stored secret, enter a new value to replace");
+    await expect.element(input).toHaveAttribute("placeholder", "Saved, type to replace");
     await expect
       .element(
         screen.getByText(

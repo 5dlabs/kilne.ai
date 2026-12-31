@@ -5,7 +5,7 @@ import {
   summarizeWatchedThreadProgress,
   type WatchedThreadPhase,
 } from "@t3tools/client-runtime/voice-conversation";
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { T, Var, useGT, useMessages } from "gt-react-native";
 import { useMemo } from "react";
@@ -174,6 +174,7 @@ export function SuperbotReadOnlyTaskPane(props: SuperbotReadOnlyTaskPaneProps) {
   const { watchedThread, superbotThreadId, threadState, nowMs, onClear } = props;
   const gt = useGT();
 
+  const resolve = useMessages();
   if (!watchedThread) {
     return (
       <ListSection
@@ -196,7 +197,6 @@ export function SuperbotReadOnlyTaskPane(props: SuperbotReadOnlyTaskPaneProps) {
   }
 
   const projection = Option.getOrNull(threadState.data);
-  const resolve = useMessages();
   const error = Option.getOrNull(
     Option.map(threadState.error, (value) => threadErrorText(value, resolve)),
   );
