@@ -616,7 +616,7 @@ describe("SuperbotTaskRouting shared server entry-point integration", () => {
                 createdBy: "user",
                 creationSource: "web",
               },
-              { callerScopes: FULL_SCOPES },
+              { managesProviders: false, callerScopes: FULL_SCOPES },
             );
             const superDesktopTurn = yield* controlled.takeStartedFor(superThreadId);
             assert.include(superDesktopTurn.text, "Do NOT call `voice_say`");
@@ -646,7 +646,7 @@ describe("SuperbotTaskRouting shared server entry-point integration", () => {
                 createdBy: "user",
                 creationSource: "mobile",
               },
-              { callerScopes: FULL_SCOPES },
+              { managesProviders: false, callerScopes: FULL_SCOPES },
             );
             const superIosTurn = yield* controlled.takeStartedFor(superThreadId);
             assert.include(superIosTurn.text, "Do NOT call `voice_say`");

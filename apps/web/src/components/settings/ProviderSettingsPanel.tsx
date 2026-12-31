@@ -321,7 +321,7 @@ function EnvironmentUnavailablePlaceholder({
 
 interface ProviderSettingsTarget {
   readonly environmentId?: EnvironmentId;
-  readonly instanceId?: ProviderInstanceId;
+  readonly instanceId?: ProviderInstanceId | undefined;
   readonly scoped?: boolean;
   readonly environmentIds?: readonly EnvironmentId[];
   readonly projectIds?: readonly ProjectId[];
@@ -1039,6 +1039,7 @@ export function EnvironmentProviderSettings({
         return;
       }
       clearCodexEnableFlow(instanceId);
+      setSelectedInstanceId((current) => (current === instanceId ? null : current));
 
       if (instance.driver !== ProviderDriverKind.make("acpRegistry")) return;
       if (providerConfigString(instance.config, "source") === "local") return;
@@ -1582,24 +1583,10 @@ function ProviderInstanceRow({
             environmentId={environmentId}
             instanceId={instanceId}
             provider={liveProvider}
-            mode={codexSetupMode}
             enabled={resolveProviderInstanceEnabled(instance)}
             readOnly={readOnly}
             autoStart={codexAutoStart}
             onAutoStartConsumed={() => actions.clearCodexEnableFlow(instanceId)}
-            onModeChange={(setupMode) =>
-              actions.enableInstance(instanceId, {
-                ...instance,
-                enabled: true,
-                config: {
-                  ...(instance.config !== null && typeof instance.config === "object"
-                    ? instance.config
-                    : {}),
-                  enabled: true,
-                  setupMode,
-                },
-              })
-            }
           />
         ) : mode === "editor" && !readOnly && liveProvider?.setup?.canInstall ? (
           // The server offers install only for the default command, so no binary path is custom here.

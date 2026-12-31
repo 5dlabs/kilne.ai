@@ -51,7 +51,7 @@ describe("decodePreferences", () => {
     const preferences = {
       language: "de",
       theme: "light",
-      lightThemeId: "grove",
+      lightThemeId: "kilne-cinder",
       darkThemeId: "custom:mine",
       customThemes: [
         { id: "mine", label: "Mine", appearance: "dark", colors: T3_CHAT_DARK, managed: true },

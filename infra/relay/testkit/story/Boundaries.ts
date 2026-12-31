@@ -1,3 +1,4 @@
+import * as UserSettings from "../../src/userSettings/UserSettings.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- Deterministic UUIDs for fake APNs/credential IDs.
 import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1025,6 +1026,7 @@ export const makeRelayTestContext = Effect.fn("RelayStory.makeContext")(function
     ),
     Layer.provideMerge(identity.layer),
     Layer.provideMerge(http.layer),
+    Layer.provideMerge(UserSettings.layer),
     Layer.provideMerge(pglite.layer),
     Layer.provideMerge(Layer.succeed(RelayConfiguration.RelayConfiguration, config)),
   );

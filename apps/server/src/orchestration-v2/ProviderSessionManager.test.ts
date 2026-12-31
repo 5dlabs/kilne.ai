@@ -2478,7 +2478,7 @@ it.effect.each([
           modelSelection,
           runtimePolicy,
         });
-        const subscription = yield* runtime.subscribeEvents!;
+        const subscription = yield* runtime.subscribeEvents!();
         const published = yield* Queue.unbounded<void>();
         // The pump updates the stall watch before it publishes a turn item.
         const collected = yield* subscription.events.pipe(

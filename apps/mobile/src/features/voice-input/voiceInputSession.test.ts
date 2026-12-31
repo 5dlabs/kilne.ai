@@ -100,10 +100,12 @@ describe("global voice input", () => {
       });
     });
     const teardownFinished = Promise.withResolvers<void>();
-    const talkReady = activateAudioSession(talk, async () => {
-      activated.resolve();
-      await activation.promise;
-      events.push("talk activated");
+    const talkReady = activateAudioSession(talk, {
+      activateNative: async () => {
+        activated.resolve();
+        await activation.promise;
+        events.push("talk activated");
+      },
     });
     await activated.promise;
 

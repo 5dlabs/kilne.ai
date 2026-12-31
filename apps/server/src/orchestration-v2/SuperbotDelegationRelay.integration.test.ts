@@ -308,6 +308,9 @@ it.live(
         const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-superbot-delegation-" });
         const controlled = yield* makeControlledMultiThreadAdapter(cwd);
 
+        const configLayer = ServerConfig.ServerConfig.layerTest(cwd, {
+          prefix: "t3-superbot-relay-cfg-",
+        });
         const databaseLayer = SqlitePersistence.layerMemory;
         const settingsLayer = ServerSettings.ServerSettingsService.layerTest();
         const envLayer = Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
@@ -720,7 +723,7 @@ it.live(
             "VoiceWatch must not duplicate SuperbotDelegationRelay returns",
           );
           assert.equal(afterReplayProjection.runs.length, 4);
-        }).pipe(Effect.provide(fullLayer));
+        }).pipe(Effect.provide(fullLayer), Effect.provide(configLayer));
       }).pipe(Effect.provide(NodeServices.layer)),
     ),
 );
@@ -889,7 +892,10 @@ it.live(
                   createdBy: "user",
                   creationSource: "web",
                 },
-                { callerScopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] },
+                {
+                  managesProviders: false,
+                  callerScopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+                },
               );
               const superTurn1 = yield* controlled.takeStartedFor(superThreadId);
               assert.deepStrictEqual(controlled.startedFor(taskAId), []);
@@ -961,7 +967,10 @@ it.live(
                   createdBy: "user",
                   creationSource: "web",
                 },
-                { callerScopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] },
+                {
+                  managesProviders: false,
+                  callerScopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+                },
               );
               const superTurn2 = yield* controlled.takeStartedFor(superThreadId);
               assert.include(superTurn2.text, "Fix migration");

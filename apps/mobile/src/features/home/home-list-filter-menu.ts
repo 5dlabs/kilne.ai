@@ -7,7 +7,7 @@ import * as Order from "effect/Order";
 
 import { mSource, msg } from "gt-react-native";
 
-import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
+import { MACHINE_SYMBOLS as ENVIRONMENT_MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import type { MessageResolver } from "../../i18n/messages";
 import type { WorkspaceEnvironment } from "../../state/workspaceModel";
@@ -54,6 +54,8 @@ export function buildHomeListFilterMenuItems(
     readonly selectedProjectKey: string | null;
     readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
     readonly onProjectChange: (projectKey: string | null) => void;
+    readonly selectedStatus: ThreadListStatusFilter | null;
+    readonly onStatusChange: (status: ThreadListStatusFilter | null) => void;
     readonly onSelectThreads?: () => void;
   },
   resolve: MessageResolver = mSource,
@@ -111,6 +113,24 @@ export function buildHomeListFilterMenuItems(
     });
   }
 
+  items.push({
+    id: "status",
+    title: resolve(msg("Status")),
+    items: [
+      {
+        id: "status:all",
+        title: resolve(msg("All statuses")),
+        selected: props.selectedStatus === null,
+        onPress: () => props.onStatusChange(null),
+      },
+      ...THREAD_LIST_STATUS_FILTER_OPTIONS.map(({ value }) => ({
+        id: "status:" + value,
+        title: threadListStatusFilterLabel(value, resolve),
+        selected: props.selectedStatus === value,
+        onPress: () => props.onStatusChange(value),
+      })),
+    ],
+  });
   return items;
 }
 

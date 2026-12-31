@@ -638,7 +638,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             onPickDraftMedia={vi.fn(async () => undefined)}
             onPickDraftFiles={vi.fn(async () => undefined)}
             onNativePasteImages={vi.fn(async () => true)}
-            onNativePasteText={vi.fn(async () => undefined)}
+            onNativePasteText={vi.fn(async () => true)}
             onRemoveDraftImage={vi.fn()}
             onStopThread={vi.fn()}
             onResumeQueue={null}
@@ -1047,7 +1047,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             onPickDraftMedia={vi.fn(async () => undefined)}
             onPickDraftFiles={vi.fn(async () => undefined)}
             onNativePasteImages={vi.fn(async () => true)}
-            onNativePasteText={vi.fn(async () => undefined)}
+            onNativePasteText={vi.fn(async () => true)}
             onRemoveDraftImage={vi.fn()}
             onStopThread={vi.fn()}
             onResumeQueue={null}
@@ -1320,7 +1320,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             onPickDraftMedia={vi.fn(async () => undefined)}
             onPickDraftFiles={vi.fn(async () => undefined)}
             onNativePasteImages={vi.fn(async () => true)}
-            onNativePasteText={vi.fn(async () => undefined)}
+            onNativePasteText={vi.fn(async () => true)}
             onRemoveDraftImage={vi.fn()}
             onStopThread={vi.fn()}
             onResumeQueue={null}
@@ -1505,7 +1505,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             onPickDraftMedia={vi.fn(async () => undefined)}
             onPickDraftFiles={vi.fn(async () => undefined)}
             onNativePasteImages={vi.fn(async () => true)}
-            onNativePasteText={vi.fn(async () => undefined)}
+            onNativePasteText={vi.fn(async () => true)}
             onRemoveDraftImage={vi.fn()}
             onStopThread={vi.fn()}
             onResumeQueue={null}

@@ -1,3 +1,4 @@
+import { threadErrorText } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
 import {
@@ -6,7 +7,7 @@ import {
 } from "@t3tools/client-runtime/voice-conversation";
 import type { ThreadId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { T, Var, useGT } from "gt-react-native";
+import { T, Var, useGT, useMessages } from "gt-react-native";
 import { useMemo } from "react";
 import { View } from "react-native";
 
@@ -195,7 +196,10 @@ export function SuperbotReadOnlyTaskPane(props: SuperbotReadOnlyTaskPaneProps) {
   }
 
   const projection = Option.getOrNull(threadState.data);
-  const error = Option.getOrNull(threadState.error);
+  const resolve = useMessages();
+  const error = Option.getOrNull(
+    Option.map(threadState.error, (value) => threadErrorText(value, resolve)),
+  );
   const livePendingCount =
     projection?.runtimeRequests.filter((req) => req.status === "pending").length ?? 0;
   const shellNeedsInput = watchedThread.hasPendingApprovals || watchedThread.hasPendingUserInput;

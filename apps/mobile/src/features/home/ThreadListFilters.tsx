@@ -6,9 +6,11 @@ import { Chip } from "../../components/ui/Chip";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type {
-  HomeListFilterMenuEnvironment,
-  HomeListFilterMenuProject,
+import {
+  THREAD_LIST_STATUS_FILTER_OPTIONS,
+  threadListStatusFilterLabel,
+  type HomeListFilterMenuEnvironment,
+  type HomeListFilterMenuProject,
 } from "./home-list-filter-menu";
 
 export function ThreadListFilters(props: {
@@ -102,7 +104,9 @@ export function ThreadListFilters(props: {
         }}
       />
       <ListFilterMenu
-        label={selectedStatus ? m(selectedStatus.label) : gt`All statuses`}
+        label={
+          selectedStatus ? threadListStatusFilterLabel(selectedStatus.value, m) : gt`All statuses`
+        }
         accessibilityLabel={gt`Filter threads by status`}
         active={selectedStatus !== undefined}
         actions={[
@@ -113,7 +117,7 @@ export function ThreadListFilters(props: {
           },
           ...THREAD_LIST_STATUS_FILTER_OPTIONS.map((status) => ({
             id: status.value,
-            title: m(status.label),
+            title: threadListStatusFilterLabel(status.value, m),
             state: status.value === props.selectedStatus ? ("on" as const) : ("off" as const),
           })),
         ]}

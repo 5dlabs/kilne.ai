@@ -272,6 +272,14 @@ const REQUEST_FAILED_TEXT: Record<
     failed: msg("Could not add the machine."),
     failedWithDetail: msg("Could not add the machine:"),
   },
+  "read relay user settings": {
+    failed: msg("Could not read relay user settings."),
+    failedWithDetail: msg("Could not read relay user settings:"),
+  },
+  "save relay user settings": {
+    failed: msg("Could not save relay user settings."),
+    failedWithDetail: msg("Could not save relay user settings:"),
+  },
   "reject relay host request": {
     failed: msg("Could not reject the machine."),
     failedWithDetail: msg("Could not reject the machine:"),

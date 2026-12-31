@@ -1,3 +1,5 @@
+import * as Cause from "effect/Cause";
+import { GitManagerError } from "@t3tools/contracts/git";
 import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";

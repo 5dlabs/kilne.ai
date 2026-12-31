@@ -123,7 +123,6 @@ interface ProviderSettingsFormProps {
   readonly definition: SettingsFormDefinition;
   readonly value: unknown;
   readonly idPrefix: string;
-  readonly variant: "card" | "dialog" | "settings";
   readonly hideAcpSource?: boolean;
   readonly onChange: (nextConfig: Record<string, unknown> | undefined) => void;
   /** Config keys an administrator's policy pins, shown inert with the reason. */
@@ -432,7 +431,6 @@ export function ProviderSettingsForm({
   definition,
   value,
   idPrefix,
-  variant,
   hideAcpSource,
   onChange,
   managed,

@@ -4578,7 +4578,6 @@ export default function ChatView(props: ChatViewProps) {
                                 maxFileAttachmentBytes={maxFileAttachmentBytes}
                                 indirectUploadRoute={indirectRoute}
                                 routeKind={routeKind}
-                                isServerThread={isServerThread}
                                 routeThreadRef={routeThreadRef}
                                 draftId={draftId}
                                 activeThreadId={activeThreadId}

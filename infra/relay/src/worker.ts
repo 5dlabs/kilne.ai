@@ -2,6 +2,7 @@ import * as Alchemy from "alchemy";
 import * as Axiom from "@alchemy.run/axiom";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Drizzle from "@alchemy.run/drizzle/Postgres";
+import * as HttpClient from "effect/http/HttpClient";
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as Cause from "effect/Cause";
@@ -91,6 +92,7 @@ export const layer = Api.make(
     const relayApiZone = yield* RelayApiZone;
     const managedEndpointZone = yield* ManagedEndpointZone;
     const randomApnsDeliveryJobSigningSecret = yield* ApnsDeliveryJobSigningSecret;
+    const randomConnectorTokenKey = yield* ManagedEndpointConnectorTokenKey;
     const observabilityEnabled = yield* Observability.observabilityEnabledConfig;
     const observability = observabilityEnabled ? yield* RelayObservability : undefined;
     const versionMetadata = yield* Cloudflare.Workers.VersionMetadata();
@@ -146,23 +148,39 @@ export const layer = Api.make(
     });
 
     const managedEndpointTunnelBinding = yield* ManagedTunnelBinding.ManagedTunnel();
-    const analyticsAccountId = yield* observability.analyticsToken.accountId;
-    const analyticsTokenValue = yield* observability.analyticsToken.value;
-    const hyperdriveId = yield* relayHyperdrive.hyperdriveId;
-    const { database: planetscaleDatabase, branch: planetscaleBranch } =
-      yield* RelayDb.PlanetscaleDatabase;
-    const planetscaleOrganization = yield* planetscaleDatabase.organization;
-    const planetscaleDatabaseName = yield* planetscaleDatabase.name;
-    const planetscaleBranchName = planetscaleBranch
-      ? yield* planetscaleBranch.name
-      : yield* planetscaleDatabase.defaultBranch;
-    // A read-only service token; stages without one skip the CPU reading.
-    const planetscaleMetricsTokenId = yield* Config.option(
-      Config.String("PLANETSCALE_METRICS_TOKEN_ID"),
-    );
-    const planetscaleMetricsToken = yield* Config.option(
-      Config.Redacted("PLANETSCALE_METRICS_TOKEN"),
-    );
+    const health = observability
+      ? yield* Effect.gen(function* () {
+          const analyticsAccountId = yield* observability.analyticsToken.accountId;
+          const analyticsTokenValue = yield* observability.analyticsToken.value;
+          const hyperdriveId = yield* relayHyperdrive.hyperdriveId;
+          const metrics = (yield* RelayDb.usesExternalRelayDatabase)
+            ? undefined
+            : yield* Effect.gen(function* () {
+                const { database: planetscaleDatabase, branch: planetscaleBranch } =
+                  yield* RelayDb.PlanetscaleDatabase;
+                const planetscaleOrganization = yield* planetscaleDatabase.organization;
+                const planetscaleDatabaseName = yield* planetscaleDatabase.name;
+                const planetscaleBranchName = planetscaleBranch
+                  ? yield* planetscaleBranch.name
+                  : yield* planetscaleDatabase.defaultBranch;
+                // A read-only service token; stages without one skip the CPU reading.
+                const planetscaleMetricsTokenId = yield* Config.option(
+                  Config.String("PLANETSCALE_METRICS_TOKEN_ID"),
+                );
+                const planetscaleMetricsToken = yield* Config.option(
+                  Config.Redacted("PLANETSCALE_METRICS_TOKEN"),
+                );
+                return {
+                  planetscaleOrganization,
+                  planetscaleDatabaseName,
+                  planetscaleBranchName,
+                  planetscaleMetricsTokenId,
+                  planetscaleMetricsToken,
+                };
+              });
+          return { analyticsAccountId, analyticsTokenValue, hyperdriveId, metrics };
+        })
+      : undefined;
     // Keep Worker custom-domain reconciliation ordered after API zone provisioning.
     yield* yield* relayApiZone.zoneId;
     const managedEndpointDnsBinding = yield* Cloudflare.DNS.ReadWriteDns(managedEndpointZone);
@@ -223,15 +241,6 @@ export const layer = Api.make(
         period: EnvironmentConnector.CONNECT_PROOF_RATE_LIMIT.periodSeconds,
       },
     });
-    const mobileSourceMaps = yield* Cloudflare.R2.ReadBucket(observability.mobileSourceMaps);
-    const mobileTelemetryToken = yield* observability.mobileTelemetryIngestToken.token;
-    const mobileTracesUrl = yield* observability.traces.otelTracesEndpoint;
-    const mobileTracesDataset = yield* observability.traces.name;
-    const mobileLogsUrl = yield* observability.mobileLogs.otelLogsEndpoint;
-    const mobileLogsDataset = yield* observability.mobileLogs.name;
-    const mobileMetricsUrl = yield* observability.mobileMetrics.otelMetricsEndpoint;
-    const mobileMetricsDataset = yield* observability.mobileMetrics.name;
-
     const alchemyRuntimeContext: Alchemy.BaseRuntimeContext = yield* Cloudflare.Worker;
 
     // Every stage sends from the production subdomain; only production owns it.
@@ -383,7 +392,6 @@ export const layer = Api.make(
         ),
       ),
       Layer.provideMerge(UserSettings.layer),
-      Layer.provideMerge(IdentityProvider.layerClerk),
       Layer.provideMerge(layerDb),
       Layer.provideMerge(layerConfig),
     );
@@ -579,14 +587,18 @@ export const layer = Api.make(
           RelayRuntime.runRelayCronPrune,
           RelayRuntime.runRelayCronAccountDeletions,
           Effect.gen(function* () {
+            if (!health) return;
+            const { metrics, analyticsAccountId, analyticsTokenValue, hyperdriveId } = health;
             const planetscale =
-              Option.isSome(planetscaleMetricsTokenId) && Option.isSome(planetscaleMetricsToken)
+              metrics &&
+              Option.isSome(metrics.planetscaleMetricsTokenId) &&
+              Option.isSome(metrics.planetscaleMetricsToken)
                 ? {
-                    organization: yield* planetscaleOrganization,
-                    database: yield* planetscaleDatabaseName,
-                    branch: yield* planetscaleBranchName,
-                    tokenId: planetscaleMetricsTokenId.value,
-                    token: planetscaleMetricsToken.value,
+                    organization: yield* metrics.planetscaleOrganization,
+                    database: yield* metrics.planetscaleDatabaseName,
+                    branch: yield* metrics.planetscaleBranchName,
+                    tokenId: metrics.planetscaleMetricsTokenId.value,
+                    token: metrics.planetscaleMetricsToken.value,
                   }
                 : undefined;
             yield* DatabaseHealth.sample({

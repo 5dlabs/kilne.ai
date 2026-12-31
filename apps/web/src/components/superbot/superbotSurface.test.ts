@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createElement, type ReactElement } from "react";
 import { INITIAL_VOICE_CONVERSATION_STATE } from "@t3tools/client-runtime/voice-conversation";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { initializeI18n } from "../../i18n/initializeI18n";
+import "../../i18n/initializeI18n";
 import { DEFAULT_LOCALE } from "../../i18n/locales";
 import type { VoiceConversationSnapshot } from "../../speech/voiceConversation";
 import { VoiceAgentDock } from "./beui/components/premium/voice-agent/voice-agent-dock";
@@ -28,7 +28,6 @@ afterEach(() => {
   resetSuperbotSurfaceStoreForTests();
 });
 
-initializeI18n();
 await getTranslationsSnapshot(DEFAULT_LOCALE);
 
 function renderStatic(element: ReactElement): string {

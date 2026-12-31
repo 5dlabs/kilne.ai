@@ -1,3 +1,4 @@
+import { relayRequestFailureDetail } from "./errorPresentation.ts";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   RelayEnvironmentConnectScope,
@@ -413,7 +414,9 @@ describe("ManagedRelayClient", () => {
       });
       expect(
         error._tag === "ManagedRelayRequestFailedError" ? relayRequestFailureDetail(error) : null,
-      ).toBe(RELAY_GATEWAY_TIMEOUT_MESSAGE);
+      ).toBe(
+        "Relay timed out before it finished the request (HTTP 504). Try again in a few minutes. If it keeps failing, copy the trace ID when you report it.",
+      );
     }).pipe(Effect.provide(layerManagedRelayTest(fetchFn)));
   });
 

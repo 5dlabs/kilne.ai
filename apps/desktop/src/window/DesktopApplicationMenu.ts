@@ -322,6 +322,10 @@ export const make = Effect.gen(function* () {
       {
         label: m(msg({ context: "menu bar title" })`File`),
         submenu: [
+          {
+            label: "Kilne",
+            click: () => runMenuEffect("open-super-bot", dispatchMenuAction("open-super-bot")),
+          },
           ...(environment.platform === "darwin"
             ? []
             : [

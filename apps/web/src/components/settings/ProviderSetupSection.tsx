@@ -44,6 +44,7 @@ interface ProviderSetupSectionProps {
   readonly provider: ServerProvider | undefined;
   readonly binaryPath?: string | undefined;
   readonly enabled: boolean;
+  readonly onEnable?: () => Promise<boolean>;
   readonly readOnly: boolean;
   // The name the user sees, such as "Antigravity" or "Claude Code".
   readonly displayName: string;
@@ -337,7 +338,10 @@ function ProviderInstallationRow(
     return true;
   }
 
-  const install = () => void runCommand("install", () => startInstall(target));
+  const install = async () => {
+    if (!enabled && props.onEnable && !(await props.onEnable())) return;
+    await runCommand("install", () => startInstall(target));
+  };
 
   return (
     <SettingsRow

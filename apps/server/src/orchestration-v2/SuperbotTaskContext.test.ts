@@ -598,7 +598,10 @@ describe("SuperbotTaskContext server-side authorization & bounded projection", (
                 createdBy: "user",
                 creationSource: "web",
               },
-              { callerScopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] },
+              {
+                managesProviders: false,
+                callerScopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+              },
             ).pipe(Effect.provide(layer)),
             ThreadMessageIntake.dispatchCommand(
               {
@@ -621,7 +624,10 @@ describe("SuperbotTaskContext server-side authorization & bounded projection", (
                 createdBy: "user",
                 creationSource: "web",
               },
-              { callerScopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] },
+              {
+                managesProviders: false,
+                callerScopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+              },
             ).pipe(Effect.provide(layer)),
           ],
           { concurrency: "unbounded" },

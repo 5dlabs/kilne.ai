@@ -1,3 +1,4 @@
+import { isLoopbackHostname } from "~/environments/primary/target";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -8,6 +9,7 @@ import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
 import {
   AuthAccessWriteScope,
   AuthDiagnosticsReadScope,
+  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthFilesystemReadScope,
   AuthRelayConfigureScope,
@@ -17,7 +19,10 @@ import {
   type AuthClientMetadata,
   type AuthEnvironmentScope,
   type AuthGrantScope,
+  type AuthNamedTalkPairedDeviceState,
   type AuthPairingCredentialResult,
+  TemporaryTalkRouteMinutes,
+  type TemporaryTalkRoute,
   type AdvertisedEndpoint,
   type EnvironmentId,
 } from "@t3tools/contracts";
@@ -146,6 +151,7 @@ function endpointRowClassName(isAvailable: boolean) {
 type PairingLinkListRowProps = {
   pairingLink: ServerPairingLinkRecord;
   credential: string | undefined;
+  temporaryTalkRoute?: TemporaryTalkRoute | undefined;
   defaultShareOpen: boolean;
   /** Whether this page is served by the environment the link pairs with. */
   servedByEnvironment: boolean;
@@ -160,6 +166,7 @@ type PairingLinkListRowProps = {
 const PairingLinkListRow = memo(function PairingLinkListRow({
   pairingLink,
   credential,
+  temporaryTalkRoute,
   defaultShareOpen,
   servedByEnvironment,
   endpointUrl,
@@ -185,6 +192,10 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
   const [qrEndpointId, setQrEndpointId] = useState<string | null>(null);
   const qrPanelId = useId();
 
+  const temporaryTalkPairingUrl =
+    temporaryTalkRoute && credential && temporaryTalkRoute.expiresAt.epochMilliseconds > nowMs
+      ? resolveDesktopPairingUrl(temporaryTalkRoute.origin, credential)
+      : undefined;
   const currentOriginPairingUrl = credential ? resolveCurrentOriginPairingUrl(credential) : null;
   const hostedPairingUrl =
     credential && endpointUrl != null && endpointUrl !== ""
@@ -205,7 +216,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
       readonly detail: string;
       readonly qrShareable: boolean;
     }> = [];
-    if (!credential) return options;
+    if (!credential || temporaryTalkRoute) return options;
     for (const endpoint of endpoints) {
       if (endpoint.status === "unavailable") {
         continue;
@@ -222,13 +233,14 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
     }
     return options;
   })();
-  const shareablePairingUrl =
-    endpointPairingUrl ??
-    (credential && endpointUrl != null && endpointUrl !== ""
-      ? (hostedPairingUrl ?? resolveDesktopPairingUrl(endpointUrl, credential))
-      : servedByEnvironment
-        ? currentOriginPairingUrl
-        : null);
+  const shareablePairingUrl = temporaryTalkRoute
+    ? (temporaryTalkPairingUrl ?? null)
+    : (endpointPairingUrl ??
+      (credential && endpointUrl != null && endpointUrl !== ""
+        ? (hostedPairingUrl ?? resolveDesktopPairingUrl(endpointUrl, credential))
+        : !servedByEnvironment || isLoopbackHostname(window.location.hostname)
+          ? null
+          : currentOriginPairingUrl));
   const [failedCopyValue, setFailedCopyValue] = useState<string | null>(null);
   const revealValue = failedCopyValue ?? shareablePairingUrl ?? credential ?? "";
   const isRevealValueUrl = revealValue !== credential;
@@ -316,7 +328,11 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
             <span aria-hidden> · </span>
             <AccessScopeSummary scopes={pairingLink.scopes} label={gt`Pairing link scopes`} />
           </p>
-          {!credential ? (
+          {temporaryTalkPairingUrl ? (
+            <p className="text-2xs text-muted-foreground/70">
+              Scan this code in the T3 mobile app.
+            </p>
+          ) : !credential ? (
             <p className="text-2xs text-muted-foreground/70">
               <T>Create a new link to share from this client.</T>
             </p>
@@ -539,11 +555,31 @@ function ConnectedDurationTooltip({ lastConnectedAt }: { lastConnectedAt: string
   return gt`Connected for ${{ duration: formatCompactRelativeTime(lastConnectedAt, m, nowMs) }}`;
 }
 
+const NAMED_TALK_PAIRING_SCOPES: ReadonlyArray<AuthGrantScope> = [
+  AuthOrchestrationReadScope,
+  AuthOrchestrationOperateScope,
+];
+
+function isStrictNamedTalkPairingSelection(scopes: ReadonlyArray<AuthGrantScope>): boolean {
+  return (
+    scopes.length === NAMED_TALK_PAIRING_SCOPES.length &&
+    NAMED_TALK_PAIRING_SCOPES.every((scope) => scopes.includes(scope))
+  );
+}
+
 type ConnectedClientListRowProps = {
   clientSession: ServerClientSessionRecord;
   revokingClientSessionId: string | null;
   onRevokeSession: (sessionId: ServerClientSessionRecord["sessionId"]) => void;
   canRevoke: boolean;
+  namedTalkDevice?: AuthNamedTalkPairedDeviceState | undefined;
+  updatingNamedTalkSessionId?: string | null | undefined;
+  onApproveNamedTalkDevice?:
+    | ((sessionId: ServerClientSessionRecord["sessionId"], enrollmentId: string) => void)
+    | undefined;
+  onRevokeNamedTalkDevice?:
+    | ((sessionId: ServerClientSessionRecord["sessionId"]) => void)
+    | undefined;
 };
 
 const ConnectedClientListRow = memo(function ConnectedClientListRow({
@@ -551,6 +587,10 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
   revokingClientSessionId,
   onRevokeSession,
   canRevoke,
+  namedTalkDevice,
+  updatingNamedTalkSessionId,
+  onApproveNamedTalkDevice,
+  onRevokeNamedTalkDevice,
 }: ConnectedClientListRowProps) {
   const gt = useGT();
   const m = useMessages();
@@ -573,6 +613,8 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
     clientSession.client.label ??
     ([clientSession.client.os, clientSession.client.browser].filter(Boolean).join(" · ") ||
       clientSession.subject);
+  const isUpdatingNamedTalk = updatingNamedTalkSessionId === clientSession.sessionId;
+  const pendingTalkEnrollment = namedTalkDevice?.pendingEnrollment;
 
   return (
     <div className={ITEM_ROW_CLASSNAME}>
@@ -594,6 +636,19 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
                 <T>This device</T>
               </span>
             ) : null}
+            {namedTalkDevice?.status === "active" ? (
+              <span className="text-3xs rounded-md border border-success/40 bg-success/10 px-1.5 py-0.5 text-success">
+                Named Talk · {namedTalkDevice.allowedHost}
+              </span>
+            ) : namedTalkDevice?.status === "revoked" ? (
+              <span className="text-3xs rounded-md border border-border/50 bg-muted/40 px-1.5 py-0.5 text-muted-foreground">
+                Named Talk revoked
+              </span>
+            ) : namedTalkDevice?.status === "expired" ? (
+              <span className="text-3xs rounded-md border border-border/50 bg-muted/40 px-1.5 py-0.5 text-muted-foreground">
+                Named Talk expired
+              </span>
+            ) : null}
           </div>
           <p className="text-xs text-muted-foreground">
             {deviceInfoBits.length > 0 ? (
@@ -604,8 +659,64 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
             ) : null}
             <AccessScopeSummary scopes={clientSession.scopes} label={gt`Client scopes`} />
           </p>
+          {pendingTalkEnrollment ? (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/5 px-2.5 py-2">
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-xs font-medium text-foreground">
+                  {pendingTalkEnrollment.isKeyRotation
+                    ? "Named Talk key rotation pending"
+                    : "Named Talk approval pending"}
+                  <span className="ml-2 rounded bg-muted px-1.5 py-0.5 font-mono text-xs tracking-wider text-foreground">
+                    {pendingTalkEnrollment.verificationCode}
+                  </span>
+                </p>
+                <p className="text-2xs text-muted-foreground">
+                  Confirm this code matches your device for {pendingTalkEnrollment.allowedHost}.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {onApproveNamedTalkDevice ? (
+                  <Button
+                    size="xs"
+                    variant="default"
+                    disabled={!canRevoke || isUpdatingNamedTalk}
+                    onClick={() =>
+                      onApproveNamedTalkDevice(
+                        clientSession.sessionId,
+                        pendingTalkEnrollment.enrollmentId,
+                      )
+                    }
+                  >
+                    {isUpdatingNamedTalk ? "Approving…" : "Approve Talk"}
+                  </Button>
+                ) : null}
+                {onRevokeNamedTalkDevice ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={!canRevoke || isUpdatingNamedTalk}
+                    onClick={() => onRevokeNamedTalkDevice(clientSession.sessionId)}
+                  >
+                    Deny
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
         </div>
         <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
+          {!clientSession.current &&
+          namedTalkDevice?.status === "active" &&
+          onRevokeNamedTalkDevice ? (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!canRevoke || isUpdatingNamedTalk}
+              onClick={() => onRevokeNamedTalkDevice(clientSession.sessionId)}
+            >
+              {isUpdatingNamedTalk ? "Updating…" : "Revoke Talk"}
+            </Button>
+          ) : null}
           {!clientSession.current ? (
             <Button
               size="xs"
@@ -629,6 +740,7 @@ type AuthorizedClientsHeaderActionProps = {
   isRevokingOtherClients: boolean;
   onRevokeOtherClients: () => void;
   delegatableScopes: ReadonlyArray<AuthEnvironmentScope>;
+  canOptInNamedTalk?: boolean;
 };
 
 export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHeaderAction({
@@ -638,6 +750,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
   isRevokingOtherClients,
   onRevokeOtherClients,
   delegatableScopes,
+  canOptInNamedTalk = false,
 }: AuthorizedClientsHeaderActionProps) {
   const gt = useGT();
   const m = useMessages();
@@ -655,15 +768,26 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
   const [pairingScopes, setPairingScopes] = useState<ReadonlyArray<AuthGrantScope>>([
     ...AuthStandardClientScopes,
   ]);
+  const [namedTalkEnrollment, setNamedTalkEnrollment] = useState(false);
+  const [talkRouteMinutes, setTalkRouteMinutes] = useState<TemporaryTalkRouteMinutes | "">("");
   const selectedScopes = pairingScopes.filter((scope) => delegatableScopes.includes(scope));
   const terminalSelected = selectedScopes.includes(AuthTerminalOperateScope);
   const relayAdminSelected = selectedScopes.includes(AuthRelayConfigureScope);
+  const supportsNamedTalkOptIn =
+    canOptInNamedTalk &&
+    NAMED_TALK_PAIRING_SCOPES.every((scope) => delegatableScopes.includes(scope));
+  const effectiveNamedTalkEnrollment =
+    supportsNamedTalkOptIn &&
+    namedTalkEnrollment &&
+    isStrictNamedTalkPairingSelection(selectedScopes);
   const [isCreatingPairingLink, setIsCreatingPairingLink] = useState(false);
 
   const handlePairingDialogOpenChange = (open: boolean) => {
     setDialogOpen(open);
     if (!open) {
       pairingDialogSessionRef.current += 1;
+      setNamedTalkEnrollment(false);
+      setTalkRouteMinutes("");
       setPairingLabel("");
       setPairingScopes(
         AuthStandardClientScopes.filter((scope) => delegatableScopes.includes(scope)),
@@ -683,7 +807,16 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
     const trimmedLabel = pairingLabel.trim();
     const result = await createPairingCredential({
       environmentId,
-      input: { ...(trimmedLabel ? { label: trimmedLabel } : {}), scopes: selectedScopes },
+      input: {
+        ...(trimmedLabel ? { label: trimmedLabel } : {}),
+        scopes: selectedScopes,
+        ...(effectiveNamedTalkEnrollment
+          ? {
+              namedTalkEnrollment: true,
+              ...(talkRouteMinutes !== "" ? { temporaryTalkRouteMinutes: talkRouteMinutes } : {}),
+            }
+          : {}),
+      },
     });
     if (result._tag === "Success") {
       onPairingLinkCreated(result.value);
@@ -708,7 +841,24 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
   };
 
   const togglePairingScope = (scope: AuthGrantScope, checked: boolean) => {
-    setPairingScopes((current) => togglePairingScopeSelection(current, scope, checked));
+    setPairingScopes((current) => {
+      const next = togglePairingScopeSelection(current, scope, checked);
+      if (!isStrictNamedTalkPairingSelection(next)) {
+        setNamedTalkEnrollment(false);
+        setTalkRouteMinutes("");
+      }
+      return next;
+    });
+  };
+
+  const toggleNamedTalkEnrollment = (checked: boolean) => {
+    setNamedTalkEnrollment(checked);
+    if (!checked) setTalkRouteMinutes("");
+    if (checked) {
+      setPairingScopes(
+        NAMED_TALK_PAIRING_SCOPES.filter((scope) => delegatableScopes.includes(scope)),
+      );
+    }
   };
 
   return (
@@ -801,7 +951,8 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                     size="xs"
                     variant="outline"
                     disabled={isCreatingPairingLink}
-                    onClick={() =>
+                    onClick={() => {
+                      setNamedTalkEnrollment(false);
                       setPairingScopes(
                         [
                           AuthOrchestrationReadScope,
@@ -809,8 +960,8 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                           AuthDiagnosticsReadScope,
                           AuthTerminalReadScope,
                         ].filter((scope) => delegatableScopes.includes(scope)),
-                      )
-                    }
+                      );
+                    }}
                   >
                     <T>Read only</T>
                   </Button>
@@ -818,18 +969,70 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                     size="xs"
                     variant="outline"
                     disabled={isCreatingPairingLink}
-                    onClick={() =>
+                    onClick={() => {
+                      setNamedTalkEnrollment(false);
                       setPairingScopes(
                         AuthStandardClientScopes.filter((scope) =>
                           delegatableScopes.includes(scope),
                         ),
-                      )
-                    }
+                      );
+                    }}
                   >
                     {gt({ context: "standard permission preset" })`Standard`}
                   </Button>
                 </div>
               </div>
+              {supportsNamedTalkOptIn ? (
+                <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-input bg-muted/25 px-3 py-2.5 transition-colors hover:bg-muted/40">
+                  <Checkbox
+                    className="mt-0.5"
+                    checked={effectiveNamedTalkEnrollment}
+                    disabled={isCreatingPairingLink}
+                    onCheckedChange={(checked) => toggleNamedTalkEnrollment(checked === true)}
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-xs font-medium text-foreground">
+                      Allow automatic Named Talk enrollment
+                    </span>
+                    <span className="block text-xs leading-snug text-muted-foreground">
+                      Restricts this link to chat scopes only and binds the paired device&apos;s
+                      verified hardware key automatically on connect.
+                    </span>
+                  </span>
+                </label>
+              ) : null}
+              {effectiveNamedTalkEnrollment ? (
+                <label className="block space-y-1.5">
+                  <span className="block text-xs font-medium text-foreground">
+                    Temporary HTTPS route
+                  </span>
+                  <select
+                    className="w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm"
+                    value={talkRouteMinutes}
+                    disabled={isCreatingPairingLink}
+                    onChange={(event) => {
+                      const minutes = Number(event.target.value);
+                      setTalkRouteMinutes(
+                        TemporaryTalkRouteMinutes.literals.find((choice) => choice === minutes) ??
+                          "",
+                      );
+                    }}
+                  >
+                    <option value="">Don’t open a temporary route</option>
+                    {TemporaryTalkRouteMinutes.literals.map((minutes) => (
+                      <option key={minutes} value={minutes}>
+                        {minutes < 60
+                          ? `${minutes} minutes`
+                          : `${minutes / 60} ${minutes === 60 ? "hour" : "hours"}`}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="block text-xs text-muted-foreground">
+                    Opens a temporary public HTTPS address protected by T3 pairing and device
+                    authorization. The one-time code still expires separately.
+                  </span>
+                </label>
+              ) : null}
               <div className="divide-y divide-border/60 rounded-lg border border-input bg-muted/25">
                 {PAIRING_SCOPE_OPTIONS.filter(({ scope }) => delegatableScopes.includes(scope)).map(
                   ({ scope, title, description }) => (
@@ -905,6 +1108,7 @@ type PairingClientsListProps = {
   isLoading: boolean;
   pairingLinks: ReadonlyArray<ServerPairingLinkRecord>;
   createdPairingCredentials: ReadonlyMap<string, string>;
+  temporaryTalkRoutesByLink?: ReadonlyMap<string, TemporaryTalkRoute>;
   sharedPairingLinkId: string | null;
   clientSessions: ReadonlyArray<ServerClientSessionRecord>;
   revokingPairingLinkId: string | null;
@@ -912,6 +1116,13 @@ type PairingClientsListProps = {
   onRevokePairingLink: (id: string) => void;
   onRevokeClientSession: (sessionId: ServerClientSessionRecord["sessionId"]) => void;
   canRevoke: boolean;
+  namedTalkDevicesBySessionId?: ReadonlyMap<string, AuthNamedTalkPairedDeviceState>;
+  updatingNamedTalkSessionId?: string | null;
+  onApproveNamedTalkDevice?: (
+    sessionId: ServerClientSessionRecord["sessionId"],
+    enrollmentId: string,
+  ) => void;
+  onRevokeNamedTalkDevice?: (sessionId: ServerClientSessionRecord["sessionId"]) => void;
 };
 
 export const PairingClientsList = memo(function PairingClientsList({
@@ -922,6 +1133,7 @@ export const PairingClientsList = memo(function PairingClientsList({
   isLoading,
   pairingLinks,
   createdPairingCredentials,
+  temporaryTalkRoutesByLink,
   sharedPairingLinkId,
   clientSessions,
   revokingPairingLinkId,
@@ -929,6 +1141,10 @@ export const PairingClientsList = memo(function PairingClientsList({
   onRevokePairingLink,
   onRevokeClientSession,
   canRevoke,
+  namedTalkDevicesBySessionId,
+  updatingNamedTalkSessionId,
+  onApproveNamedTalkDevice,
+  onRevokeNamedTalkDevice,
 }: PairingClientsListProps) {
   const broadcasting = useBroadcastModeEnabled();
   const canRevokeRow = canRevoke && !broadcasting;
@@ -939,6 +1155,7 @@ export const PairingClientsList = memo(function PairingClientsList({
           key={pairingLink.id}
           pairingLink={pairingLink}
           credential={createdPairingCredentials.get(pairingLink.id)}
+          temporaryTalkRoute={temporaryTalkRoutesByLink?.get(pairingLink.id)}
           defaultShareOpen={pairingLink.id === sharedPairingLinkId}
           servedByEnvironment={servedByEnvironment}
           endpointUrl={endpointUrl}
@@ -957,6 +1174,10 @@ export const PairingClientsList = memo(function PairingClientsList({
           revokingClientSessionId={revokingClientSessionId}
           onRevokeSession={onRevokeClientSession}
           canRevoke={canRevokeRow}
+          namedTalkDevice={namedTalkDevicesBySessionId?.get(clientSession.sessionId)}
+          updatingNamedTalkSessionId={updatingNamedTalkSessionId}
+          onApproveNamedTalkDevice={onApproveNamedTalkDevice}
+          onRevokeNamedTalkDevice={onRevokeNamedTalkDevice}
         />
       ))}
 

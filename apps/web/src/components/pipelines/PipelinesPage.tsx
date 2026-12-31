@@ -399,9 +399,7 @@ export function PipelinesPage() {
       return { ok: true as const, run: result.value };
     }
     const causeError =
-      result._tag === "Failure"
-        ? commandErrorMessage(result.cause)
-        : gt`Failed to dispatch workflow.`;
+      result._tag === "Failure" ? commandErrorMessage(result) : gt`Failed to dispatch workflow.`;
     return { ok: false as const, error: causeError };
   };
 

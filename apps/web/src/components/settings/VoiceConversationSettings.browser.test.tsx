@@ -17,7 +17,7 @@ import {
 } from "../../hooks/useSettings";
 import { startVoiceConversation, useVoiceConversation } from "../../speech/voiceConversation";
 import { revokeVoiceConversation } from "../../speech/voiceConversationConsent";
-import { useThreadShells } from "../../state/entities";
+import { useVisibleThreadShells } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { useSecretSources } from "./SecretSourceInput";
@@ -72,7 +72,7 @@ function setup(
   vi.mocked(useClientSettings).mockReturnValue({ voiceMicrophone: "" } as never);
   vi.mocked(useEnvironmentScope).mockReturnValue(true);
   vi.mocked(usePreparedConnection).mockReturnValue(Option.some({ environmentId }) as never);
-  vi.mocked(useThreadShells).mockReturnValue([
+  vi.mocked(useVisibleThreadShells).mockReturnValue([
     { environmentId, id: router, title: "Voice" },
     { environmentId, id: worker, title: "Auth fix" },
   ] as never);

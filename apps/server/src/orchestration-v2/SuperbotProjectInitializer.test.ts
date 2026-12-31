@@ -48,7 +48,11 @@ describe("SuperbotProjectInitializer", () => {
                     dispatched.push(command);
                   }) as never,
               }),
-              Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
+              Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({
+                eventLogId: "test",
+                holdsCursor: () => true,
+                latestApplicationSequence: Effect.succeed(0),
+              }),
               Layer.mock(ProjectionStore.ProjectionStoreV2)({
                 getThread: () => Effect.fail("not-found" as never),
               }),
@@ -135,7 +139,11 @@ describe("SuperbotProjectInitializer", () => {
                     dispatched.push(command);
                   }) as never,
               }),
-              Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
+              Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({
+                eventLogId: "test",
+                holdsCursor: () => true,
+                latestApplicationSequence: Effect.succeed(0),
+              }),
               Layer.mock(ProjectionStore.ProjectionStoreV2)({
                 getThread: () =>
                   Effect.succeed({

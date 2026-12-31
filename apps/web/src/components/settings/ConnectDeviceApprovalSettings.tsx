@@ -1,3 +1,5 @@
+import type { AuthConnectDevice } from "@t3tools/contracts/auth";
+import { connectDeviceName } from "./KilneConnectionsSettings.logic";
 import { type AccessPairingLink } from "@t3tools/client-runtime/environment-access";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -38,15 +40,20 @@ function reportFailure(
 export function ConnectDeviceApprovalSettings({
   environmentId,
   requests,
+  devices,
+  requestRevoke,
   canWrite,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly devices: ReadonlyArray<AuthConnectDevice>;
+  readonly requestRevoke: (title: string, revoke: () => Promise<void>) => void;
   readonly requests: ReadonlyArray<AccessPairingLink>;
   readonly canWrite: boolean;
 }) {
   const gt = useGT();
   const resolve = useMessages();
   const approve = useAtomCommand(authEnvironment.approveConnectDevice, { reportFailure: false });
+  const revoke = useAtomCommand(authEnvironment.revokeConnectDevice, { reportFailure: false });
   const deny = useAtomCommand(authEnvironment.revokePairingLink, { reportFailure: false });
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -114,6 +121,38 @@ export function ConnectDeviceApprovalSettings({
                   {busy ? gt`Saving…` : gt`Approve`}
                 </Button>
               </div>
+            </div>
+          </div>
+        );
+      })}
+      {devices.map((device) => {
+        const id = device.proofKeyThumbprint;
+        const name = connectDeviceName(device, resolve);
+        return (
+          <div key={id} className={ITEM_ROW_CLASSNAME}>
+            <div className={ITEM_ROW_INNER_CLASSNAME}>
+              <div className="min-w-0 flex-1">
+                <p>{name}</p>
+                <p className="text-xs text-muted-foreground">{device.verificationCode}</p>
+              </div>
+              {canWrite ? (
+                <Button
+                  variant="ghost-destructive"
+                  size="sm"
+                  disabled={busyId !== null}
+                  onClick={() =>
+                    requestRevoke(gt`Revoke ${{ name }}?`, () =>
+                      run(id, async () => {
+                        reportFailure(
+                          gt`Could not revoke device`,
+                          await revoke({ environmentId, input: { proofKeyThumbprint: id } }),
+                          resolve,
+                        );
+                      }),
+                    )
+                  }
+                >{gt`Revoke`}</Button>
+              ) : null}
             </div>
           </div>
         );

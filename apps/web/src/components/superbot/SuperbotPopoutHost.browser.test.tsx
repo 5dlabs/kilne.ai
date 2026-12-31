@@ -303,7 +303,7 @@ import {
   grantVoiceConversation,
   revokeVoiceConversation,
 } from "../../speech/voiceConversationConsent";
-import { ComposerSpeechButton } from "../chat/ComposerSpeechButton";
+import { ComposerSpeechControls } from "../chat/ComposerSpeechButton";
 import { ComposerVoiceConversationButton } from "../chat/ComposerVoiceConversationButton";
 import { SidebarVoiceConversation } from "../sidebar/SidebarVoiceConversation";
 import { SuperbotPopoutHost } from "./SuperbotPopoutHost";
@@ -1609,7 +1609,10 @@ describe("SuperbotPopoutHost durable Super Thread identity", () => {
     const dictationStart = vi.fn();
     await using screen = await render(
       <div>
-        <ComposerSpeechButton
+        <ComposerSpeechControls
+          floatingStatus
+          onCancel={vi.fn()}
+          onSkipPostProcessing={vi.fn()}
           state={{ phase: "idle", error: null, errorAction: null }}
           onStart={dictationStart}
           onStop={vi.fn()}

@@ -1,3 +1,4 @@
+import { threadErrorText } from "@t3tools/client-runtime/state/threads";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
@@ -627,6 +628,7 @@ function SuperbotSessionPanel(props: {
             selectThreadModel(
               { environmentId: thread.environmentId, threadId: thread.id },
               nextSelection,
+              m,
             )
           }
         />
@@ -634,7 +636,7 @@ function SuperbotSessionPanel(props: {
           <SuperbotDialogueEntriesView
             messages={superbotProjection?.messages}
             status={superbotThreadState.status}
-            error={superbotError}
+            error={superbotError === null ? null : threadErrorText(superbotError, m)}
             mode="superbot"
             superbotThreadId={thread.id}
             nowMs={nowMs}

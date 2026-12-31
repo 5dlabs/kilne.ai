@@ -13,7 +13,9 @@ describe("buildHomeListFilterMenuItems", () => {
     const onProjectChange = vi.fn();
     const onStatusChange = vi.fn();
     const items = buildHomeListFilterMenuItems({
-      environments: [{ environmentId: EnvironmentId.make("env-1"), label: "Local" }],
+      environments: [
+        { environmentId: EnvironmentId.make("env-1"), label: "Local", icon: "server.rack" },
+      ],
       projects: [{ key: "env-1:proj-1", label: "t3code" }],
       selectedEnvironmentId: null,
       selectedProjectKey: null,

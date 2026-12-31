@@ -4003,12 +4003,14 @@ it.live(
       const dispatched: Array<ThreadId> = [];
       let activeConnector: {
         readonly pid: number;
+        readonly connectedOrConfiguredAt: Effect.Effect<number>;
         readonly readyConnections: number | null;
         readonly hostname: string | null;
         readonly origin: string | null;
         readonly protocol: string | null;
       } | null = {
         pid: 4242,
+        connectedOrConfiguredAt: Effect.succeed(0),
         readyConnections: 4,
         hostname: tunnelHostname,
         origin: null,
@@ -4472,6 +4474,7 @@ it.live(
           // Restore connector, then revoke CloudLink -> still 403!
           activeConnector = {
             pid: 4242,
+            connectedOrConfiguredAt: Effect.succeed(0),
             readyConnections: 4,
             hostname: tunnelHostname,
             origin: null,

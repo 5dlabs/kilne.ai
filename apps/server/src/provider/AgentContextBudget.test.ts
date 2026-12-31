@@ -1,3 +1,8 @@
+import * as AnkraPipelineService from "../ankra/AnkraPipelineService.ts";
+import * as MemoryService from "../memory/MemoryService.ts";
+import * as VoiceSessionService from "../voice/VoiceSessionService.ts";
+import * as VoiceWatch from "../voice/VoiceWatch.ts";
+import * as VoiceWatchdog from "../voice/VoiceWatchdog.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -312,6 +317,15 @@ const layerPeersAndHandoff = Layer.mergeAll(
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
+  Layer.provide(
+    Layer.mergeAll(
+      Layer.mock(AnkraPipelineService.AnkraPipelineService)({}),
+      Layer.mock(MemoryService.MemoryService)({}),
+      Layer.mock(VoiceSessionService.VoiceSessionService)({}),
+      Layer.mock(VoiceWatch.VoiceWatch)({}),
+      Layer.mock(VoiceWatchdog.VoiceWatchdog)({}),
+    ),
+  ),
   Layer.provide(layerPeersAndHandoff),
 );
 

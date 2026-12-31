@@ -6398,7 +6398,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         Effect.map((error) => error.message),
       );
 
-      expect(errorMessage).toContain("already checked out in the main repo");
+      expect(errorMessage).toContain("already checked out in the project folder");
     }),
   );
 

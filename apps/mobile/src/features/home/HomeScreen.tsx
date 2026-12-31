@@ -1,3 +1,4 @@
+import type { ThreadListStatusFilter } from "../../persistence/mobile-preferences";
 import {
   createListedThreadGroupsCache,
   createThreadGroupDestinationsCache,
@@ -166,6 +167,8 @@ interface HomeScreenProps {
   readonly searchActive?: boolean;
   readonly searchQuery: string;
   readonly selectedEnvironmentId: EnvironmentId | null;
+  readonly selectedStatus: ThreadListStatusFilter | null;
+  readonly onStatusChange: (status: ThreadListStatusFilter | null) => void;
   readonly selectedProjectKey: string | null;
   readonly projectSortOrder: HomeProjectSortOrder;
   readonly projectGroupingMode: SidebarProjectGroupingMode;
@@ -557,6 +560,7 @@ export function HomeScreen(props: HomeScreenProps) {
     threads: props.threads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
+    statusFilter: props.selectedStatus,
     projectRefs: scopedProjectGroup === null ? null : scopedProjectGroup.projectRefs,
     searchQuery: props.searchQuery,
     searchMatches: threadSearchMatchByKey,
@@ -1070,6 +1074,8 @@ export function HomeScreen(props: HomeScreenProps) {
           }))}
           selectedEnvironmentId={props.selectedEnvironmentId}
           selectedProjectKey={props.selectedProjectKey}
+          selectedStatus={props.selectedStatus}
+          onStatusChange={props.onStatusChange}
           onEnvironmentChange={props.onEnvironmentChange}
           onProjectChange={props.onProjectChange}
           selectionActive={selectionMode}

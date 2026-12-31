@@ -292,10 +292,12 @@ export function useThreadList(input: {
     () =>
       buildThreadListItems({
         pendingOrder: input.pendingOrder,
-        threads: threads.filter((thread) => thread.archivedAt === null),
+        threads: threads.filter(
+          (thread) =>
+            thread.archivedAt === null && matchesThreadListStatusFilter(thread, statusFilter),
+        ),
         environmentId: input.environmentId,
         projectRefs: input.projectRefs,
-        statusFilter,
         searchQuery: input.searchQuery,
         messageMatches: input.searchMatches,
         ...(input.projectTitleByKey === undefined
@@ -308,7 +310,7 @@ export function useThreadList(input: {
         settledLimit: input.settledLimit,
         now: layoutTime,
         workingShelfEnabled,
-        workingShelfExpanded: input.workingShelfExpanded,
+        workingShelfExpanded: statusFilter !== null || input.workingShelfExpanded,
         projectFolders,
         inboxReturnAt: inbox.returnedAt,
         isWorking: inbox.isWorking,
@@ -399,7 +401,7 @@ export function useThreadList(input: {
       pendingTasks,
       projectFolders: layout.projectFolders,
       workingCount: layout.workingCount,
-      workingShelfExpanded: input.workingShelfExpanded,
+      workingShelfExpanded: statusFilter !== null || input.workingShelfExpanded,
       workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
       snoozedCount: layout.snoozedCount,
       snoozedShelfExpanded: input.snoozedShelfExpanded,
@@ -420,6 +422,7 @@ export function useThreadList(input: {
   }, [
     layout,
     pendingTasks,
+    statusFilter,
     input.workingShelfExpanded,
     input.snoozedShelfExpanded,
     input.settledShelfExpanded,
@@ -486,4 +489,33 @@ export function useThreadListProjectFolders(input: {
     ): EnvironmentProject | undefined =>
       resolveProjectFolderNewThreadProject({ scope, preferredProjectRef, canOperate }),
   };
+}
+
+function matchesThreadListStatusFilter(
+  thread: Pick<EnvironmentThreadShell, "runtime" | "latestRun">,
+  statusFilter: ThreadListStatusFilter | null | undefined,
+): boolean {
+  if (statusFilter == null) return true;
+  const effectiveStatus = thread.runtime?.status ?? thread.latestRun?.status ?? null;
+  switch (statusFilter) {
+    case "running":
+      return (
+        effectiveStatus === "preparing" ||
+        effectiveStatus === "queued" ||
+        effectiveStatus === "starting" ||
+        effectiveStatus === "running" ||
+        effectiveStatus === "waiting" ||
+        effectiveStatus === "idle"
+      );
+    case "completed":
+      return effectiveStatus === "completed";
+    case "stopped":
+      return (
+        effectiveStatus === "interrupted" ||
+        effectiveStatus === "cancelled" ||
+        effectiveStatus === "rolled_back"
+      );
+    case "failed":
+      return effectiveStatus === "failed";
+  }
 }

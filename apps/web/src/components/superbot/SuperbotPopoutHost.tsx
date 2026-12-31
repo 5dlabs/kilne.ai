@@ -1,3 +1,5 @@
+import { readPreparedConnection, usePreparedConnection } from "../../state/session";
+import * as Option from "effect/Option";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import {
@@ -9,6 +11,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { prepareTurnAttachments } from "../chat/chatViewSend";
 import {
+  environmentFileUploadLimit,
   fileAttachmentCapabilityBlockReason,
   fileAttachmentStagingLimit,
 } from "../chat/composerAttachmentFiles";
@@ -391,11 +394,14 @@ function SuperbotPopoutContent({
   const shellStatus = useEnvironmentShellStatus(activeEnvironmentId);
   const configs = useAtomValue(environmentServerConfigsAtom);
   const config = activeEnvironmentId === null ? undefined : configs.get(activeEnvironmentId);
+  const limit = environmentFileUploadLimit(
+    config ?? null,
+    Option.getOrNull(usePreparedConnection(activeEnvironmentId)),
+  );
   const fileStagingLimit = fileAttachmentStagingLimit({
     attachmentUploadsCapabilityKnown: config !== undefined,
     supportsAttachmentUploads: config !== undefined,
-    maxFileAttachmentBytes:
-      config?.environment?.capabilities.fileAttachments?.maxUploadBytes ?? null,
+    ...limit,
   });
   const selectedTask = useSelectedSuperbotTask();
   const appearance = useSuperbotAppearance();
@@ -605,8 +611,10 @@ function SuperbotPopoutContent({
         environmentId: capturedEnvironmentId,
         attachmentUploadsCapabilityKnown: config !== undefined,
         supportsAttachmentUploads: config !== undefined,
-        maxFileAttachmentBytes:
-          config?.environment?.capabilities.fileAttachments?.maxUploadBytes ?? null,
+        ...environmentFileUploadLimit(
+          config ?? null,
+          readPreparedConnection(capturedEnvironmentId),
+        ),
       });
       if (blockReason) throw new Error(blockReason);
       return config !== undefined;
@@ -867,6 +875,7 @@ function SuperbotPopoutContent({
             onSendText={effectiveSendText}
             allowAttachments={onSendText === undefined && canSendDefaultText}
             fileStagingLimit={fileStagingLimit}
+            indirectUploadRoute={limit.indirectRoute}
             computerOpen={computerPane.open}
             computerLayout={computerPane.layout}
             onToggleComputer={toggleSuperbotComputerPane}

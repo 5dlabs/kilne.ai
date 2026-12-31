@@ -106,6 +106,7 @@ function SuperbotComputerHarness(props: {
       onDockBack={noop}
       onSendText={async () => {}}
       fileStagingLimit={null}
+      indirectUploadRoute={null}
       allowAttachments={false}
       computerOpen={computerOpen}
       computerLayout={computerLayout}

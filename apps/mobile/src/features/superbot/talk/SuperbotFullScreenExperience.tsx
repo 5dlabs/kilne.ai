@@ -13,7 +13,7 @@ import type { SuperbotConversationEntry } from "@t3tools/shared/superbotConversa
 import { buildSuperbotTurnPayload } from "@t3tools/shared/superbotTaskPicker";
 import { msg } from "gt-react-native";
 import * as Option from "effect/Option";
-import { T, Var, useGT } from "gt-react-native";
+import { T, Var, useGT, useMessages } from "gt-react-native";
 import { useMemo, useState } from "react";
 import {
   KeyboardAvoidingView,
@@ -276,6 +276,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
   } = props;
 
   const gt = useGT();
+  const resolve = useMessages();
   const nowMs = useNowMinuteMs();
   const keyboardShowing = useSoftKeyboardShowing();
   const serverConfig = useEnvironmentServerConfig(environmentId);
@@ -987,6 +988,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                             threadId: superbotThread.id,
                           },
                           option.selection,
+                          resolve,
                         );
                         setMobileTalkModelSelection(
                           {

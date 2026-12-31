@@ -1,3 +1,4 @@
+import type { IndirectUploadRoute } from "@t3tools/client-runtime/connection";
 import { ThreadId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { PlusIcon, ArrowUpIcon, XIcon } from "lucide-react";
@@ -41,6 +42,7 @@ function clearAttachments(
 export function SuperbotAttachmentComposer(props: {
   threadId: ThreadId | null;
   fileStagingLimit: number | null;
+  readonly indirectUploadRoute: IndirectUploadRoute | null;
   onSend: (text: string, attachments: ReadonlyArray<SuperbotDraftAttachment>) => Promise<void>;
   disabled: boolean;
   allowAttachments: boolean;
@@ -103,6 +105,8 @@ export function SuperbotAttachmentComposer(props: {
     attachmentTargetKey,
     attachmentDraftTarget: DraftId.make(attachmentTargetKey),
     fileStagingLimit: props.fileStagingLimit,
+    indirectUploadRoute: props.indirectUploadRoute,
+    isPasteAsTextShortcutTaken: () => false,
     promptRef,
     composerImagesRef,
     composerFilesRef,

@@ -158,7 +158,6 @@ export function createAnkraPipelineEnvironmentAtoms<R, E>(
       label: "environment-data:ankra:get-merge-train",
       tag: WS_METHODS.ankraGetMergeTrain,
       staleTimeMs: 3_000,
-      revalidateOnRemount: true,
       refreshTrigger: ({ environmentId, input }) =>
         repoRevisionByKey(repoRevisionKey(environmentId, input.repositoryId)),
     }),

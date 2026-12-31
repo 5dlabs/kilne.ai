@@ -1,7 +1,8 @@
+import { resolveMessageSuperbotTaskContext } from "./SuperbotTaskContext.ts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
-import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import { type AuthEnvironmentScope, AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { CommandId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
@@ -141,14 +142,35 @@ export const withQueuedAttachmentsOnSignOutText = Effect.fn(
  */
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
   incoming: OrchestrationV2Command,
-  sender: { readonly managesProviders: boolean },
+  sender: {
+    readonly managesProviders: boolean;
+    readonly callerScopes?: ReadonlyArray<AuthEnvironmentScope>;
+  },
 ) {
-  const command =
+  const commandWithGuest =
     incoming.type === "message.dispatch"
       ? yield* withGuestAttachments(incoming)
       : incoming.type === "queued-run.edit" && !sender.managesProviders
         ? yield* withQueuedAttachmentsOnSignOutText(incoming)
         : incoming;
+  const command =
+    commandWithGuest.type === "message.dispatch" || commandWithGuest.type === "queued-run.edit"
+      ? {
+          ...commandWithGuest,
+          ...(commandWithGuest.context !== undefined
+            ? {
+                context: yield* resolveMessageSuperbotTaskContext({
+                  context: commandWithGuest.context,
+                  ...(commandWithGuest.type === "message.dispatch"
+                    ? { guestMessageId: commandWithGuest.guestMessageId }
+                    : {}),
+                  callerScopes: sender.callerScopes,
+                  targetThreadId: commandWithGuest.threadId,
+                }),
+              }
+            : {}),
+        }
+      : commandWithGuest;
   const threads = yield* ThreadManagement.ThreadManagementService;
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
     const config = yield* ServerConfig.ServerConfig;
@@ -381,8 +403,26 @@ export const makeAttachmentSender = Effect.gen(function* () {
 });
 
 export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(function* (
-  input: ThreadLaunch.ThreadLaunchInput,
+  rawInput: ThreadLaunch.ThreadLaunchInput,
+  callerScopes?: ReadonlyArray<AuthEnvironmentScope>,
 ) {
+  const resolvedContext = rawInput.initialMessage?.context
+    ? yield* resolveMessageSuperbotTaskContext({
+        context: rawInput.initialMessage.context,
+        callerScopes,
+        targetThreadId: rawInput.threadId,
+      })
+    : undefined;
+  const input: ThreadLaunch.ThreadLaunchInput =
+    rawInput.initialMessage && resolvedContext !== undefined
+      ? {
+          ...rawInput,
+          initialMessage: {
+            ...rawInput.initialMessage,
+            context: resolvedContext,
+          },
+        }
+      : rawInput;
   const launches = yield* ThreadLaunch.ThreadLaunchService;
   yield* AttachmentClaims.validateAttachmentLimits(input.initialMessage?.attachments ?? []);
   if (!input.initialMessage?.attachments.some(AttachmentClaims.attachmentIsPendingUpload)) {

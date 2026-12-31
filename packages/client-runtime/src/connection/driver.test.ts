@@ -1,6 +1,9 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import * as Connectivity from "./connectivity.ts";
+import * as ConnectionWakeups from "./wakeups.ts";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -52,6 +55,11 @@ describe("ConnectionDriver", () => {
       const driver = yield* ConnectionDriver.make.pipe(
         Effect.provide(
           Layer.mergeAll(
+            Layer.succeed(Connectivity.Connectivity, {
+              status: Effect.succeed("online" as const),
+              changes: Stream.never,
+            }),
+            Layer.succeed(ConnectionWakeups.ConnectionWakeups, { changes: Stream.never }),
             Layer.mock(ConnectionResolver.ConnectionResolver)({
               prepare: (entry) =>
                 Effect.succeed({
@@ -138,13 +146,19 @@ describe("ConnectionDriver", () => {
       const driver = yield* ConnectionDriver.make.pipe(
         Effect.provide(
           Layer.mergeAll(
+            Layer.succeed(Connectivity.Connectivity, {
+              status: Effect.succeed("online" as const),
+              changes: Stream.never,
+            }),
+            Layer.succeed(ConnectionWakeups.ConnectionWakeups, { changes: Stream.never }),
             Layer.mock(ConnectionResolver.ConnectionResolver)({
-              prepare: (entry) => {
-                attempted.push(connectionRouteId(entry.target));
-                return Effect.fail(
-                  new ConnectionTransientError({ reason: "transport", detail: "offline" }),
-                );
-              },
+              prepare: (entry) =>
+                Effect.suspend(() => {
+                  attempted.push(connectionRouteId(entry.target));
+                  return Effect.fail(
+                    new ConnectionTransientError({ reason: "transport", detail: "offline" }),
+                  );
+                }),
             }),
             Layer.mock(RpcSession.RpcSessionFactory)({}),
             Layer.mock(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization)({

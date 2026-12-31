@@ -490,7 +490,7 @@ it.live(
               createdBy: "user",
               creationSource: "web",
             },
-            { callerScopes },
+            { managesProviders: false, callerScopes },
           );
           const superTurn1 = yield* synthetic.takeStarted();
 
@@ -517,7 +517,7 @@ it.live(
               createdBy: "user",
               creationSource: "web",
             },
-            { callerScopes },
+            { managesProviders: false, callerScopes },
           );
 
           // 5. Complete old Turn 1 AFTER switching to Task B; Turn 2 auto-dispatches FIFO.

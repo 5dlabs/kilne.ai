@@ -181,6 +181,7 @@ function makeFakeBrowserWindow() {
     setAutoHideCursor: window.setAutoHideCursor,
     setFullScreen: window.setFullScreen,
     setOpacity: window.setOpacity,
+    setWindowOpenHandler: webContents.setWindowOpenHandler,
     webContentsListeners,
     webContentsOnce: webContents.once,
     windowListeners,
@@ -1522,5 +1523,132 @@ describe("DesktopWindow", () => {
           Effect.ensuring(Effect.sync(() => getAllDisplays.mockReset())),
         );
       }),
+  );
+
+  it.effect("allows Superbot popout windows wide enough for side-by-side split-screen", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const layer = layerTest({ window: fakeWindow.window, createCount, mainWindow });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+        const openHandler = vi.mocked(fakeWindow.window.webContents.setWindowOpenHandler).mock
+          .calls[0]?.[0];
+        assert.isDefined(openHandler);
+        const decision = openHandler!({
+          url: "about:blank",
+          frameName: "t3-superbot-voice",
+        } as Electron.HandlerDetails);
+        assert.equal(decision.action, "allow");
+        if (decision.action === "allow") {
+          assert.equal(decision.overrideBrowserWindowOptions?.width, 840);
+          assert.equal(decision.overrideBrowserWindowOptions?.height, 680);
+        }
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect(
+    "keeps one independent Super Bot after main closes, reopens it after closing, and refuses opens during quit",
+    () =>
+      Effect.gen(function* () {
+        const fake = makeFakeBrowserWindow();
+        const main = makeFakeBrowserWindow();
+        const createCount = yield* Ref.make(0);
+        const mainWindow = yield* Ref.make(Option.some(main.window));
+        const options: Electron.BrowserWindowConstructorOptions[] = [];
+        yield* Effect.gen(function* () {
+          const windows = yield* DesktopWindow.DesktopWindow;
+          const state = yield* DesktopState.DesktopState;
+          yield* Effect.all([windows.openSuperBot, windows.openSuperBot], { concurrency: 2 });
+          assert.equal(yield* Ref.get(createCount), 1);
+          assert.isUndefined(options[0]?.parent);
+          assert.isTrue(options[0]?.alwaysOnTop);
+          assert.isTrue(options[0]?.webPreferences?.sandbox);
+          assert.equal(new URL(fake.loadURL.mock.calls[0]![0]!).searchParams.get("superbot"), "1");
+          assert.strictEqual(Option.getOrNull(yield* Ref.get(mainWindow)), main.window);
+          yield* Ref.set(mainWindow, Option.none());
+          yield* windows.openSuperBot;
+          assert.equal(yield* Ref.get(createCount), 1);
+          fake.windowListeners.get("closed")?.();
+          yield* windows.openSuperBot;
+          assert.equal(yield* Ref.get(createCount), 2);
+          fake.windowListeners.get("closed")?.();
+          yield* Ref.set(state.quitting, true);
+          yield* windows.openSuperBot;
+          assert.equal(yield* Ref.get(createCount), 2);
+        }).pipe(
+          Effect.provide(
+            layerTest({
+              window: fake.window,
+              createCount,
+              mainWindow,
+              createdWindowOptions: options,
+            }),
+          ),
+        );
+      }),
+  );
+
+  it.effect("preserves the same-realm t3-superbot-voice popout handler on the main window", () =>
+    Effect.gen(function* () {
+      const fake = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      yield* Effect.gen(function* () {
+        const windows = yield* DesktopWindow.DesktopWindow;
+        yield* windows.createMain;
+        const handler = fake.setWindowOpenHandler.mock.calls[0]?.[0] as
+          | ((details: { url: string; frameName: string }) => {
+              action: string;
+              overrideBrowserWindowOptions?: Electron.BrowserWindowConstructorOptions;
+            })
+          | undefined;
+        assert.isFunction(handler);
+        const popout = handler!({ url: "about:blank", frameName: "t3-superbot-voice" });
+        assert.equal(popout.action, "allow");
+        assert.equal(popout.overrideBrowserWindowOptions?.title, "Kilne: Voice Assistant");
+        const denied = handler!({ url: "https://example.com", frameName: "t3-superbot-voice" });
+        assert.equal(denied.action, "deny");
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            window: fake.window,
+            createCount,
+            mainWindow,
+          }),
+        ),
+      );
+    }),
+  );
+
+  it.effect("routes menu actions to the main window even when Super Bot is focused", () =>
+    Effect.gen(function* () {
+      const superBot = makeFakeBrowserWindow();
+      const main = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make(Option.some(main.window));
+      yield* Effect.gen(function* () {
+        const windows = yield* DesktopWindow.DesktopWindow;
+        yield* windows.openSuperBot;
+        yield* windows.dispatchMenuAction("open-settings");
+        assert.equal(superBot.send.mock.calls.length, 0);
+        assert.equal(main.send.mock.calls.length, 1);
+        assert.equal(main.send.mock.calls[0]?.[1], "open-settings");
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            window: superBot.window,
+            createCount,
+            mainWindow,
+            focusedWindow: superBot.window,
+          }),
+        ),
+      );
+    }),
   );
 });

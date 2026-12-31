@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import type { AnkraMergeTrain, AnkraMergeTrainEntry, AnkraRepository } from "@t3tools/contracts";
 import { AlertTriangleIcon, ExternalLinkIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -35,6 +36,7 @@ function EntryRow({
   readonly onOpenPullRequest: (pullRequestNumber: number) => void;
   readonly children?: React.ReactNode;
 }) {
+  const resolve = useMessages();
   const { label, variant } = mergeTrainStatusPresentation(entry.status);
   const explanation = mergeTrainEntryExplanation(entry);
   const testRunId = entry.testedByRunId;
@@ -80,9 +82,9 @@ function EntryRow({
           {isBatched ? <span>Tested with #{entry.testedByPullRequestNumber}</span> : null}
           <span>
             {place !== null
-              ? `Added ${formatRelativeTimeLabel(entry.enqueuedAt, nowMs)}`
+              ? `Added ${formatRelativeTimeLabel(entry.enqueuedAt, resolve, nowMs)}`
               : entry.finishedAt
-                ? formatRelativeTimeLabel(entry.finishedAt, nowMs)
+                ? formatRelativeTimeLabel(entry.finishedAt, resolve, nowMs)
                 : null}
           </span>
         </div>

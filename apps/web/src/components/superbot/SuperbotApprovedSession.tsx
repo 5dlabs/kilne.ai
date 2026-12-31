@@ -1,3 +1,4 @@
+import type { IndirectUploadRoute } from "@t3tools/client-runtime/connection";
 import {
   SuperbotAttachmentComposer,
   type SuperbotDraftAttachment,
@@ -77,6 +78,7 @@ export interface SuperbotApprovedSessionProps {
     attachments: ReadonlyArray<SuperbotDraftAttachment>,
   ) => Promise<void>;
   readonly fileStagingLimit: number | null;
+  readonly indirectUploadRoute: IndirectUploadRoute | null;
   readonly allowAttachments: boolean;
   readonly computerOpen?: boolean;
   readonly computerLayout?: "split" | "focus";
@@ -134,6 +136,7 @@ export function SuperbotApprovedSession({
   onDockBack,
   onSendText,
   fileStagingLimit,
+  indirectUploadRoute,
   allowAttachments,
   computerOpen = false,
   computerLayout = "split",
@@ -590,6 +593,7 @@ export function SuperbotApprovedSession({
               disabled={textInputDisabled}
               allowAttachments={allowAttachments}
               fileStagingLimit={fileStagingLimit}
+              indirectUploadRoute={indirectUploadRoute}
               onSend={onSendText}
             />
 

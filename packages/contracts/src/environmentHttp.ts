@@ -494,6 +494,7 @@ const T3_CONNECT_TROUBLESHOOTING_SECTIONS = [
   "the-clock-is-off",
   "the-host-runs-an-older-kiln",
   "kiln-connect-returned-an-error",
+  "kilne-on-the-host-returned-an-error",
 ] as const;
 export type T3ConnectTroubleshootingSection = (typeof T3_CONNECT_TROUBLESHOOTING_SECTIONS)[number];
 

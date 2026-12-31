@@ -105,9 +105,9 @@ describe("Expo Go native module guards", () => {
     }));
 
     const i18n = await import("../i18n/I18nProvider");
-    const t = i18n.useGT();
-    expect(t`Threads`).toBe("Threads");
-    expect(t`Hello ${{ name: "Jonathan" }}`).toBe("Hello Jonathan");
+    const { mSource, msg } = await import("gt-react-native");
+    expect(mSource(msg("Threads"))).toBe("Threads");
+    expect(mSource(msg`Hello ${{ name: "Jonathan" }}`)).toBe("Hello Jonathan");
     expect(typeof i18n.I18nProvider).toBe("function");
   });
 

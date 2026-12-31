@@ -1,3 +1,5 @@
+import { isConfiguredSuperbotThreadId } from "@t3tools/shared/superbotTaskPicker";
+import { withVoiceRouterBrief } from "../voice/routerBrief.ts";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -3017,6 +3019,10 @@ export const layer: Layer.Layer<
         );
         if (prepared === null) return;
         const { providerEventFiber, appContext, providerThread, shouldStart } = prepared;
+        const isSuperbotThread = yield* serverSettings.getSettings.pipe(
+          Effect.map((current) => isConfiguredSuperbotThreadId(current, input.run.threadId)),
+          Effect.orElseSucceed(() => false),
+        );
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,
@@ -3034,7 +3040,7 @@ export const layer: Layer.Layer<
           attemptId: input.attemptId,
           rootNodeId: input.rootNode.id,
           providerThread,
-          message: input.message,
+          message: withVoiceRouterBrief(input.message, { isSuperbotThread }),
           modelSelection: input.modelSelection,
           runtimePolicy: input.runtimePolicy,
           ...(appContext.length === 0 ? {} : { appContext }),

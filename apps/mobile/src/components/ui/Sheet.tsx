@@ -72,17 +72,16 @@ export function Sheet(props: SheetProps) {
   };
 
   if (!hasV5ScreensSupport()) {
+    const dismiss = () => {
+      close();
+      if (!props.dismissDisabled && !props.onCloseRequest) props.onClose();
+    };
     return (
       <Modal
         visible={isOpen}
         animationType="slide"
         presentationStyle="pageSheet"
-        onRequestClose={() => {
-          if (!props.dismissDisabled) {
-            setIsOpen(false);
-            props.onClose();
-          }
-        }}
+        onRequestClose={dismiss}
       >
         <View className="flex-1 bg-sheet">
           <View className="flex-row items-center justify-between border-b border-border px-4 py-3">
@@ -91,12 +90,7 @@ export function Sheet(props: SheetProps) {
               accessibilityRole="button"
               accessibilityLabel={gt`Close ${{ title: props.title }}`}
               disabled={props.dismissDisabled}
-              onPress={() => {
-                if (!props.dismissDisabled) {
-                  setIsOpen(false);
-                  props.onClose();
-                }
-              }}
+              onPress={dismiss}
               className="rounded-full bg-surface-muted px-3 py-1.5"
             >
               <Text className="text-sm font-medium text-foreground">

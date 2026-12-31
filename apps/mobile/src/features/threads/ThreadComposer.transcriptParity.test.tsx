@@ -862,7 +862,7 @@ describe("mobile-transcript-parity-20261201: both iOS entry points match desktop
               onPickDraftMedia={vi.fn(async () => undefined)}
               onPickDraftFiles={vi.fn(async () => undefined)}
               onNativePasteImages={vi.fn(async () => true)}
-              onNativePasteText={vi.fn(async () => undefined)}
+              onNativePasteText={vi.fn(async () => true)}
               onRemoveDraftImage={vi.fn()}
               onStopThread={vi.fn()}
               onResumeQueue={vi.fn(async () => undefined)}
@@ -988,7 +988,7 @@ describe("mobile-transcript-parity-20261201: both iOS entry points match desktop
               onPickDraftMedia={vi.fn(async () => undefined)}
               onPickDraftFiles={vi.fn(async () => undefined)}
               onNativePasteImages={vi.fn(async () => true)}
-              onNativePasteText={vi.fn(async () => undefined)}
+              onNativePasteText={vi.fn(async () => true)}
               onRemoveDraftImage={vi.fn()}
               onStopThread={vi.fn()}
               onResumeQueue={vi.fn(async () => undefined)}
