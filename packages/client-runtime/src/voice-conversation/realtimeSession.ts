@@ -1089,6 +1089,10 @@ export function openRealtimeVoiceConversation(input: RealtimeVoiceConversationOp
     sendControl({
       type: "start",
       threadId: input.threadId,
+      ...(input.requireLiveKit || input.requireNamedAgent
+        ? { requiredTransport: "livekit" as const }
+        : {}),
+      ...(input.requireNamedAgent ? { requireNamedAgent: true } : {}),
       ...(startAttemptId ? { attemptId: startAttemptId } : {}),
       ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
       ...(input.resumeTalkSessionId ? { resumeTalkSessionId: input.resumeTalkSessionId } : {}),

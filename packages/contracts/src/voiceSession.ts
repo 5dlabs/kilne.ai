@@ -545,6 +545,7 @@ export const VoiceRealtimeCommand = Schema.Union([
     threadId: ThreadId,
     attemptId: Schema.optional(VoiceOperationId),
     requiredTransport: Schema.optional(VoiceRealtimeTransport),
+    requireNamedAgent: Schema.optional(Schema.Boolean),
     modelSelection: Schema.optional(ModelSelection),
     /** Named Talk only: the previous Talk session this connection silently replaces. */
     resumeTalkSessionId: Schema.optional(VoiceOperationId),

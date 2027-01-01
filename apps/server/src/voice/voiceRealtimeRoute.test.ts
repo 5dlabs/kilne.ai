@@ -598,7 +598,7 @@ it.live(
         }).pipe(Effect.provide(NodeHttpServer.layerTest)),
       );
 
-      // Unconfigured environment (default enabled: true, 0 LiveKit fields) stays on direct ElevenLabs.
+      // An opted-in environment still cannot substitute direct speech for a Named Talk request.
       const unconfiguredRoutes = voiceRealtimeRouteLayer.pipe(Layer.provide(baseDeps()));
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -607,6 +607,20 @@ it.live(
           );
           const { port } = (yield* HttpServer.HttpServer).address as NetAddress.InetAddress;
           yield* Effect.promise(async () => {
+            const named = connection(`ws://127.0.0.1:${port}${VOICE_REALTIME_PATH}`);
+            await named.opened;
+            named.send({
+              type: "start",
+              threadId: primary,
+              requiredTransport: "livekit",
+              requireNamedAgent: true,
+            });
+            expect(await named.next()).toMatchObject({
+              type: "error",
+              stage: "named-dispatch",
+              category: "livekit-unavailable",
+            });
+            await named.closed;
             const live = connection(`ws://127.0.0.1:${port}${VOICE_REALTIME_PATH}`);
             await live.opened;
             live.send({ type: "start", threadId: primary, attemptId: "attempt-unconfigured" });

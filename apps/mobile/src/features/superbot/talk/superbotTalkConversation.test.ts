@@ -217,7 +217,13 @@ describe("startSuperbotTalk over the shared realtime engine", () => {
     await vi.waitFor(() => expect(talk.ports.createSocket).toHaveBeenCalled());
     talk.socket().onopen?.();
     expect(talk.socket().sent).toEqual([
-      { type: "start", threadId: THREAD, attemptId: ATTEMPT, modelSelection: MODEL },
+      {
+        type: "start",
+        threadId: THREAD,
+        attemptId: ATTEMPT,
+        modelSelection: MODEL,
+        requiredTransport: "livekit",
+      },
     ]);
 
     talk.socket().receive(roomReady());
@@ -456,6 +462,10 @@ describe("startSuperbotTalk over the shared realtime engine", () => {
     const talk = synthetic({ record, requireNamedAgent: true });
     await vi.waitFor(() => expect(talk.ports.createSocket).toHaveBeenCalled());
     talk.socket().onopen?.();
+    expect(talk.socket().ofType("start")[0]).toMatchObject({
+      requiredTransport: "livekit",
+      requireNamedAgent: true,
+    });
     talk.socket().receive(
       roomReady({
         outputTrack: "roomio_audio",

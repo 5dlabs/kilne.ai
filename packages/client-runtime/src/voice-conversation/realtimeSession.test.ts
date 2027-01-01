@@ -92,7 +92,9 @@ describe("openRealtimeVoiceConversation (shared platform-neutral engine)", () =>
     });
 
     control.onopen?.();
-    expect(control.sent).toEqual([{ type: "start", threadId, attemptId: "attempt-mobile-1" }]);
+    expect(control.sent).toEqual([
+      { type: "start", threadId, attemptId: "attempt-mobile-1", requiredTransport: "livekit" },
+    ]);
 
     // Server provisions LiveKit room + bound target thread.
     control.receive({

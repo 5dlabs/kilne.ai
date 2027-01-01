@@ -500,6 +500,7 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
                 hasLiveKitValue(liveKitVoice.apiSecret);
               const useLiveKit =
                 namedTalk ||
+                command.requireNamedAgent ||
                 !elevenLabs.enabled ||
                 command.requiredTransport === "livekit" ||
                 (command.requiredTransport !== "direct-elevenlabs" &&
@@ -521,7 +522,7 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
                   }),
                 );
               }
-              if (!namedTalk && !elevenLabs.enabled) {
+              if (!namedTalk && (command.requireNamedAgent || !elevenLabs.enabled)) {
                 return yield* Effect.fail(
                   new VoiceRealtimeControlError({
                     stage: "named-dispatch",
