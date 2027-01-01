@@ -208,9 +208,11 @@ export async function connectLiveKitTalkRoom(
       disconnect();
       input.onDisconnected();
     });
-    const activated = await activateAudioSession(audioSessionToken, async () => {
-      await AudioSession.startAudioSession();
-      audioSessionStarted = true;
+    const activated = await activateAudioSession(audioSessionToken, {
+      activateNative: async () => {
+        await AudioSession.startAudioSession();
+        audioSessionStarted = true;
+      },
     });
     if (!activated || closed) throw new Error("The voice room closed while joining.");
     await room.connect(input.url, input.token, { autoSubscribe: true });

@@ -3,6 +3,7 @@ import type {
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { T, Var, useGT } from "gt-react-native";
 import { useMemo, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 
@@ -51,6 +52,7 @@ export function SuperbotTaskPickerSection(props: SuperbotTaskPickerSectionProps)
   const [projectFilterKey, setProjectFilterKey] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [openDropdown, setOpenDropdown] = useState<OpenDropdown>(null);
+  const gt = useGT();
 
   const watchedThread = useMemo(
     () =>
@@ -127,11 +129,13 @@ export function SuperbotTaskPickerSection(props: SuperbotTaskPickerSectionProps)
   }, [filteredThreads, targetLimit, hasActiveFilters, watchedThread]);
 
   const statusButtonLabel =
-    statusFilter === null ? "Status: All" : `Status: ${SUPERBOT_STATUS_LABELS[statusFilter]}`;
+    statusFilter === null
+      ? gt`Status: All`
+      : gt`Status: ${{ status: SUPERBOT_STATUS_LABELS[statusFilter] }}`;
   const projectButtonLabel =
     projectFilterKey === null
-      ? "Project: All"
-      : `Project: ${activeProjectOption?.label ?? projectFilterKey}`;
+      ? gt`Project: All`
+      : gt`Project: ${{ project: activeProjectOption?.label ?? projectFilterKey }}`;
 
   function clearAllFilters() {
     setStatusFilter(null);
@@ -141,13 +145,13 @@ export function SuperbotTaskPickerSection(props: SuperbotTaskPickerSectionProps)
   }
 
   const footerText = hasActiveFilters
-    ? `Showing ${filteredThreads.length} of ${watchableThreads.length} threads matching filters.`
+    ? gt`Showing ${{ shown: filteredThreads.length }} of ${{ total: watchableThreads.length }} threads matching filters.`
     : watchableThreads.length > targetLimit
-      ? `Showing the ${targetLimit} highest-priority and most recent of ${watchableThreads.length} threads.`
-      : "Selecting a thread shows its live progress and sets Kilne's active implicit context.";
+      ? gt`Showing the ${{ limit: targetLimit }} highest-priority and most recent of ${{ total: watchableThreads.length }} threads.`
+      : gt`Selecting a thread shows its live progress and sets ${{ product: "Kilne" }}'s active implicit context.`;
 
   return (
-    <ListSection title="Watch Kilne thread" footer={footerText}>
+    <ListSection title={gt`Watch ${{ product: "Kilne" }} thread`} footer={footerText}>
       <View className="gap-2 border-b border-border-subtle px-4 py-3">
         <View className="flex-row flex-wrap items-center gap-2">
           <FilterDropdownPill
@@ -155,7 +159,7 @@ export function SuperbotTaskPickerSection(props: SuperbotTaskPickerSectionProps)
             label={statusButtonLabel}
             active={statusFilter !== null}
             expanded={openDropdown === "status"}
-            clearLabel="Clear status filter"
+            clearLabel={gt`Clear status filter`}
             onToggle={() => setOpenDropdown((current) => (current === "status" ? null : "status"))}
             onClear={
               statusFilter !== null
@@ -171,7 +175,7 @@ export function SuperbotTaskPickerSection(props: SuperbotTaskPickerSectionProps)
             label={projectButtonLabel}
             active={projectFilterKey !== null}
             expanded={openDropdown === "project"}
-            clearLabel="Clear project filter"
+            clearLabel={gt`Clear project filter`}
             onToggle={() =>
               setOpenDropdown((current) => (current === "project" ? null : "project"))
             }
@@ -188,10 +192,10 @@ export function SuperbotTaskPickerSection(props: SuperbotTaskPickerSectionProps)
 
         <View className="flex-row items-center gap-2">
           <TextInput
-            accessibilityLabel="Search threads"
+            accessibilityLabel={gt`Search threads`}
             className="flex-1 rounded-lg border border-border-subtle px-3 py-1.5 text-sm text-foreground"
             placeholderTextColorClassName="accent-foreground-muted"
-            placeholder="Search threads…"
+            placeholder={gt`Search threads…`}
             value={searchQuery}
             onChangeText={setSearchQuery}
             clearButtonMode="while-editing"
@@ -200,7 +204,7 @@ export function SuperbotTaskPickerSection(props: SuperbotTaskPickerSectionProps)
           {searchQuery.trim().length > 0 ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Clear search"
+              accessibilityLabel={gt`Clear search`}
               onPress={() => setSearchQuery("")}
               className="size-8 items-center justify-center rounded-full"
             >
@@ -215,18 +219,18 @@ export function SuperbotTaskPickerSection(props: SuperbotTaskPickerSectionProps)
 
         {selectedHiddenByFilters && watchedThread ? (
           <Text textRole="caption" className="text-foreground-muted">
-            {`Active context kept: ${watchedThread.title.trim() || "Untitled thread"}`}
+            {gt`Active context kept: ${{ title: watchedThread.title.trim() || gt`Untitled thread` }}`}
           </Text>
         ) : null}
       </View>
 
       {openDropdown === "status" ? (
         <View
-          accessibilityLabel="Status filter options"
+          accessibilityLabel={gt`Status filter options`}
           className="border-b border-border-subtle bg-surface-subtle"
         >
           <ListChoiceRow
-            label={`All (${watchableThreads.length})`}
+            label={gt`All (${{ count: watchableThreads.length }})`}
             selected={statusFilter === null}
             separated={false}
             onPress={() => {
@@ -251,11 +255,11 @@ export function SuperbotTaskPickerSection(props: SuperbotTaskPickerSectionProps)
 
       {openDropdown === "project" ? (
         <View
-          accessibilityLabel="Project filter options"
+          accessibilityLabel={gt`Project filter options`}
           className="border-b border-border-subtle bg-surface-subtle"
         >
           <ListChoiceRow
-            label={`All (${watchableThreads.length})`}
+            label={gt`All (${{ count: watchableThreads.length }})`}
             selected={projectFilterKey === null}
             separated={false}
             onPress={() => {
@@ -268,7 +272,7 @@ export function SuperbotTaskPickerSection(props: SuperbotTaskPickerSectionProps)
               textRole="footnote"
               className="border-t border-border-subtle px-4 py-3 text-foreground-muted"
             >
-              No projects available yet.
+              <T>No projects available yet.</T>
             </Text>
           ) : (
             projectOptions.map((option) => (
@@ -288,8 +292,8 @@ export function SuperbotTaskPickerSection(props: SuperbotTaskPickerSectionProps)
       ) : null}
 
       <ListChoiceRow
-        label="All threads (no focus)"
-        description="Unfocused workspace view · Kilne routes across all threads"
+        label={gt`All threads (no focus)`}
+        description={gt`Unfocused workspace view · ${{ product: "Kilne" }} routes across all threads`}
         selected={watchedThread === null}
         separated={false}
         onPress={() => onSelectWatchedKey(null)}
@@ -300,15 +304,18 @@ export function SuperbotTaskPickerSection(props: SuperbotTaskPickerSectionProps)
           textRole="footnote"
           className="border-t border-border-subtle px-4 py-3 text-foreground-muted"
         >
-          No other T3 threads yet. Connect an environment and start a chat first.
+          <T>
+            No other <Var>{"Kilne"}</Var> threads yet. Connect an environment and start a chat
+            first.
+          </T>
         </Text>
       ) : shownThreads.length === 0 ? (
         <View className="gap-3 border-t border-border-subtle px-4 py-3">
           <Text textRole="footnote" className="text-foreground-muted">
-            No threads match the current filters.
+            <T>No threads match the current filters.</T>
           </Text>
           <View className="self-start">
-            <Button label="Clear filters" tone="secondary" onPress={clearAllFilters} />
+            <Button label={gt`Clear filters`} tone="secondary" onPress={clearAllFilters} />
           </View>
         </View>
       ) : (
@@ -327,7 +334,7 @@ export function SuperbotTaskPickerSection(props: SuperbotTaskPickerSectionProps)
           return (
             <ListChoiceRow
               key={keyFor(thread)}
-              label={thread.title.trim() || "Untitled thread"}
+              label={thread.title.trim() || gt`Untitled thread`}
               description={descriptionParts.join(" · ")}
               selected={keyFor(thread) === watchedKey}
               separated

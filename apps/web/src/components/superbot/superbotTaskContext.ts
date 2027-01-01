@@ -1,4 +1,6 @@
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import {
   buildSuperbotTurnPayload,
   collectConfiguredSuperbotThreadIds,
@@ -72,7 +74,7 @@ function readPersistedSelection(): SuperbotTaskSelection | null {
     return {
       environmentId: candidate.environmentId as EnvironmentId,
       threadId: candidate.threadId as ThreadId,
-      title: candidate.title.trim() || "Untitled thread",
+      title: candidate.title.trim() || m(msg("Untitled thread")),
     };
   } catch {
     return null;

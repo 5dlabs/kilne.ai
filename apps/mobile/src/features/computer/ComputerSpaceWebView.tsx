@@ -1,3 +1,4 @@
+import { msg, useGT } from "gt-react-native";
 import {
   useEffectEvent,
   useImperativeHandle,
@@ -12,6 +13,7 @@ import { WebView } from "react-native-webview";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { m } from "../../i18n/messages";
 import {
   computerSpaceBaseUrl,
   computerSpaceDocument,
@@ -103,6 +105,7 @@ function ComputerSpaceDocumentView({
   readonly onRecoverProcess: () => boolean;
 }) {
   const webView = useRef<WebView<object>>(null);
+  const gt = useGT();
   const active = useRef(false);
   const failed = useRef(false);
   const bootstrapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -130,7 +133,7 @@ function ComputerSpaceDocumentView({
   };
 
   const bootstrapTimedOut = useEffectEvent(() =>
-    fail("Computer Space viewer timed out. Reconnect to try again."),
+    fail(m(msg("Computer Space viewer timed out. Reconnect to try again."))),
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- manages bootstrap timer and stops the WebView stream on unmount
@@ -171,7 +174,7 @@ function ComputerSpaceDocumentView({
   const processTerminated = () => {
     if (!active.current || failed.current) return;
     if (!onRecoverProcess()) {
-      fail("Computer Space viewer stopped. Reconnect to try again.");
+      fail(m(msg("Computer Space viewer stopped. Reconnect to try again.")));
     }
   };
 
@@ -179,14 +182,14 @@ function ComputerSpaceDocumentView({
   const overlayMessage =
     detail ??
     (phase === "connecting"
-      ? "Connecting to Computer Space…"
+      ? gt`Connecting to Computer Space…`
       : phase === "reconnecting"
-        ? "Reconnecting to Computer Space…"
+        ? gt`Reconnecting to Computer Space…`
         : phase === "unconfigured"
-          ? "No Computer Space is configured on this environment."
+          ? gt`No Computer Space is configured on this environment.`
           : phase === "unavailable"
-            ? "Computer Space is currently unavailable."
-            : "Computer Space stream disconnected.");
+            ? gt`Computer Space is currently unavailable.`
+            : gt`Computer Space stream disconnected.`);
 
   return (
     <View className="flex-1" style={{ backgroundColor: background }}>
@@ -202,8 +205,12 @@ function ComputerSpaceDocumentView({
         setSupportMultipleWindows={false}
         keyboardDisplayRequiresUserAction={false}
         style={{ flex: 1, backgroundColor: background }}
-        onError={() => fail("Computer Space viewer could not load. Reconnect to try again.")}
-        onHttpError={() => fail("Computer Space viewer could not load. Reconnect to try again.")}
+        onError={() =>
+          fail(m(msg("Computer Space viewer could not load. Reconnect to try again.")))
+        }
+        onHttpError={() =>
+          fail(m(msg("Computer Space viewer could not load. Reconnect to try again.")))
+        }
         onContentProcessDidTerminate={processTerminated}
         onRenderProcessGone={processTerminated}
         onShouldStartLoadWithRequest={(request) =>
@@ -260,7 +267,7 @@ function ComputerSpaceDocumentView({
             {overlayMessage}
           </AppText>
           {phase === "error" || phase === "unavailable" ? (
-            <Button label="Reconnect" size="compact" tone="secondary" onPress={onRetry} />
+            <Button label={gt`Reconnect`} size="compact" tone="secondary" onPress={onRetry} />
           ) : null}
         </View>
       ) : null}

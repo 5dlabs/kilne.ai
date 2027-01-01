@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off globalTimers:off - synthetic clock and fake timers in unit tests.
 import { ThreadId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 

@@ -1,6 +1,8 @@
-import type { EnvironmentId, PullRequestRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestRef } from "@t3tools/contracts/pullRequest";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
+import { useMessages, msg } from "gt-react";
 import { useState } from "react";
 
 import { pullRequestEnvironment } from "~/state/pullRequests";
@@ -12,16 +14,19 @@ import { readableFailure } from "../pullRequestDetail.logic";
 import { guideRunKey, useGuideRunStore } from "./guideRunStore";
 
 export function useReviewGuideWriter({
+  enabled,
   environmentId,
   reference,
   title,
 }: {
+  enabled: boolean;
   environmentId: EnvironmentId;
   reference: PullRequestRef;
   title: string | null;
 }) {
-  const query = useEnvironmentQuery(
-    pullRequestEnvironment.reviewGuide({ environmentId, input: reference }),
+  const m = useMessages();
+  const { data, error, isPending } = useEnvironmentQuery(
+    enabled ? pullRequestEnvironment.reviewGuide({ environmentId, input: reference }) : null,
   );
   const canWrite = useAtomValue(
     pullRequestEnvironment.generateReviewGuide.permissionAtom(environmentId),
@@ -30,12 +35,12 @@ export function useReviewGuideWriter({
     reportFailure: false,
   });
   const [starting, setStarting] = useState(false);
-  const data = query.data;
-  const running = starting || data?.run?._tag === "Running";
+  // A failed read keeps the last good answer, whose Running run can no longer be confirmed.
+  const running = starting || (error === null && data?.run?._tag === "Running");
 
   // A run reported by the server is watched where its answer lands (state/pullRequests.ts).
   const write = async () => {
-    if (running) return;
+    if (!enabled || running) return;
     setStarting(true);
     useGuideRunStore.getState().watch({
       environmentId,
@@ -51,14 +56,14 @@ export function useReviewGuideWriter({
       useGuideRunStore.getState().settle(guideRunKey(environmentId, reference));
       toastManager.add({
         type: "error",
-        title: "Could not start a review guide",
+        title: m(msg("Could not start a review guide")),
         description: readableFailure(
           squashAtomCommandFailure(result),
-          "Check the review guide model in Settings → Source control.",
+          m(msg("Check the review guide model in Settings → Source control & issues.")),
         ),
       });
     }
   };
 
-  return { query, data, running, canWrite, write };
+  return { data, error, isPending, running, canWrite: enabled && canWrite, write };
 }

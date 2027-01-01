@@ -40,6 +40,13 @@ vi.mock("../../../lib/uuid", () => ({ uuidv4: () => "uuid-1" }));
 vi.mock("../../../lib/composerImages", () => ({
   composerStripAttachments: (items: ReadonlyArray<unknown>) => items,
 }));
+vi.mock("../../../lib/composerAttachmentUploadQueue", () => ({
+  composerAttachmentUploadKey: (_environmentId: string, id: string) => id,
+}));
+vi.mock("../../../state/composer-attachment-uploads", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return { composerAttachmentUploadsAtom: Atom.make({}) };
+});
 vi.mock("../../../state/environments", () => ({
   useEnvironments: () => ({
     presentationById: new Map([

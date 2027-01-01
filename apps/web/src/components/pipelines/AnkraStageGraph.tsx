@@ -1,5 +1,6 @@
 import type { AnkraPipelineRunStep } from "@t3tools/contracts";
 import { buildAnkraStageGraph, normalizeAnkraStepTone } from "@t3tools/shared/ankraPipeline";
+import { T } from "gt-react";
 
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
@@ -28,7 +29,7 @@ export function AnkraStageGraph({
   if (steps.length === 0) {
     return (
       <div className="flex items-center justify-center rounded-lg border border-border bg-card/40 px-6 py-12 text-sm text-muted-foreground">
-        No steps have been reported for this pipeline run yet.
+        <T>No steps have been reported for this pipeline run yet.</T>
       </div>
     );
   }
@@ -48,7 +49,7 @@ export function AnkraStageGraph({
     <div className="flex flex-col gap-3">
       {graph.hasCycle ? (
         <p className="text-xs text-warning-foreground">
-          Cycle detected in step dependencies; showing deterministic stage order.
+          <T>Cycle detected in step dependencies; showing deterministic stage order.</T>
         </p>
       ) : null}
       <div className="overflow-x-auto rounded-xl border border-border bg-card/30 p-3">

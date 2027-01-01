@@ -11,6 +11,8 @@ import type {
   SuperbotTaskPickerState,
   SuperbotTaskProjectOption,
 } from "@t3tools/shared/superbotTaskPicker";
+import { msg } from "gt-react";
+import { m } from "../../i18n/messages";
 import type { VoiceTranscriptEntry } from "../../speech/voiceConversation";
 
 const VOICE_UTTERANCE_PREFIX = /^\[voice\]\s*/i;
@@ -379,7 +381,7 @@ export function projectApprovedConversationItems(input: {
       merged.push({
         id: entry.id,
         speakerKind,
-        speakerLabel: speakerKind === "human" ? "You" : "Kilne",
+        speakerLabel: speakerKind === "human" ? m(msg("You")) : m(msg("Kilne")),
         originThreadId: null,
         text: normalized,
         timestampLabel: formatShortClockTime(entry.timestamp),
@@ -395,7 +397,7 @@ export function projectApprovedConversationItems(input: {
       merged.push({
         id: "live-provisional-heard",
         speakerKind: "human",
-        speakerLabel: "You",
+        speakerLabel: m(msg("You")),
         originThreadId: null,
         text: provisional,
         timestampLabel: "",
@@ -418,7 +420,7 @@ function summarizeWorkTurnItem(item: OrchestrationV2TurnItem): {
           ? ` (+${item.additions ?? 0}/-${item.deletions ?? 0})`
           : "";
       return {
-        headline: `Updated ${item.fileName}.`,
+        headline: m(msg`Updated ${{ fileName: item.fileName }}.`),
         detailLine: {
           id: item.id,
           kind: "file",
@@ -437,10 +439,10 @@ function summarizeWorkTurnItem(item: OrchestrationV2TurnItem): {
             : ` (exit ${item.exitCode})`;
       const headline =
         item.exitCode === undefined
-          ? "Running a workspace check."
+          ? m(msg("Running a workspace check."))
           : item.exitCode === 0
-            ? "Finished a workspace command."
-            : "A workspace command reported an error.";
+            ? m(msg("Finished a workspace command."))
+            : m(msg("A workspace command reported an error."));
       return {
         headline,
         detailLine: {
@@ -454,7 +456,7 @@ function summarizeWorkTurnItem(item: OrchestrationV2TurnItem): {
     case "file_search": {
       const pattern = item.pattern?.trim();
       return {
-        headline: "Searching project files.",
+        headline: m(msg("Searching project files.")),
         detailLine: {
           id: item.id,
           kind: "search",
@@ -466,7 +468,7 @@ function summarizeWorkTurnItem(item: OrchestrationV2TurnItem): {
     case "web_search": {
       const pattern = item.patterns?.[0]?.trim();
       return {
-        headline: "Looking up reference details.",
+        headline: m(msg("Looking up reference details.")),
         detailLine: {
           id: item.id,
           kind: "search",
@@ -484,8 +486,8 @@ function summarizeWorkTurnItem(item: OrchestrationV2TurnItem): {
           : undefined;
       return {
         headline: item.viewedImagePath
-          ? "Reviewing an attached visual."
-          : "Working through a tool step.",
+          ? m(msg("Reviewing an attached visual."))
+          : m(msg("Working through a tool step.")),
         detailLine: {
           id: item.id,
           kind: "tool",
@@ -497,7 +499,9 @@ function summarizeWorkTurnItem(item: OrchestrationV2TurnItem): {
     case "subagent": {
       const detail = item.progress?.trim() || item.result?.trim() || item.prompt.trim();
       return {
-        headline: item.result ? "A delegated subtask finished." : "Coordinating a subtask.",
+        headline: item.result
+          ? m(msg("A delegated subtask finished."))
+          : m(msg("Coordinating a subtask.")),
         detailLine: {
           id: item.id,
           kind: "status",
@@ -512,7 +516,7 @@ function summarizeWorkTurnItem(item: OrchestrationV2TurnItem): {
       return {
         headline: activeStep
           ? cleanPlainSentence(activeStep.text, 96)
-          : `Updated plan (${completed}/${item.steps.length} complete).`,
+          : m(msg`Updated plan (${{ completed }}/${{ total: item.steps.length }} complete).`),
         detailLine: {
           id: item.id,
           kind: "status",
@@ -525,7 +529,7 @@ function summarizeWorkTurnItem(item: OrchestrationV2TurnItem): {
     }
     case "approval_request": {
       return {
-        headline: "Waiting for approval to continue.",
+        headline: m(msg("Waiting for approval to continue.")),
         detailLine: {
           id: item.id,
           kind: "status",
@@ -537,7 +541,7 @@ function summarizeWorkTurnItem(item: OrchestrationV2TurnItem): {
     case "user_input_request": {
       const firstQuestion = item.questions[0]?.question;
       return {
-        headline: "Waiting for your input.",
+        headline: m(msg("Waiting for your input.")),
         detailLine: {
           id: item.id,
           kind: "status",
@@ -548,7 +552,7 @@ function summarizeWorkTurnItem(item: OrchestrationV2TurnItem): {
     }
     case "error": {
       return {
-        headline: "Hit an issue while working on this thread.",
+        headline: m(msg("Hit an issue while working on this thread.")),
         detailLine: {
           id: item.id,
           kind: "error",
@@ -559,7 +563,7 @@ function summarizeWorkTurnItem(item: OrchestrationV2TurnItem): {
     }
     case "system_notice": {
       return {
-        headline: cleanPlainSentence(item.message, 96) || "Thread status updated.",
+        headline: cleanPlainSentence(item.message, 96) || m(msg("Thread status updated.")),
         detailLine: {
           id: item.id,
           kind: "status",
@@ -703,8 +707,8 @@ export function projectSelectedThreadUpdates(input: {
       threadTitle,
       headline: classifyNonHumanTranscriptBlockReason(trimmed)
         ? message.role === "assistant"
-          ? "Work report"
-          : "Thread message"
+          ? m(msg("Work report"))
+          : m(msg("Thread message"))
         : cleanPlainSentence(trimmed, 108),
       ageLabel: formatRelativeAge(msgMs, nowMs),
       sortTimestampMs: msgMs ?? toEpochMs(selectedTask.updatedAt) ?? 0,

@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { flushSync } from "react-dom";
 
 import { cn } from "../../lib/utils";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const REDACTED_TEXT_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 
@@ -24,38 +25,67 @@ export function redactedPlaceholder(value: string): string {
   }).join("");
 }
 
+/** Lets a parent own whether a value is readable, so another control can change it too. */
+export interface RevealControl {
+  readonly revealed: boolean;
+  readonly onRevealedChange: (revealed: boolean) => void;
+}
+
 export function RedactedSensitiveText(props: {
   readonly value: string | null | undefined;
   readonly ariaLabel: string;
   readonly revealTooltip: string;
   readonly hideTooltip: string;
   readonly className?: string;
+  readonly control?: RevealControl;
 }) {
-  const [revealed, setRevealed] = useState(false);
+  const [ownRevealed, setOwnRevealed] = useState(false);
+  const [hiding, setHiding] = useState(false);
+  const { revealed, onRevealedChange } = props.control ?? {
+    revealed: ownRevealed,
+    onRevealedChange: setOwnRevealed,
+  };
   const value = props.value?.trim();
   const redacted = value ? redactedPlaceholder(value) : "";
 
   if (!value) return null;
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <button
-            type="button"
-            className={cn(
-              "min-w-0 cursor-pointer rounded-sm font-mono text-2xs leading-normal transition hover:text-foreground",
-              revealed ? "text-muted-foreground" : "select-none text-muted-foreground blur-xs",
-              props.className,
-            )}
-            onClick={() => setRevealed((current) => !current)}
-            aria-label={props.ariaLabel}
-          >
-            {revealed ? value : redacted}
-          </button>
-        }
-      />
-      <TooltipPopup side="top">{revealed ? props.hideTooltip : props.revealTooltip}</TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      render={
+        <button
+          type="button"
+          className={cn(
+            "min-w-0 cursor-pointer rounded-sm font-mono text-2xs leading-normal hover:text-foreground",
+            // Once the text is the placeholder, a blur that fades in would show it readable.
+            revealed || hiding ? "transition" : "transition-colors",
+            revealed ? "text-muted-foreground" : "select-none text-muted-foreground blur-xs",
+            props.className,
+          )}
+          onClick={(event) => {
+            if (!revealed) return onRevealedChange(true);
+            const button = event.currentTarget;
+            flushSync(() => {
+              onRevealedChange(false);
+              setHiding(true);
+            });
+            const finishHiding = () => setHiding(false);
+            const blur = button
+              .getAnimations()
+              .find(
+                (animation) =>
+                  animation instanceof CSSTransition && animation.transitionProperty === "filter",
+              );
+            // Theme changes suppress the transition; a reversed one settles once revealed.
+            if (blur) void blur.finished.then(finishHiding, finishHiding);
+            else finishHiding();
+          }}
+          aria-label={props.ariaLabel}
+        >
+          {revealed || hiding ? value : redacted}
+        </button>
+      }
+      label={revealed ? props.hideTooltip : props.revealTooltip}
+    />
   );
 }

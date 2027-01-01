@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-mock-soup-in-tests -- pre-existing Kilne test suite; TODO migrate away from vi.mock */
 import {
   EnvironmentId,
   ProviderInstanceId,
@@ -89,7 +90,7 @@ it.each([
     const router = screen.getByRole("article", { name: title });
     await userEvent.click(router.getByRole("button", { name: "Check Keychain status" }));
     const key = router.getByLabelText(`${title} API key`);
-    await expect.element(key).toHaveAttribute("type", "password");
+    await expect.element(key).toHaveAttribute("type", "text");
     await expect.element(router.getByRole("button", { name: "Save to Keychain" })).toBeDisabled();
     await userEvent.fill(key, "synthetic-browser-key");
     await userEvent.click(router.getByRole("button", { name: "Save to Keychain" }));

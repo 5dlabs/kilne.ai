@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off
 // Syncs UPSTREAM_REPO/UPSTREAM_BRANCH into a rolling PR against TARGET_BRANCH on origin.
 //
 // When git merge-tree merges cleanly, it pushes SYNC_BRANCH and opens/updates a PR.

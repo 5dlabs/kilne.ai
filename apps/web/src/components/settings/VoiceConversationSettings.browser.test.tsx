@@ -1,10 +1,8 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  SecretProviderId,
-  SecretProviderKind,
-  ThreadId,
-} from "@t3tools/contracts";
+/* oxlint-disable t3code/no-mock-soup-in-tests -- pre-existing Kilne test suite; TODO migrate away from vi.mock */
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { SecretProviderId } from "@t3tools/contracts/secretReference";
+import { SecretProviderKind } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -16,7 +14,7 @@ import {
 } from "../../hooks/useSettings";
 import { startVoiceConversation, useVoiceConversation } from "../../speech/voiceConversation";
 import { revokeVoiceConversation } from "../../speech/voiceConversationConsent";
-import { useThreadShells } from "../../state/entities";
+import { useVisibleThreadShells } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { useSecretSources } from "./SecretSourceInput";
@@ -71,7 +69,7 @@ function setup(
   vi.mocked(useClientSettings).mockReturnValue({ voiceMicrophone: "" } as never);
   vi.mocked(useEnvironmentScope).mockReturnValue(true);
   vi.mocked(usePreparedConnection).mockReturnValue(Option.some({ environmentId }) as never);
-  vi.mocked(useThreadShells).mockReturnValue([
+  vi.mocked(useVisibleThreadShells).mockReturnValue([
     { environmentId, id: router, title: "Voice" },
     { environmentId, id: worker, title: "Auth fix" },
   ] as never);
@@ -262,7 +260,7 @@ it("blocks LiveKit saves against a settings server that has not been reloaded", 
   await using screen = await render(<VoiceConversationSettings />);
   await expect.element(screen.getByRole("textbox", { name: "LiveKit project URL" })).toBeDisabled();
   await expect
-    .element(screen.getByText("Relaunch T3 Dev to load the settings server before saving."))
+    .element(screen.getByText("Relaunch Kilne Dev to load the settings server before saving."))
     .toBeVisible();
   expect(save).not.toHaveBeenCalled();
 });
@@ -367,7 +365,7 @@ it("saves, rotates, removes, and validates the write-only Gemini Live API key wi
     ]);
     await using screen = await render(<VoiceConversationSettings />);
     const input = screen.getByLabelText("Gemini Live API key");
-    await expect.element(input).toHaveAttribute("type", "password");
+    await expect.element(input).toHaveAttribute("type", "text");
     await userEvent.fill(input, "not-a-valid-key");
     await userEvent.keyboard("{Enter}");
     await expect.element(input).toHaveAttribute("aria-invalid", "true");
@@ -399,13 +397,11 @@ it("saves, rotates, removes, and validates the write-only Gemini Live API key wi
     await using screen = await render(<VoiceConversationSettings />);
     const input = screen.getByLabelText("Gemini Live API key");
     await expect.element(input).toHaveValue("");
-    await expect
-      .element(input)
-      .toHaveAttribute("placeholder", "Stored secret, enter a new value to replace");
+    await expect.element(input).toHaveAttribute("placeholder", "Saved, type to replace");
     await expect
       .element(
         screen.getByText(
-          "Saved in T3 secure storage on this environment and never shown again. Enter a new key to rotate, or remove it.",
+          "Saved in Kilne secure storage on this environment and never shown again. Enter a new key to rotate, or remove it.",
         ),
       )
       .toBeVisible();

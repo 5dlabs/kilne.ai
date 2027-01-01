@@ -1,4 +1,5 @@
 import { CheckIcon, SettingsIcon } from "lucide-react";
+import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { MotionValue } from "./beui/lib/motion";
 import type { SuperbotLifecycleStatus, SuperbotPresenceAppearance } from "./superbotSurfaceStore";
@@ -18,23 +19,24 @@ function getStatusLabel(
   status: SuperbotLifecycleStatus,
   micMuted: boolean,
   speakerMuted: boolean,
+  gt: ReturnType<typeof useGT>,
 ): string {
   switch (status) {
     case "connecting":
-      return "Connecting…";
+      return gt`Connecting…`;
     case "listening":
-      if (micMuted && speakerMuted) return "Mic & speaker muted";
-      if (micMuted) return "Mic muted";
-      return "Listening";
+      if (micMuted && speakerMuted) return gt`Mic & speaker muted`;
+      if (micMuted) return gt`Mic muted`;
+      return gt`Listening`;
     case "thinking":
-      return "Thinking…";
+      return gt`Thinking…`;
     case "speaking":
-      return speakerMuted ? "Speaking · Speaker muted" : "Speaking";
+      return speakerMuted ? gt`Speaking · Speaker muted` : gt`Speaking`;
     case "error":
-      return "Needs attention";
+      return gt`Needs attention`;
     case "ended":
     case "idle":
-      return "Ready";
+      return gt`Ready`;
   }
 }
 
@@ -101,6 +103,7 @@ export function SuperbotVisualPresence({
   onInterrupt,
   onPrimaryAction,
 }: SuperbotVisualPresenceProps) {
+  const gt = useGT();
   const stageRef = useRef<HTMLDivElement | null>(null);
   const anchorRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -159,7 +162,7 @@ export function SuperbotVisualPresence({
     items[next]?.focus();
   };
 
-  const statusLabel = getStatusLabel(status, micMuted, speakerMuted);
+  const statusLabel = getStatusLabel(status, micMuted, speakerMuted, gt);
   const handlePresenceClick = () => {
     if (status === "speaking" && onInterrupt) {
       onInterrupt();
@@ -172,12 +175,12 @@ export function SuperbotVisualPresence({
 
   const presenceAriaLabel =
     status === "speaking"
-      ? "Kilne is speaking. Activate to interrupt."
+      ? gt`Kilne is speaking. Activate to interrupt.`
       : status === "idle" || status === "ended"
-        ? "Start Talk with Kilne"
+        ? gt`Start Talk with Kilne`
         : status === "error"
-          ? "Retry Talk with Kilne"
-          : `Kilne status: ${statusLabel}`;
+          ? gt`Retry Talk with Kilne`
+          : gt`Kilne status: ${{ statusLabel }}`;
 
   return (
     <div
@@ -224,7 +227,7 @@ export function SuperbotVisualPresence({
             type="button"
             ref={triggerRef}
             data-slot="superbot-appearance-trigger"
-            aria-label="Appearance"
+            aria-label={gt`Appearance`}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((prev) => !prev)}
@@ -243,12 +246,12 @@ export function SuperbotVisualPresence({
               ref={menuRef}
               role="menu"
               onKeyDown={handleMenuKeyDown}
-              aria-label="Appearance"
+              aria-label={gt`Appearance`}
               data-slot="superbot-appearance-popover"
               className="absolute top-9 right-0 w-36 overflow-hidden rounded-xl py-1"
             >
               <div data-slot="superbot-popover-title" className="px-3 py-1.5 text-2xs font-medium">
-                Appearance
+                <T>Appearance</T>
               </div>
               <button
                 type="button"
@@ -264,7 +267,9 @@ export function SuperbotVisualPresence({
                 }}
                 className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-medium"
               >
-                <span>Orb</span>
+                <span>
+                  <T>Orb</T>
+                </span>
                 {appearance === "orb" ? (
                   <CheckIcon className="size-3.5" aria-hidden="true" />
                 ) : null}
@@ -283,7 +288,9 @@ export function SuperbotVisualPresence({
                 }}
                 className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-medium"
               >
-                <span>Mascot</span>
+                <span>
+                  <T>Mascot</T>
+                </span>
                 {appearance === "mascot" ? (
                   <CheckIcon className="size-3.5" aria-hidden="true" />
                 ) : null}
@@ -305,11 +312,11 @@ export function SuperbotVisualPresence({
           <button
             type="button"
             data-slot="superbot-interrupt-pill"
-            aria-label="Interrupt speaking"
+            aria-label={gt`Interrupt speaking`}
             onClick={onInterrupt}
             className="rounded-full px-2 py-0.5 text-2xs font-medium"
           >
-            Interrupt
+            <T>Interrupt</T>
           </button>
         ) : null}
       </div>

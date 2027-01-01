@@ -9,7 +9,7 @@
 #                            (default: stable; preview is a maintainers' test train)
 #   T3CODE_VERSION           exact version to install (overrides T3CODE_CHANNEL)
 #   T3CODE_HOME              T3 home directory (default: ~/.t3)
-#   T3CODE_INSTALL_BIN_DIR   where the `t3` symlink goes (default: ~/.local/bin)
+#   T3CODE_INSTALL_BIN_DIR   where the `t3` command goes (default: ~/.local/bin)
 #   T3CODE_RELEASE_BASE_URL  mirror for releases/download (default: GitHub)
 #
 # The archive is unpacked into $T3CODE_HOME/runtime/versions/<version>, the
@@ -20,6 +20,8 @@ set -eu
 repo="pingdotgg/t3code"
 base_url="${T3CODE_RELEASE_BASE_URL:-https://github.com/${repo}/releases/download}"
 t3_home="${T3CODE_HOME:-$HOME/.t3}"
+# A quoted value or a service file leaves `~` for us to expand, as the server does.
+case "$t3_home" in "~" | "~/"*) t3_home="$HOME${t3_home#"~"}" ;; esac
 case "$t3_home" in
   /*) ;;
   *)
@@ -190,17 +192,23 @@ if [ -z "$version" ]; then
     nightly | preview) tag_pattern="v\([0-9][^\"]*-${channel}\.[0-9]*\.[0-9]*\)" ;;
     *) fail "T3CODE_CHANNEL must be stable, nightly, or preview" ;;
   esac
+  # GitHub can return an entire release page on one line. Match fields in API order.
+  first_release_version() {
+    LC_ALL=C tr '{},' '\n\n\n' < "$tmp_index" |
+      LC_ALL=C sed -n "s/^[[:space:]]*\"tag_name\"[[:space:]]*:[[:space:]]*\"${tag_pattern}\"[[:space:]]*$/\1/p" |
+      head -n 1
+  }
   tmp_index="$(mktemp)"
   if [ "$channel" = stable ]; then
     # release.yml marks only plain stable releases latest. This is a github.com
     # page, so it is not cut off by a page of newer nightlies or the API quota.
     fetch "https://github.com/${repo}/releases/latest" "$tmp_index" application/json
-    version="$(sed -n "s/.*\"tag_name\": *\"${tag_pattern}\".*/\1/p" "$tmp_index" | head -n 1)"
+    version="$(first_release_version)"
   else
     page=1
     while [ -z "$version" ] && [ "$page" -le 10 ]; do
       fetch "https://api.github.com/repos/${repo}/releases?per_page=100&page=${page}" "$tmp_index"
-      version="$(sed -n "s/.*\"tag_name\": *\"${tag_pattern}\".*/\1/p" "$tmp_index" | head -n 1)"
+      version="$(first_release_version)"
       grep -q '"tag_name"' "$tmp_index" || break
       page=$((page + 1))
     done
@@ -221,12 +229,40 @@ case "$version" in
     ;;
 esac
 
+# True when release $1 (X.Y.Z) is newer than $2. macOS sort may lack -V.
+newer_release() (
+  IFS=.
+  set -- $1 $2
+  [ "$1" -eq "$4" ] || { [ "$1" -gt "$4" ]; exit; }
+  [ "$2" -eq "$5" ] || { [ "$2" -gt "$5" ]; exit; }
+  [ "$3" -gt "$6" ]
+)
+# An older t3 cannot open a database the desktop app's newer build has migrated, so the default
+# run keeps the app's t3 command. A chosen version or channel still replaces it.
+if [ -z "${T3CODE_VERSION:-}${T3CODE_CHANNEL:-}" ] &&
+  [ "$(readlink "${bin_dir}/t3" 2>/dev/null || true)" = "${t3_home}/bin/t3" ]; then
+  # Under `curl | sh` stdin is this script, so the launcher must not read it.
+  desktop_version="$(NO_COLOR=1 "${bin_dir}/t3" --version </dev/null 2>/dev/null | sed -n 's/^t3 v\([0-9].*\)$/\1/p')"
+  desktop_release="$(printf '%s\n' "$desktop_version" | sed -n 's/^\([0-9]\{1,\}\.[0-9]\{1,\}\.[0-9]\{1,\}\)\(-.*\)\{0,1\}$/\1/p')"
+  # The default channel only finds plain X.Y.Z, which is newer than its own prereleases.
+  if [ -n "$desktop_release" ] && newer_release "$desktop_release" "$version"; then
+    if "$interactive"; then printf '\r\033[2K' >&2; fi
+    printf '  Kept the t3 command from your desktop app: it runs %s, newer than %s.\n  To replace it anyway, set T3CODE_CHANNEL=stable and run this again.\n\n' "$desktop_version" "$version" >&2
+    case ":${PATH}:" in
+      *":${bin_dir}:"* | *":${bin_dir}/:"*) ;;
+      *) printf '  %s is not on your PATH yet. Add it in the desktop app under Settings > About > t3 command.\n\n' "$bin_dir" ;;
+    esac
+    exit 0
+  fi
+fi
+
 stem="t3-${version}-${platform}-${arch}"
 archive="${stem}.tar.gz"
 versions_dir="${t3_home}/runtime/versions"
 target_dir="${versions_dir}/${version}"
 
-if [ -f "${target_dir}/.install-complete" ] && [ "$(cat "${target_dir}/.install-complete")" = "$version" ]; then
+if [ -f "${target_dir}/t3" ] && [ -x "${target_dir}/t3" ] &&
+  [ -f "${target_dir}/.install-complete" ] && [ "$(cat "${target_dir}/.install-complete")" = "$version" ]; then
   step "Version ${version} is already downloaded."
 else
   mkdir -p "$versions_dir"
@@ -248,7 +284,7 @@ else
   fi
   expected="$(grep " \*\{0,1\}${archive}\$" "${staging}/SHA256SUMS" | cut -d' ' -f1)"
   [ -n "$expected" ] || fail "t3 ${version} has no release archive for ${platform}-${arch}"
-  download "${base_url}/v${version}/${archive}" "${staging}/${archive}"
+  download "${base_url}/v${version}/${archive}" "${staging}/${archive}" || fail "could not download ${archive}"
 
   step "Verifying the download..."
   actual="$(checksum "${staging}/${archive}")"
@@ -262,13 +298,38 @@ else
 
   rm -rf "$target_dir"
   mv "$staging" "$target_dir"
+  # When a concurrent install published first, mv moved this copy inside it; keep only theirs.
+  rm -rf "${target_dir}/${staging##*/}"
   trap - EXIT
 fi
 
 step "Setting up the t3 command..."
 mkdir -p "$bin_dir"
-# Replace only this home's own t3 links: into its versions, or the desktop app's launcher.
-# Anything that is not a symlink (a script, a copied binary) belongs to someone else.
+# Exec by absolute path: through a symlink, argv0 is the link, and the Cursor SDK looks for its
+# helpers beside it. t3 update and t3 install write the same script.
+nl='
+'
+launcher_head="#!/bin/sh${nl}exec '"
+launcher_tail="' \"\$@\"${nl}"
+# The x keeps a trailing newline in the path through command substitution.
+launcher_script() {
+  quoted="$(printf '%sx' "$1" | sed "s/'/'\\\\''/g")"
+  printf '%s%s%s' "$launcher_head" "${quoted%x}" "$launcher_tail"
+}
+# The executable an unedited launcher script at $1 runs; a user's own wrapper prints nothing.
+script_t3() {
+  [ -f "$1" ] && [ ! -L "$1" ] && [ "$(wc -c < "$1")" -le 4096 ] || return 0
+  contents="$(cat "$1"; printf x)"
+  contents="${contents%x}"
+  case "$contents" in "$launcher_head"*"$launcher_tail") ;; *) return 0 ;; esac
+  quoted="${contents#"$launcher_head"}"
+  unquoted="$(printf '%sx' "${quoted%"$launcher_tail"}" | sed "s/'\\\\''/'/g")"
+  unquoted="${unquoted%x}"
+  [ -n "$unquoted" ] && [ "$(launcher_script "$unquoted"; printf x)" = "${contents}x" ] && printf '%s' "$unquoted"
+  return 0
+}
+# Replace only this home's own t3 launchers: into its versions, or the desktop app's launcher.
+# Anything else (a user's script, a copied binary) belongs to someone else.
 # Exactly <versions>/<version>/t3 ($1 under $2), never another program inside a version.
 version_t3() {
   case "$1" in "$2"/*) ;; *) return 1 ;; esac
@@ -278,13 +339,17 @@ slot_empty=true
 if [ -e "${bin_dir}/t3" ] || [ -L "${bin_dir}/t3" ]; then
   slot_empty=false
   owned=false
+  real_versions_dir="$(CDPATH='' cd -P -- "$versions_dir" && pwd)"
   if [ -L "${bin_dir}/t3" ]; then
     existing="$(readlink "${bin_dir}/t3" 2>/dev/null || true)"
     case "$existing" in /*) ;; *) existing="${bin_dir}/${existing}" ;; esac
-    real_versions_dir="$(CDPATH='' cd -P -- "$versions_dir" && pwd)"
-    # Through a symlinked T3 home the link text names the alias; resolve its folder to compare.
+  else
+    existing="$(script_t3 "${bin_dir}/t3")"
+  fi
+  if [ -n "$existing" ]; then
+    # Through a symlinked T3 home the path names the alias; resolve its folder to compare.
     existing_dir="$(CDPATH='' cd -P -- "$(dirname -- "$existing")" 2>/dev/null && pwd || true)"
-    # The text alone counts only without . or .. segments (a pruned version leaves a dangling link).
+    # The text alone counts only without . or .. segments (a pruned version leaves a dangling path).
     case "$existing" in
       */./* | */../* | */. | */..) ;;
       *)
@@ -298,13 +363,22 @@ if [ -e "${bin_dir}/t3" ] || [ -L "${bin_dir}/t3" ]; then
   fi
   "$owned" || fail "another t3 is already at ${bin_dir}/t3. Remove it and run this again, or run ${target_dir}/t3 directly."
 fi
-# An empty spot is linked without -f, so a file that appears after the check above is kept.
+launcher_tmp="$(mktemp "${bin_dir}/.t3.XXXXXX")"
+trap 'rm -f "$launcher_tmp"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+launcher_script "${target_dir}/t3" > "$launcher_tmp"
+chmod 755 "$launcher_tmp"
+# An empty spot is hard-linked without -f, so a file that appears after the check above is kept.
 if "$slot_empty"; then
-  ln -s "${target_dir}/t3" "${bin_dir}/t3" || fail "could not link ${bin_dir}/t3; something else was created there."
+  ln "$launcher_tmp" "${bin_dir}/t3" || fail "could not write ${bin_dir}/t3; something else was created there."
 else
   # Known race, accepted: a file written here after the ownership check above is overwritten.
-  ln -sfn "${target_dir}/t3" "${bin_dir}/t3"
+  # mv replaces a legacy symlink rather than writing through it.
+  mv -f "$launcher_tmp" "${bin_dir}/t3"
 fi
+rm -f "$launcher_tmp"
+trap - EXIT
 # Pruning keeps what this launcher points at; a background service cannot see bin_dir otherwise.
 launcher="$(CDPATH='' cd -P -- "$bin_dir" && pwd)/t3"
 launchers="${t3_home}/runtime/launchers"
@@ -348,7 +422,8 @@ fi
 first_t3="$(command -v t3 2>/dev/null | tr -s / || true)"
 case "$first_t3" in "" | "${bin_dir}/t3") first_t3= ;; esac
 if [ -n "$first_t3" ]; then
-  printf '  Another t3 at %s runs first, so run %s%s/t3%s to use this one.\n\n' "$first_t3" "$bold" "$bin_dir" "$reset"
+  shown="$(printf '%sx' "${bin_dir}/t3" | sed "s/'/'\\\\''/g")"
+  printf "  Another t3 at %s runs first, so run %s'%s'%s to use this one.\\n\\n" "$first_t3" "$bold" "${shown%x}" "$reset"
 else
   case ":${PATH}:" in
     *":${bin_dir}:"* | *":${bin_dir}/:"*) printf '  Run %st3%s to use T3 Code here, or %st3 up%s to use it from your other devices.\n\n' "$bold" "$reset" "$bold" "$reset" ;;

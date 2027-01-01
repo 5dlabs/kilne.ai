@@ -15,7 +15,8 @@ mkdir -p "$artifacts"
 
 vp run --filter @t3tools/desktop ensure:electron
 if [ "$skip_typecheck" -eq 0 ]; then
-  vpr typecheck
+  vp run --filter @t3tools/marketing typecheck
+  effect-tsgo vp check --no-fmt --no-lint
 fi
 vp run build:desktop
 node apps/desktop/scripts/verify-preload-bundle.mjs

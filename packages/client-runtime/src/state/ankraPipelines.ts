@@ -1,13 +1,14 @@
 import {
   type AnkraRepository,
-  type EnvironmentId,
-  type RepositoryIdentity,
-  WS_METHODS,
   normalizeAnkraPipelineStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ankraPipeline";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type RepositoryIdentity } from "@t3tools/contracts/environment";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { parseGitHubSlugFromRemoteUrl } from "@t3tools/shared/ankraPipeline";
 import * as Effect from "effect/Effect";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
@@ -100,14 +101,12 @@ export function createAnkraPipelineEnvironmentAtoms<R, E>(
       label: "environment-data:ankra:list-repositories",
       tag: WS_METHODS.ankraListRepositories,
       staleTimeMs: 15_000,
-      revalidateOnRemount: true,
       refreshTrigger: ({ environmentId }) => environmentRevisionById(environmentId),
     }),
     listRuns: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:ankra:list-runs",
       tag: WS_METHODS.ankraListRuns,
       staleTimeMs: 5_000,
-      revalidateOnRemount: true,
       refreshTrigger: ({ environmentId, input }) =>
         repoRevisionByKey(repoRevisionKey(environmentId, input.repositoryId)),
     }),
@@ -115,7 +114,6 @@ export function createAnkraPipelineEnvironmentAtoms<R, E>(
       label: "environment-data:ankra:get-run",
       tag: WS_METHODS.ankraGetRun,
       staleTimeMs: 3_000,
-      revalidateOnRemount: true,
       refreshTrigger: ({ environmentId, input }) =>
         repoRevisionByKey(repoRevisionKey(environmentId, input.repositoryId)),
     }),
@@ -123,7 +121,6 @@ export function createAnkraPipelineEnvironmentAtoms<R, E>(
       label: "environment-data:ankra:get-step-logs",
       tag: WS_METHODS.ankraGetStepLogs,
       staleTimeMs: 2_000,
-      revalidateOnRemount: true,
       refreshTrigger: ({ environmentId, input }) =>
         repoRevisionByKey(repoRevisionKey(environmentId, input.repositoryId)),
     }),
@@ -131,7 +128,6 @@ export function createAnkraPipelineEnvironmentAtoms<R, E>(
       label: "environment-data:ankra:get-run-extras",
       tag: WS_METHODS.ankraGetRunExtras,
       staleTimeMs: 10_000,
-      revalidateOnRemount: true,
       refreshTrigger: ({ environmentId, input }) =>
         repoRevisionByKey(repoRevisionKey(environmentId, input.repositoryId)),
     }),
@@ -139,7 +135,6 @@ export function createAnkraPipelineEnvironmentAtoms<R, E>(
       label: "environment-data:ankra:list-authority-requests",
       tag: WS_METHODS.ankraListAuthorityRequests,
       staleTimeMs: 10_000,
-      revalidateOnRemount: true,
       refreshTrigger: ({ environmentId }) => environmentRevisionById(environmentId),
     }),
     dispatchRun: createEnvironmentRpcCommand(runtime, {
@@ -164,7 +159,6 @@ export function createAnkraPipelineEnvironmentAtoms<R, E>(
       label: "environment-data:ankra:get-merge-train",
       tag: WS_METHODS.ankraGetMergeTrain,
       staleTimeMs: 3_000,
-      revalidateOnRemount: true,
       refreshTrigger: ({ environmentId, input }) =>
         repoRevisionByKey(repoRevisionKey(environmentId, input.repositoryId)),
     }),

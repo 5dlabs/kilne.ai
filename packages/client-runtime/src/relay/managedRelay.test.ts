@@ -1,4 +1,5 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { relayRequestFailureDetail } from "./errorPresentation.ts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   RelayEnvironmentConnectScope,
   RelayEnvironmentStatusScope,
@@ -7,8 +8,6 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-
-import { RELAY_GATEWAY_TIMEOUT_MESSAGE, relayRequestFailureDetail } from "./errorPresentation.ts";
 import * as ManagedRelay from "./managedRelay.ts";
 import * as RpcHttp from "../rpc/http.ts";
 
@@ -415,7 +414,9 @@ describe("ManagedRelayClient", () => {
       });
       expect(
         error._tag === "ManagedRelayRequestFailedError" ? relayRequestFailureDetail(error) : null,
-      ).toBe(RELAY_GATEWAY_TIMEOUT_MESSAGE);
+      ).toBe(
+        "Relay timed out before it finished the request (HTTP 504). Try again in a few minutes. If it keeps failing, copy the trace ID when you report it.",
+      );
     }).pipe(Effect.provide(layerManagedRelayTest(fetchFn)));
   });
 

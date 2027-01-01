@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
+import { useGT } from "gt-react";
 import { useRef } from "react";
 
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
@@ -47,6 +48,7 @@ export function ComposerVoiceConversationButton(props: {
   readonly ensureRealtimeThread?: (() => Promise<EnsureRealtimeThreadResult>) | undefined;
 }) {
   const { environmentId } = props;
+  const gt = useGT();
   const navigate = useNavigate();
   const startingRef = useRef(false);
   const supported = useAtomValue(
@@ -181,7 +183,7 @@ export function ComposerVoiceConversationButton(props: {
                   selectSuperbotTask({
                     environmentId,
                     threadId: launchContextThread.id,
-                    title: launchContextThread.title.trim() || "Untitled thread",
+                    title: launchContextThread.title.trim() || gt`Untitled thread`,
                   });
                 }
               }

@@ -1,3 +1,4 @@
+import { T, useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import Animated, {
@@ -121,6 +122,7 @@ export interface SuperbotCenterpieceProps {
  */
 export function SuperbotCenterpiece(props: SuperbotCenterpieceProps) {
   const { appearance, onChangeAppearance, phase, onInterrupt, compact = false } = props;
+  const gt = useGT();
   const reducedMotion = useReducedMotion();
   const [menuOpen, setMenuOpen] = useState(false);
   const [gearDimmed, setGearDimmed] = useState(false);
@@ -180,9 +182,13 @@ export function SuperbotCenterpiece(props: SuperbotCenterpieceProps) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={
-          canInterrupt ? `Kilne ${appearance}. Speaking. Tap to interrupt` : `Kilne ${appearance}`
+          canInterrupt
+            ? gt`${{ product: "Kilne" }} ${{ appearance }}. Speaking. Tap to interrupt`
+            : gt`${{ product: "Kilne" }} ${{ appearance }}`
         }
-        accessibilityHint={canInterrupt ? "Stops Kilne's current spoken reply" : undefined}
+        accessibilityHint={
+          canInterrupt ? gt`Stops ${{ product: "Kilne" }}'s current spoken reply` : undefined
+        }
         onPress={() => {
           if (menuOpen) {
             setMenuOpen(false);
@@ -215,8 +221,8 @@ export function SuperbotCenterpiece(props: SuperbotCenterpieceProps) {
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Kilne appearance"
-          accessibilityHint="Switch between Orb and Mascot appearance"
+          accessibilityLabel={gt`${{ product: "Kilne" }} appearance`}
+          accessibilityHint={gt`Switch between Orb and Mascot appearance`}
           accessibilityState={{ expanded: menuOpen }}
           onPress={() => {
             setGearDimmed(false);
@@ -240,7 +246,7 @@ export function SuperbotCenterpiece(props: SuperbotCenterpieceProps) {
 
         {menuOpen ? (
           <View
-            accessibilityLabel="Appearance options"
+            accessibilityLabel={gt`Appearance options`}
             style={{
               marginTop: 8,
               minWidth: 168,
@@ -265,12 +271,12 @@ export function SuperbotCenterpiece(props: SuperbotCenterpieceProps) {
               }}
               className="font-t3-medium"
             >
-              Appearance
+              <T>Appearance</T>
             </Text>
             {(
               [
-                { id: "orb", label: "Orb" },
-                { id: "mascot", label: "Mascot" },
+                { id: "orb", label: gt`Orb` },
+                { id: "mascot", label: gt`Mascot` },
               ] as const
             ).map((option) => {
               const selected = appearance === option.id;
@@ -278,7 +284,7 @@ export function SuperbotCenterpiece(props: SuperbotCenterpieceProps) {
                 <Pressable
                   key={option.id}
                   accessibilityRole="radio"
-                  accessibilityLabel={`Use ${option.label} appearance`}
+                  accessibilityLabel={gt`Use ${{ label: option.label }} appearance`}
                   accessibilityState={{ checked: selected }}
                   onPress={() => {
                     onChangeAppearance(option.id);

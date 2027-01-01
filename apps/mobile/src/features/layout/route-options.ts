@@ -150,14 +150,25 @@ export function immersiveRoute(
   options: {
     readonly hideSystemBars?: boolean;
     readonly orientation?: AppScreenOptions["orientation"];
+    /**
+     * Like Safari, the Duo puts its status in a top bar instead of a vertical rail, so the page
+     * spans the full width. Where the rail stays, the screen spans it and insets its content.
+     */
+    readonly fullWidth?: boolean;
+    /** Keep the side rail and let the screen apply its own safe area. */
+    readonly spansRail?: boolean;
   } = {},
 ) {
   return {
     presentation: "fullScreenModal",
     headerShown: false,
     gestureEnabled: false,
+    ...(options.fullWidth ? { sheetPrefersHorizontalBars: true } : undefined),
+    ...(options.fullWidth || options.spansRail
+      ? { nativeContentInsetHorizontally: false }
+      : undefined),
     ...(options.hideSystemBars
-      ? { autoHideHomeIndicator: true, navigationBarHidden: true }
+      ? { autoHideHomeIndicator: true, navigationBarHidden: true, statusBarHidden: true }
       : undefined),
     ...(options.orientation ? { orientation: options.orientation } : undefined),
   } satisfies AppScreenOptions;

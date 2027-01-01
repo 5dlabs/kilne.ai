@@ -13,4 +13,6 @@ vp run --filter @t3tools/desktop ensure:electron
 vp run knip:check
 vp run --filter @t3tools/source-control-github generate --check
 vp run --filter t3 generate --check
-vp check
+vp run --filter @t3tools/issue-tracker-linear generate --check
+vp run i18n:check
+vpr check

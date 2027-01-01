@@ -1,6 +1,9 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import * as Connectivity from "./connectivity.ts";
+import * as ConnectionWakeups from "./wakeups.ts";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -10,8 +13,6 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
-import * as RpcSession from "../rpc/session.ts";
 import { BearerConnectionProfile, type ConnectionCatalogEntry } from "./catalog.ts";
 import * as ConnectionDriver from "./driver.ts";
 import {
@@ -20,7 +21,6 @@ import {
   SshConnectionTarget,
   type PreparedConnection,
 } from "./model.ts";
-import * as ConnectionResolver from "./resolver.ts";
 import { connectionRouteId } from "./routes.ts";
 
 const sshTarget = (connectionId: string) =>
@@ -49,27 +49,36 @@ describe("ConnectionDriver", () => {
   it.effect("reports preparing before each route it prepares", () =>
     Effect.gen(function* () {
       const stages = yield* Ref.make<ReadonlyArray<string>>([]);
-      const driver = yield* ConnectionDriver.make.pipe(
+      const driver = yield* ConnectionDriver.makeWith({
+        resolver: {
+          prepare: (entry) =>
+            Effect.succeed({
+              environmentId: entry.target.environmentId,
+              label: entry.target.label,
+              httpBaseUrl: "http://127.0.0.1:1",
+              socketUrl: "ws://127.0.0.1:1/ws",
+              httpAuthorization: null,
+              target: entry.target,
+            } satisfies PreparedConnection),
+        },
+        sessions: {
+          connect: () =>
+            Effect.fail(
+              new ConnectionTransientError({ reason: "transport", detail: "Socket closed." }),
+            ),
+        },
+        remote: {
+          rememberCheckedDescriptor: () => Effect.die("SSH routes should not check descriptors"),
+          renewDpopBeforeExpiry: () => Effect.die("Unexpected DPoP renewal"),
+        },
+      }).pipe(
         Effect.provide(
           Layer.mergeAll(
-            Layer.mock(ConnectionResolver.ConnectionResolver)({
-              prepare: (entry) =>
-                Effect.succeed({
-                  environmentId: entry.target.environmentId,
-                  label: entry.target.label,
-                  httpBaseUrl: "http://127.0.0.1:1",
-                  socketUrl: "ws://127.0.0.1:1/ws",
-                  httpAuthorization: null,
-                  target: entry.target,
-                } satisfies PreparedConnection),
+            Layer.succeed(Connectivity.Connectivity, {
+              status: Effect.succeed("online" as const),
+              changes: Stream.never,
             }),
-            Layer.mock(RpcSession.RpcSessionFactory)({
-              connect: () =>
-                Effect.fail(
-                  new ConnectionTransientError({ reason: "transport", detail: "Socket closed." }),
-                ),
-            }),
-            Layer.mock(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization)({}),
+            Layer.succeed(ConnectionWakeups.ConnectionWakeups, { changes: Stream.never }),
             // SSH routes have no HTTP check, so the driver never sends a request.
             FetchHttpClient.layer,
           ),
@@ -135,21 +144,29 @@ describe("ConnectionDriver", () => {
         ),
       };
       const attempted: string[] = [];
-      const driver = yield* ConnectionDriver.make.pipe(
+      const driver = yield* ConnectionDriver.makeWith({
+        resolver: {
+          prepare: (entry) =>
+            Effect.suspend(() => {
+              attempted.push(connectionRouteId(entry.target));
+              return Effect.fail(
+                new ConnectionTransientError({ reason: "transport", detail: "offline" }),
+              );
+            }),
+        },
+        sessions: { connect: () => Effect.die("Attempted to open an unprepared connection") },
+        remote: {
+          rememberCheckedDescriptor: () => Effect.void,
+          renewDpopBeforeExpiry: () => Effect.die("Unexpected DPoP renewal"),
+        },
+      }).pipe(
         Effect.provide(
           Layer.mergeAll(
-            Layer.mock(ConnectionResolver.ConnectionResolver)({
-              prepare: (entry) => {
-                attempted.push(connectionRouteId(entry.target));
-                return Effect.fail(
-                  new ConnectionTransientError({ reason: "transport", detail: "offline" }),
-                );
-              },
+            Layer.succeed(Connectivity.Connectivity, {
+              status: Effect.succeed("online" as const),
+              changes: Stream.never,
             }),
-            Layer.mock(RpcSession.RpcSessionFactory)({}),
-            Layer.mock(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization)({
-              rememberCheckedDescriptor: () => Effect.void,
-            }),
+            Layer.succeed(ConnectionWakeups.ConnectionWakeups, { changes: Stream.never }),
             Layer.succeed(
               HttpClient.HttpClient,
               HttpClient.make((request) =>

@@ -120,8 +120,9 @@ function liveThreadIdsForEnvironment<
 }
 
 /**
- * Resolves the effective `ProjectId` scope for Superbot thread lookup, preferring a live
- * per-project Superbot thread, then a live legacy global thread, then the first live project thread.
+ * Resolves the effective `ProjectId` scope for Superbot thread lookup on an environment:
+ * prefers a live per-project Superbot thread, falls back to a live legacy global thread,
+ * and otherwise returns the requested `projectId` (or first live per-project thread when null).
  */
 export function resolveScopedSuperbotProjectId<
   T extends Pick<SuperbotWorkspaceThread, "environmentId" | "id" | "archivedAt" | "deletedAt">,

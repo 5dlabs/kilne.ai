@@ -7,13 +7,13 @@ import {
   matchAnkraRepositoryToProject,
 } from "@t3tools/client-runtime/state/ankra-pipelines";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   type AnkraMergeTrainEntry,
   type AnkraPipelineRunSummary,
   type AnkraRepository,
-  EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ankraPipeline";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ankraPortalRepoUrl, normalizeAnkraStepTone } from "@t3tools/shared/ankraPipeline";
 import {
   AlertTriangleIcon,
@@ -29,11 +29,13 @@ import {
   SquareIcon,
   WorkflowIcon,
 } from "lucide-react";
+import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
 import { isElectron } from "~/env";
-import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import { namedClipboardTarget, writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import { m as resolveMessage } from "~/i18n/messages";
 import {
   LAST_USED_PROJECT_STORAGE_KEY,
   lastUsedProjectKeySchema,
@@ -98,23 +100,26 @@ const TRIGGER_OPTIONS = [
 ] as const;
 const STATUS_OPTIONS = ["all", "queued", "running", "concluded"] as const;
 
-const DETAIL_TABS: ReadonlyArray<{ readonly id: AnkraPipelineTab; readonly label: string }> = [
-  { id: "summary", label: "Summary" },
-  { id: "logs", label: "Jobs & Logs" },
-  { id: "artifacts", label: "Artifacts" },
-  { id: "tests", label: "Tests" },
-  { id: "findings", label: "Findings" },
-];
+const DETAIL_TABS: ReadonlyArray<{ readonly id: AnkraPipelineTab; readonly label: string | Msg }> =
+  [
+    { id: "summary", label: msg("Summary") },
+    { id: "logs", label: msg("Jobs & Logs") },
+    { id: "artifacts", label: msg("Artifacts") },
+    { id: "tests", label: msg("Tests") },
+    { id: "findings", label: msg("Findings") },
+  ];
 
 function commandErrorMessage(result: Parameters<typeof squashAtomCommandFailure>[0]): string {
   const error = squashAtomCommandFailure(result);
   if (error instanceof Error && error.message.trim().length > 0) {
     return error.message;
   }
-  return "Pipeline action failed.";
+  return resolveMessage(msg("Pipeline action failed."));
 }
 
 export function PipelinesPage() {
+  const gt = useGT();
+  const m = useMessages();
   const rawSearch = useSearch({ strict: false }) as Record<string, unknown>;
   const search = validateAnkraPipelineSearch(rawSearch);
   const navigate = useNavigate();
@@ -375,7 +380,7 @@ export function PipelinesPage() {
     readonly reason?: string;
   }) => {
     if (!selectedEnvironmentId) {
-      return { ok: false as const, error: "No connected environment selected." };
+      return { ok: false as const, error: gt`No connected environment selected.` };
     }
     const result = await runDispatch({
       environmentId: selectedEnvironmentId,
@@ -389,12 +394,12 @@ export function PipelinesPage() {
       });
       toastManager.add({
         type: "success",
-        title: `Dispatched run #${result.value.runNumber}`,
+        title: gt`Dispatched run #${{ runNumber: result.value.runNumber }}`,
       });
       return { ok: true as const, run: result.value };
     }
     const causeError =
-      result._tag === "Failure" ? commandErrorMessage(result) : "Failed to dispatch workflow.";
+      result._tag === "Failure" ? commandErrorMessage(result) : gt`Failed to dispatch workflow.`;
     return { ok: false as const, error: causeError };
   };
 
@@ -417,13 +422,13 @@ export function PipelinesPage() {
       toastManager.add({
         type: "success",
         title: failedOnly
-          ? `Rerunning failed steps (#${result.value.runNumber})`
-          : `Rerunning all steps (#${result.value.runNumber})`,
+          ? gt`Rerunning failed steps (#${{ runNumber: result.value.runNumber }})`
+          : gt`Rerunning all steps (#${{ runNumber: result.value.runNumber }})`,
       });
     } else if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: "Could not rerun the pipeline",
+        title: gt`Could not rerun the pipeline`,
         description: commandErrorMessage(result),
       });
     }
@@ -445,19 +450,19 @@ export function PipelinesPage() {
     if (AsyncResult.isSuccess(result)) {
       toastManager.add({
         type: "info",
-        title: `Cancelled run #${selectedRunSummary.runNumber}`,
+        title: gt`Cancelled run #${{ runNumber: selectedRunSummary.runNumber }}`,
       });
     } else if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: "Could not cancel the run",
+        title: gt`Could not cancel the run`,
         description: commandErrorMessage(result),
       });
     }
   };
 
   const handleAddToTrain = async (input: AddToMergeTrainInput): Promise<string | null> => {
-    if (!selectedEnvironmentId || !selectedRepo) return "No connected environment selected.";
+    if (!selectedEnvironmentId || !selectedRepo) return gt`No connected environment selected.`;
     const result = await runAddToTrain({
       environmentId: selectedEnvironmentId,
       input: { repositoryId: selectedRepo.id, ...input },
@@ -534,28 +539,31 @@ export function PipelinesPage() {
         writeHandoffToComposer(session.draftId, { prompt });
         toastManager.add({
           type: "success",
-          title: "Failure details added to composer",
-          description: `Opened a draft thread in ${matchedProject.title}.`,
+          title: gt`Failure details added to composer`,
+          description: gt`Opened a draft thread in ${{ projectTitle: matchedProject.title }}.`,
         });
         return;
       }
     }
 
-    const copied = await writeTextToClipboard(prompt, "pipeline failure prompt").catch(() => false);
+    const copied = await writeTextToClipboard(
+      prompt,
+      namedClipboardTarget("pipeline failure prompt"),
+    ).catch(() => false);
     toastManager.add({
       type: copied ? "success" : "error",
-      title: copied ? "Copied failure summary" : "Could not open a Kiln thread",
+      title: copied ? gt`Copied failure summary` : gt`Could not open a Kiln thread`,
       description: copied
-        ? "No matching project thread could be opened, so the prompt was copied to your clipboard."
-        : "Open a project in Kiln or copy the step logs manually.",
+        ? gt`No matching project thread could be opened, so the prompt was copied to your clipboard.`
+        : gt`Open a project in Kiln or copy the step logs manually.`,
     });
   };
 
   const handleCopyApproveCommand = (command: string) => {
-    void writeTextToClipboard(command, "Ankra approve command").then((ok) => {
+    void writeTextToClipboard(command, namedClipboardTarget("Ankra approve command")).then((ok) => {
       if (!ok) return;
       setCopiedCommand(true);
-      toastManager.add({ type: "success", title: "Copied approve command" });
+      toastManager.add({ type: "success", title: gt`Copied approve command` });
       window.setTimeout(() => setCopiedCommand(false), 2_000);
     });
   };
@@ -599,11 +607,13 @@ export function PipelinesPage() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
         <WorkspacePageHeader electron={isElectron} className="border-b border-border">
           <div className="flex min-w-0 flex-1 items-center gap-3">
-            <WorkspaceBreadcrumb ariaLabel="Pipelines breadcrumb" className="min-w-0">
+            <WorkspaceBreadcrumb ariaLabel={gt`Pipelines breadcrumb`} className="min-w-0">
               <WorkspaceBreadcrumbItem>
                 <span className="inline-flex items-center gap-1.5">
                   <WorkflowIcon className="size-4 text-muted-foreground" />
-                  <span>Pipelines</span>
+                  <span>
+                    <T>Pipelines</T>
+                  </span>
                 </span>
               </WorkspaceBreadcrumbItem>
 
@@ -624,7 +634,7 @@ export function PipelinesPage() {
                       }}
                     >
                       <SelectTrigger
-                        aria-label="Pipeline environment"
+                        aria-label={gt`Pipeline environment`}
                         size="compact"
                         variant="ghost"
                         className="w-auto min-w-0"
@@ -662,7 +672,7 @@ export function PipelinesPage() {
                       }}
                     >
                       <SelectTrigger
-                        aria-label="Ankra repository"
+                        aria-label={gt`Ankra repository`}
                         size="compact"
                         variant="ghost"
                         className="w-auto min-w-0"
@@ -696,7 +706,7 @@ export function PipelinesPage() {
                 ) : null}
                 {selectedRepo.mergeTrainEnabled ? (
                   <Badge variant="info" size="sm">
-                    Merge train
+                    <T>Merge train</T>
                   </Badge>
                 ) : null}
               </div>
@@ -712,11 +722,15 @@ export function PipelinesPage() {
                   data-ankra-polling-indicator=""
                   onClick={() => setLivePollingEnabled((enabled) => !enabled)}
                 >
-                  {livePollingEnabled
-                    ? anyRunActive
-                      ? "Live · 3s"
-                      : "Auto · 30s"
-                    : "Polling paused"}
+                  {livePollingEnabled ? (
+                    anyRunActive ? (
+                      <T>Live · 3s</T>
+                    ) : (
+                      <T>Auto · 30s</T>
+                    )
+                  ) : (
+                    <T>Polling paused</T>
+                  )}
                 </Button>
               ) : null}
 
@@ -724,7 +738,7 @@ export function PipelinesPage() {
                 type="button"
                 size="icon-sm"
                 variant="ghost"
-                aria-label="Refresh pipelines"
+                aria-label={gt`Refresh pipelines`}
                 disabled={!selectedEnvironmentId}
                 onClick={refreshAll}
               >
@@ -741,7 +755,7 @@ export function PipelinesPage() {
                     onClick={() => setDispatchOpen(true)}
                   >
                     <PlayIcon />
-                    Dispatch workflow
+                    <T>Dispatch workflow</T>
                   </Button>
                   <Button
                     type="button"
@@ -757,7 +771,7 @@ export function PipelinesPage() {
                       )
                     }
                   >
-                    Open in Ankra
+                    <T>Open in Ankra</T>
                     <ExternalLinkIcon />
                   </Button>
                 </>
@@ -768,7 +782,7 @@ export function PipelinesPage() {
 
         {selectedRepo && !showUnconfiguredState ? (
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
-            <div role="group" aria-label="Pipelines view" className="flex gap-1">
+            <div role="group" aria-label={gt`Pipelines view`} className="flex gap-1">
               <Button
                 type="button"
                 size="xs"
@@ -776,7 +790,7 @@ export function PipelinesPage() {
                 aria-pressed={!isTrainView}
                 onClick={() => updateSearch({ view: undefined })}
               >
-                Runs
+                <T>Runs</T>
               </Button>
               <Button
                 type="button"
@@ -785,7 +799,7 @@ export function PipelinesPage() {
                 aria-pressed={isTrainView}
                 onClick={() => updateSearch({ view: "train" })}
               >
-                Merge train
+                <T>Merge train</T>
               </Button>
             </div>
           </div>
@@ -797,8 +811,8 @@ export function PipelinesPage() {
               <Input
                 type="search"
                 size="compact"
-                aria-label="Filter runs by branch"
-                placeholder="Filter branch..."
+                aria-label={gt`Filter runs by branch`}
+                placeholder={gt`Filter branch...`}
                 value={search.branch ?? ""}
                 onChange={(event) =>
                   updateSearch({
@@ -820,15 +834,19 @@ export function PipelinesPage() {
                 })
               }
             >
-              <SelectTrigger aria-label="Filter by trigger" size="compact" className="w-36 min-w-0">
+              <SelectTrigger
+                aria-label={gt`Filter by trigger`}
+                size="compact"
+                className="w-36 min-w-0"
+              >
                 <SelectValue>
-                  {search.trigger ? `Trigger: ${search.trigger}` : "All triggers"}
+                  {search.trigger ? gt`Trigger: ${{ trigger: search.trigger }}` : gt`All triggers`}
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup align="start">
                 {TRIGGER_OPTIONS.map((option) => (
                   <SelectItem key={option} value={option}>
-                    {option === "all" ? "All triggers" : option}
+                    {option === "all" ? <T>All triggers</T> : option}
                   </SelectItem>
                 ))}
               </SelectPopup>
@@ -844,15 +862,19 @@ export function PipelinesPage() {
                 })
               }
             >
-              <SelectTrigger aria-label="Filter by status" size="compact" className="w-36 min-w-0">
+              <SelectTrigger
+                aria-label={gt`Filter by status`}
+                size="compact"
+                className="w-36 min-w-0"
+              >
                 <SelectValue>
-                  {search.status ? `Status: ${search.status}` : "All statuses"}
+                  {search.status ? gt`Status: ${{ status: search.status }}` : gt`All statuses`}
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup align="start">
                 {STATUS_OPTIONS.map((option) => (
                   <SelectItem key={option} value={option}>
-                    {option === "all" ? "All statuses" : option}
+                    {option === "all" ? <T>All statuses</T> : option}
                   </SelectItem>
                 ))}
               </SelectPopup>
@@ -862,7 +884,7 @@ export function PipelinesPage() {
 
         {selectedEnvironmentId === null ? (
           <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
-            Connect a T3 Code environment to inspect Ankra pipelines.
+            <T>Connect a T3 Code environment to inspect Ankra pipelines.</T>
           </div>
         ) : showUnconfiguredState ? (
           <div className="flex flex-1 items-center justify-center p-6">
@@ -872,11 +894,13 @@ export function PipelinesPage() {
               </div>
               <div className="space-y-1.5">
                 <h2 className="font-semibold text-base text-foreground">
-                  Configure Ankra Pipelines
+                  <T>Configure Ankra Pipelines</T>
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                  Add an Ankra API token in Settings to inspect pipeline runs, live DAG stages,
-                  logs, and authority approvals.
+                  <T>
+                    Add an Ankra API token in Settings to inspect pipeline runs, live DAG stages,
+                    logs, and authority approvals.
+                  </T>
                 </p>
               </div>
               <Button
@@ -884,18 +908,20 @@ export function PipelinesPage() {
                 onClick={() => void navigate({ to: "/settings/source-control" })}
               >
                 <SettingsIcon />
-                Configure Ankra Token in Settings
+                <T>Configure Ankra Token in Settings</T>
               </Button>
             </div>
           </div>
         ) : repositoriesQuery.error ? (
           <div className="p-6">
             <Alert variant="error">
-              <AlertTitle>Failed to load Ankra repositories</AlertTitle>
+              <AlertTitle>
+                <T>Failed to load Ankra repositories</T>
+              </AlertTitle>
               <AlertDescription>{repositoriesQuery.error}</AlertDescription>
               <AlertAction>
                 <Button type="button" size="xs" variant="outline" onClick={refreshAll}>
-                  Retry
+                  <T>Retry</T>
                 </Button>
               </AlertAction>
             </Alert>
@@ -911,7 +937,7 @@ export function PipelinesPage() {
           </div>
         ) : repositories.length === 0 ? (
           <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
-            No Ankra repositories found for this environment.
+            <T>No Ankra repositories found for this environment.</T>
           </div>
         ) : isTrainView && selectedRepo ? (
           <AnkraMergeTrainView
@@ -965,15 +991,22 @@ export function PipelinesPage() {
                 <Alert variant="warning" data-ankra-authority-banner="">
                   <AlertTriangleIcon />
                   <AlertTitle>
-                    Authority approval required
-                    {authorityBanner.definitionId ? ` · ${authorityBanner.definitionId}` : ""}
+                    {authorityBanner.definitionId ? (
+                      <T>
+                        Authority approval required · <Var>{authorityBanner.definitionId}</Var>
+                      </T>
+                    ) : (
+                      <T>Authority approval required</T>
+                    )}
                   </AlertTitle>
                   <AlertDescription>
                     <div className="space-y-2">
                       <p>{authorityBanner.reasonLabel}</p>
                       {authorityBanner.sections.length > 0 ? (
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-xs font-medium">Protected sections:</span>
+                          <span className="text-xs font-medium">
+                            <T>Protected sections:</T>
+                          </span>
                           {authorityBanner.sections.map((section) => (
                             <Badge key={section} variant="warning" size="sm">
                               {section}
@@ -996,7 +1029,7 @@ export function PipelinesPage() {
                             }
                           >
                             {copiedCommand ? <CheckIcon /> : <CopyIcon />}
-                            {copiedCommand ? "Copied" : "Copy command"}
+                            {copiedCommand ? <T>Copied</T> : <T>Copy command</T>}
                           </Button>
                           {authorityBanner.portalUrl ? (
                             <Button
@@ -1008,7 +1041,7 @@ export function PipelinesPage() {
                                 void openLink(authorityBanner.portalUrl)
                               }
                             >
-                              Open in Ankra Approvals
+                              <T>Open in Ankra Approvals</T>
                               <ExternalLinkIcon />
                             </Button>
                           ) : null}
@@ -1023,7 +1056,7 @@ export function PipelinesPage() {
                               authorityBanner.portalUrl && void openLink(authorityBanner.portalUrl)
                             }
                           >
-                            Open in Ankra Approvals
+                            <T>Open in Ankra Approvals</T>
                             <ExternalLinkIcon />
                           </Button>
                         </div>
@@ -1037,7 +1070,11 @@ export function PipelinesPage() {
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
               <aside className="flex max-h-64 shrink-0 flex-col border-b border-border md:max-h-none md:w-80 md:border-r md:border-b-0 lg:w-96">
                 <div className="flex items-center justify-between border-b border-border px-3 py-2 text-xs font-medium text-muted-foreground">
-                  <span>Runs ({runs.length})</span>
+                  <span>
+                    <T>
+                      Runs (<Var>{runs.length}</Var>)
+                    </T>
+                  </span>
                   {search.branch || search.trigger || search.status ? (
                     <button
                       type="button"
@@ -1050,7 +1087,7 @@ export function PipelinesPage() {
                         })
                       }
                     >
-                      Clear filters
+                      <T>Clear filters</T>
                     </button>
                   ) : null}
                 </div>
@@ -1070,7 +1107,7 @@ export function PipelinesPage() {
                     </div>
                   ) : runs.length === 0 ? (
                     <div className="p-6 text-center text-xs text-muted-foreground">
-                      No pipeline runs matched these filters.
+                      <T>No pipeline runs matched these filters.</T>
                     </div>
                   ) : (
                     <div className="divide-y divide-border" data-ankra-runs-list="">
@@ -1080,8 +1117,8 @@ export function PipelinesPage() {
                         const title =
                           run.displayTitle ??
                           (run.pullRequestNumber !== null
-                            ? `PR #${run.pullRequestNumber}`
-                            : `Run #${run.runNumber}`);
+                            ? gt`PR #${{ pullRequestNumber: run.pullRequestNumber }}`
+                            : gt`Run #${{ runNumber: run.runNumber }}`);
 
                         return (
                           <button
@@ -1118,7 +1155,9 @@ export function PipelinesPage() {
                                 </Badge>
                                 {run.pullRequestNumber !== null ? (
                                   <Badge variant="secondary" size="sm">
-                                    PR #{run.pullRequestNumber}
+                                    <T>
+                                      PR #<Var>{run.pullRequestNumber}</Var>
+                                    </T>
                                   </Badge>
                                 ) : null}
                                 <span className="truncate font-mono">
@@ -1148,8 +1187,8 @@ export function PipelinesPage() {
                   <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
                     {runDetailQuery.error ??
                       (runDetailQuery.isPending
-                        ? "Loading run..."
-                        : "Select a pipeline run to inspect its DAG stages, logs, and artifacts.")}
+                        ? gt`Loading run...`
+                        : gt`Select a pipeline run to inspect its DAG stages, logs, and artifacts.`)}
                   </div>
                 ) : (
                   <>
@@ -1189,9 +1228,17 @@ export function PipelinesPage() {
                               <GitCommitHorizontalIcon className="size-3.5" />
                               {selectedRunSummary.headSha.slice(0, 7)}
                             </span>
-                            <span>Trigger: {selectedRunSummary.trigger}</span>
+                            <span>
+                              <T>
+                                Trigger: <Var>{selectedRunSummary.trigger}</Var>
+                              </T>
+                            </span>
                             {selectedRunSummary.requestedBy ? (
-                              <span>By {selectedRunSummary.requestedBy}</span>
+                              <span>
+                                <T>
+                                  By <Var>{selectedRunSummary.requestedBy}</Var>
+                                </T>
+                              </span>
                             ) : null}
                             {formatStepDuration(
                               selectedRunSummary.startedAt,
@@ -1199,12 +1246,16 @@ export function PipelinesPage() {
                               nowMs,
                             ) ? (
                               <span className="tabular-nums">
-                                Duration:{" "}
-                                {formatStepDuration(
-                                  selectedRunSummary.startedAt,
-                                  selectedRunSummary.finishedAt,
-                                  nowMs,
-                                )}
+                                <T>
+                                  Duration:{" "}
+                                  <Var>
+                                    {formatStepDuration(
+                                      selectedRunSummary.startedAt,
+                                      selectedRunSummary.finishedAt,
+                                      nowMs,
+                                    )}
+                                  </Var>
+                                </T>
                               </span>
                             ) : null}
                           </div>
@@ -1224,7 +1275,7 @@ export function PipelinesPage() {
                             onClick={() => void handleRerun(true)}
                           >
                             <RotateCcwIcon />
-                            Rerun failed
+                            <T>Rerun failed</T>
                           </Button>
                           <Button
                             type="button"
@@ -1234,7 +1285,7 @@ export function PipelinesPage() {
                             onClick={() => void handleRerun(false)}
                           >
                             <RotateCcwIcon />
-                            Rerun all
+                            <T>Rerun all</T>
                           </Button>
                           {selectedRunActive ? (
                             <Button
@@ -1245,7 +1296,7 @@ export function PipelinesPage() {
                               onClick={() => void handleCancel()}
                             >
                               <SquareIcon />
-                              Cancel
+                              <T>Cancel</T>
                             </Button>
                           ) : null}
                           {canSendFailure ? (
@@ -1256,7 +1307,7 @@ export function PipelinesPage() {
                               onClick={() => void handleSendFailureToAgent()}
                             >
                               <BotIcon />
-                              Send failure to Kiln agent
+                              <T>Send failure to Kiln agent</T>
                             </Button>
                           ) : null}
                           <Button
@@ -1266,7 +1317,7 @@ export function PipelinesPage() {
                             onClick={() => void openLink(selectedRunSummary.portalUrl)}
                           >
                             <ExternalLinkIcon />
-                            Portal
+                            <T>Portal</T>
                           </Button>
                         </div>
                       </div>
@@ -1279,7 +1330,7 @@ export function PipelinesPage() {
 
                       <div
                         role="tablist"
-                        aria-label="Pipeline run views"
+                        aria-label={gt`Pipeline run views`}
                         className="flex flex-wrap gap-1"
                       >
                         {DETAIL_TABS.map((tab) => {
@@ -1306,7 +1357,7 @@ export function PipelinesPage() {
                                   : "text-muted-foreground hover:bg-accent/40 hover:text-foreground",
                               )}
                             >
-                              <span>{tab.label}</span>
+                              <span>{m(tab.label)}</span>
                               {count !== undefined && count > 0 ? (
                                 <Badge variant="secondary" size="sm">
                                   {count}
@@ -1338,7 +1389,9 @@ export function PipelinesPage() {
                           {activeTab === "summary" ? (
                             runDetailQuery.error ? (
                               <Alert variant="error">
-                                <AlertTitle>Failed to load run details</AlertTitle>
+                                <AlertTitle>
+                                  <T>Failed to load run details</T>
+                                </AlertTitle>
                                 <AlertDescription>{runDetailQuery.error}</AlertDescription>
                                 <AlertAction>
                                   <Button
@@ -1347,7 +1400,7 @@ export function PipelinesPage() {
                                     variant="outline"
                                     onClick={() => runDetailQuery.refresh()}
                                   >
-                                    Retry
+                                    <T>Retry</T>
                                   </Button>
                                 </AlertAction>
                               </Alert>

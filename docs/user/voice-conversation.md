@@ -43,7 +43,7 @@ browser's echo cancellation does not always catch it.
 
 Choose **File → Super Bot**, or **Open Super Bot** at the bottom of the
 sidebar, to open an independent floating window. It stays usable when the main
-window closes; quitting Kiln ends both. Open it again the same way. In a
+window closes; quitting Kilne ends both. Open it again the same way. In a
 browser, the sidebar button opens Super Bot in its own browser window. Each
 active thread has its own live output with its chat, environment, provider and
 model identified. Choose a chat before sending a message or switching voice to
@@ -57,7 +57,7 @@ Hermes. **Last execution** is the latest run and the provider it ran on; it is
 history, not a live connection. **Current activity** shows **Verified** only
 while the run's own record shows that harness running a turn for the chat, with
 a recent passing provider check and a confirmed sign-in. Between runs it stays
-**Unverified**, because Kiln has no live connection signal to show then.
+**Unverified**, because Kilne has no live connection signal to show then.
 **Entire trail** reports whether the Entire CLI is installed and signed in; it
 does not check that the Entire server is reachable or that a run was recorded.
 If the server has recorded an Entire Trail handoff for the selected chat, that
@@ -158,7 +158,7 @@ notice and tell the voice thread, which tells you.
    no findings, stop. Otherwise send the voice thread one line per finding."
 
 Each scheduled run starts an agent turn, which costs what that provider
-charges, so Kiln never creates this task for you. The check itself costs
+charges, so Kilne never creates this task for you. The check itself costs
 nothing and reports each problem once, and again only if it clears and comes
 back. To stop, delete the task; set **Watchdog thread** back to None to remove
 its access.

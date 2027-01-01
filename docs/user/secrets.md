@@ -1,62 +1,30 @@
 # Secrets
 
-Kiln can read credentials from a secret provider, so the credential stays in your password
-manager and Kiln saves only a reference to it. Agents can also ask you for a secret in a
-private card instead of in the chat.
+## Connect 1Password
 
-The Secrets settings page is in preview and is not in every build yet. Secret requests from agents
-work everywhere.
+Install the [1Password CLI](https://developer.1password.com/docs/cli/) (`op`) on the host. Sign in there or configure headless access below. In **Settings → Secrets → Add provider** enter a name and account ID or sign-in address without `https://`. This preview setting may be unavailable in some builds.
 
-## Secret providers
+Choose that provider in a credential field and enter `op://vault/item/field`. Use item IDs for titles with special characters. Click the check button to verify. If locked, unlock on the server and refresh the provider. Removing a provider clears references in T3 Code.
 
-1Password is the supported provider. Kiln reads secrets with the
-[1Password CLI](https://developer.1password.com/docs/cli/) (`op`), so `op` must be installed and
-signed in on the machine that runs the Kiln server. When you use Kiln on another machine or
-from your phone, that is the remote machine, not the device in front of you.
+## Headless 1Password
 
-A desktop sign-in asks for approval on that machine, which a remote user cannot answer. On a remote
-or headless server, sign `op` in with a [service account](./secrets-1password-service-account.md) or a
-[Connect server](./secrets-1password-connect.md) instead.
+**Agents can read vaults accessible to the server token.** Grant only necessary vaults. Choose one method in the server environment or a [`service.env`](./background-service.md#configure-the-service-environment) file protected with `chmod 600`.
 
-To add one, open **Settings → Secrets**, select **Add provider**, and enter a name and the
-1Password account: the shorthand, sign-in address (without `https://`), or ID that
-`op account list` shows. Secret providers belong to the environment you are connected to. Each
-environment keeps its own list.
+- **Service account**. In 1Password → **Developer → Service Accounts** create a read-only account and save the one-time token as `OP_SERVICE_ACCOUNT_TOKEN`. Personal, Private and Employee vaults aren't available.
+- **1Password Connect**. Deploy the API and sync containers. Set `OP_CONNECT_HOST` to the reachable HTTPS URL and `OP_CONNECT_TOKEN` to the scoped token. Leave `OP_SERVICE_ACCOUNT_TOKEN` unset. Test `curl -fsS "$OP_CONNECT_HOST/health"`.
 
-## Use a secret reference
+Restart with `t3 service restart`. Add the provider as above using `my.1password.com` (ignored for token access). In a shell with the same variables, verify a real reference without printing it:
 
-Credential fields in Settings, such as provider environment variables and credentials, source
-control tokens, usage limit keys, and device host tokens, show a source picker next to the field.
-Pick **Value** to save the credential itself, or pick a secret provider and enter a reference such
-as `op://vault/item/field`. Copy the reference from 1Password with **Copy Secret Reference**.
-
-Kiln reads the secret when it needs it, for example when a provider starts. Change the
-credential in 1Password and refresh to use the new value.
-
-## When a secret cannot be read
-
-If 1Password is locked or signed out, the provider or feature that needs the secret shows an error
-naming the secret provider. Unlock 1Password on the server's machine, then select **Refresh** in
-**Settings → Providers**. Kiln never replaces a saved credential it cannot read with another
-login.
-
-## Remove a secret provider
-
-When you remove a secret provider in **Settings → Secrets**, Kiln lists the fields that read
-from it. Removing it clears those fields, so set them again before you need them. The secrets in
-1Password are not touched.
+```sh
+op read "op://Automation/provider-token/credential" >/dev/null && echo "Secret read"
+```
 
 ## When an agent asks for a secret
 
-An agent that needs a token or password shows a secret request card in the thread instead of asking
-you to paste it into the chat. Type or paste the value and select **Save securely**, or select
-**Decline**. You can answer from web, desktop, or mobile.
+Use the private request card and choose **Save securely** or **Decline**. T3 tools can use a value directly. For shell commands the agent can read the temporary file for about 24 hours.
 
-If the environment has a secret provider, the card also lets you pick it and enter a reference
-instead of the value. Kiln reads the secret once, when you answer. If 1Password is locked, the
-card says so and the request stays open: unlock it and try again, or enter the value.
+## Pasting API keys
 
-The value never appears in the conversation. Most requests keep it from the agent too: Kiln
-passes it to the tool that needs it. When an agent has to run a command with the value, the card
-says so instead: the value goes into a private file that the agent's commands can read for about 24
-hours.
+On web and desktop paste one key per line or `NAME=value`. Review every line before sending. Detection can miss keys and older servers paste plain text. `Cmd/Ctrl+Shift+V` bypasses detection.
+
+Choose **Secure key** or **Secure all** to give the agent file references for about 24 hours. Secure them again when switching machines. **Paste as is** puts the key in your message.

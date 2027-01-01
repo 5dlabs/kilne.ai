@@ -1,3 +1,5 @@
+import { readPreparedConnection, usePreparedConnection } from "../../state/session";
+import * as Option from "effect/Option";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import {
@@ -9,6 +11,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { prepareTurnAttachments } from "../chat/chatViewSend";
 import {
+  environmentFileUploadLimit,
   fileAttachmentCapabilityBlockReason,
   fileAttachmentStagingLimit,
 } from "../chat/composerAttachmentFiles";
@@ -16,18 +19,19 @@ import { getComposerSubmissionValidationMessage } from "../chat/composerSubmissi
 import type { SuperbotDraftAttachment } from "./SuperbotAttachmentComposer";
 import "../computer/computer-space.css";
 import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   isValidGeminiLiveVoice,
-  MessageId,
   type GeminiLiveVoiceSetting,
-  type ModelSelection,
-  type ProjectId,
-  type ServerProvider,
-  type ServerSettings,
-  type ThreadId,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+} from "@t3tools/contracts/voiceSession";
+import { MessageId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ServerProvider } from "@t3tools/contracts/server";
+import { type ServerSettings } from "@t3tools/contracts/settings";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { useGT } from "gt-react";
 import {
   lazy,
   type RefObject,
@@ -212,6 +216,7 @@ export function SuperbotPopoutHost(props: SuperbotPopoutHostProps) {
           existing.focus();
           return;
         }
+        if (window.desktopBridge) return;
         syncOpenAttemptedRef.current = true;
         const opened =
           typeof window !== "undefined" && typeof window.open === "function"
@@ -267,70 +272,86 @@ export function SuperbotPopoutHost(props: SuperbotPopoutHostProps) {
 
     const hadSyncAttempt = syncOpenAttemptedRef.current;
     syncOpenAttemptedRef.current = false;
-    let popup = popupRef.current;
-    if (popup && popup.closed) {
-      popup = null;
-      popupRef.current = null;
-    }
-    if (!popup && !hadSyncAttempt) {
-      popup =
-        typeof window !== "undefined" && typeof window.open === "function"
-          ? window.open("about:blank", POPOUT_WINDOW_NAME, POPOUT_FEATURES)
-          : null;
-    }
-
-    if (!popup || !popup.document) {
-      // Popup blocked by browser policy: stay in standalone Orb Session overlay fallback
-      // without disconnecting the live voice session.
-      markSuperbotPopupBlocked(true);
-      setSharedPortalTarget(null);
-      return;
-    }
-
-    popupRef.current = popup;
-    popup.document.head.replaceChildren();
-    popup.document.body.replaceChildren();
-    popup.document.title = "Kilne: Voice Assistant";
-    cloneDocumentStyles(document, popup.document);
-
-    const mount = popup.document.createElement("div");
-    mount.id = "t3-superbot-popout-root";
-    mount.style.height = "100%";
-    mount.style.width = "100%";
-    popup.document.body.appendChild(mount);
-    setSharedPortalTarget(mount);
-
-    // Closing the standalone window docks back cleanly without stopping the live voice session.
-    const handleUnload = () => {
-      if (popupRef.current === popup) {
-        popupRef.current = null;
+    const adopt = () => {
+      const existing = popupRef.current;
+      const popup =
+        existing && !existing.closed
+          ? existing
+          : !hadSyncAttempt && !window.desktopBridge && typeof window.open === "function"
+            ? window.open("about:blank", POPOUT_WINDOW_NAME, POPOUT_FEATURES)
+            : null;
+      if (!popup || !popup.document) {
+        // Popup blocked by browser policy: stay in standalone Orb Session overlay fallback
+        // without disconnecting the live voice session.
+        markSuperbotPopupBlocked(true);
+        setSharedPortalTarget(null);
+        return;
       }
-      setSharedPortalTarget(null);
-      dockBackSuperbot({ focusDock: true });
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && (event.metaKey || event.ctrlKey)) {
-        event.preventDefault();
+
+      popupRef.current = popup;
+      popup.document.head.replaceChildren();
+      popup.document.body.replaceChildren();
+      popup.document.title = "Kilne: Voice Assistant";
+      cloneDocumentStyles(document, popup.document);
+
+      const mount = popup.document.createElement("div");
+      mount.id = "t3-superbot-popout-root";
+      mount.style.height = "100%";
+      mount.style.width = "100%";
+      popup.document.body.appendChild(mount);
+      setSharedPortalTarget(mount);
+
+      // Closing the standalone window docks back cleanly without stopping the live voice session.
+      const handleUnload = () => {
+        if (popupRef.current === popup) {
+          popupRef.current = null;
+        }
+        setSharedPortalTarget(null);
         dockBackSuperbot({ focusDock: true });
-      }
+      };
+      const handleKeyDown = (event: KeyboardEvent) => {
+        if (event.key === "Escape" && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          dockBackSuperbot({ focusDock: true });
+        }
+      };
+
+      popup.addEventListener("beforeunload", handleUnload);
+      popup.addEventListener("pagehide", handleUnload);
+      popup.addEventListener("keydown", handleKeyDown);
+      popup.focus();
+
+      return () => {
+        popup.removeEventListener("beforeunload", handleUnload);
+        popup.removeEventListener("pagehide", handleUnload);
+        popup.removeEventListener("keydown", handleKeyDown);
+        if (popupRef.current === popup) {
+          popupRef.current = null;
+        }
+        setSharedPortalTarget(null);
+        if (!popup.closed) {
+          popup.close();
+        }
+      };
     };
-
-    popup.addEventListener("beforeunload", handleUnload);
-    popup.addEventListener("pagehide", handleUnload);
-    popup.addEventListener("keydown", handleKeyDown);
-    popup.focus();
-
+    if (!window.desktopBridge || (popupRef.current && !popupRef.current.closed)) return adopt();
+    // Electron accepts only the next blank window authorized by the app renderer.
+    const name = POPOUT_WINDOW_NAME + ":" + randomUUID();
+    let disposed = false;
+    let cleanup: (() => void) | undefined;
+    void window.desktopBridge.allowThreadPopout(name).then(
+      () => {
+        if (disposed) return;
+        popupRef.current = window.open("about:blank", name, POPOUT_FEATURES);
+        cleanup = adopt();
+      },
+      () => {
+        if (!disposed) markSuperbotPopupBlocked(true);
+      },
+    );
     return () => {
-      popup.removeEventListener("beforeunload", handleUnload);
-      popup.removeEventListener("pagehide", handleUnload);
-      popup.removeEventListener("keydown", handleKeyDown);
-      if (popupRef.current === popup) {
-        popupRef.current = null;
-      }
-      setSharedPortalTarget(null);
-      if (!popup.closed) {
-        popup.close();
-      }
+      disposed = true;
+      cleanup?.();
     };
   }, [surfaceState.surface]);
 
@@ -357,6 +378,7 @@ function SuperbotPopoutContent({
   fallbackFocusRef,
   autoStartTalkSeq,
 }: SuperbotPopoutContentProps) {
+  const gt = useGT();
   const primaryActionRef = useRef<HTMLButtonElement | null>(null);
   const snapshot = useVoiceConversation();
   const activity = useSuperbotActivityValue();
@@ -388,11 +410,14 @@ function SuperbotPopoutContent({
   const shellStatus = useEnvironmentShellStatus(activeEnvironmentId);
   const configs = useAtomValue(environmentServerConfigsAtom);
   const config = activeEnvironmentId === null ? undefined : configs.get(activeEnvironmentId);
+  const limit = environmentFileUploadLimit(
+    config ?? null,
+    Option.getOrNull(usePreparedConnection(activeEnvironmentId)),
+  );
   const fileStagingLimit = fileAttachmentStagingLimit({
     attachmentUploadsCapabilityKnown: config !== undefined,
     supportsAttachmentUploads: config !== undefined,
-    maxFileAttachmentBytes:
-      config?.environment?.capabilities.fileAttachments?.maxUploadBytes ?? null,
+    ...limit,
   });
   const selectedTask = useSelectedSuperbotTask();
   const appearance = useSuperbotAppearance();
@@ -530,7 +555,7 @@ function SuperbotPopoutContent({
         setSendError(
           failure instanceof Error && failure.message.trim().length > 0
             ? failure.message
-            : "Could not update Kilne's harness/model.",
+            : gt`Could not update Kilne's harness/model.`,
         );
       }
     }
@@ -599,32 +624,37 @@ function SuperbotPopoutContent({
       const config = appAtomRegistry.get(environmentServerConfigsAtom).get(capturedEnvironmentId);
       const blockReason = fileAttachmentCapabilityBlockReason({
         files,
+        environmentId: capturedEnvironmentId,
         attachmentUploadsCapabilityKnown: config !== undefined,
         supportsAttachmentUploads: config !== undefined,
-        maxFileAttachmentBytes:
-          config?.environment?.capabilities.fileAttachments?.maxUploadBytes ?? null,
+        ...environmentFileUploadLimit(
+          config ?? null,
+          readPreparedConnection(capturedEnvironmentId),
+        ),
       });
       if (blockReason) throw new Error(blockReason);
       return config !== undefined;
     };
     const usesAttachmentUploads = checkCapabilities();
+    const targetThreadId = capturedConversationThreadId ?? (await ensureSuperbotThread());
+    if (targetThreadId === null) throw new Error("Could not open the Kilne conversation.");
+    checkCapabilities();
+    const draftTarget = scopeThreadRef(capturedEnvironmentId, targetThreadId);
     if (usesAttachmentUploads) {
       for (const attachment of draftAttachments) {
         const upload =
           readAttachmentUpload(attachment.id)?.status === "failed"
             ? retryAttachmentUpload
             : startAttachmentUpload;
-        upload({ environmentId: capturedEnvironmentId, image: attachment });
+        upload({ environmentId: capturedEnvironmentId, image: attachment, draftTarget });
       }
     }
     const attachments = await prepareTurnAttachments({
       environmentId: capturedEnvironmentId,
       attachments: draftAttachments,
       usesAttachmentUploads,
+      draftTarget,
     });
-    const targetThreadId = capturedConversationThreadId ?? (await ensureSuperbotThread());
-    if (targetThreadId === null) throw new Error("Could not open the Kilne conversation.");
-    checkCapabilities();
     const result = await startThreadTurn({
       environmentId: capturedEnvironmentId,
       input: {
@@ -679,7 +709,7 @@ function SuperbotPopoutContent({
           setSendError(
             failure instanceof Error && failure.message.trim().length > 0
               ? failure.message
-              : "Could not save Kilne's selected model before starting Talk.",
+              : gt`Could not save Kilne's selected model before starting Talk.`,
           );
           return;
         }
@@ -861,6 +891,7 @@ function SuperbotPopoutContent({
             onSendText={effectiveSendText}
             allowAttachments={onSendText === undefined && canSendDefaultText}
             fileStagingLimit={fileStagingLimit}
+            indirectUploadRoute={limit.indirectRoute}
             computerOpen={computerPane.open}
             computerLayout={computerPane.layout}
             onToggleComputer={toggleSuperbotComputerPane}
@@ -892,7 +923,7 @@ function SuperbotPopoutContent({
   return (
     <div
       role="dialog"
-      aria-label="Kilne Voice Assistant"
+      aria-label={gt`Kilne Voice Assistant`}
       data-slot="superbot-popout-fallback"
       data-superbot-thread-id={conversationThreadId ?? ""}
       style={{

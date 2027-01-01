@@ -18,6 +18,7 @@ import {
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { ArrowRightLeftIcon, MonitorIcon } from "lucide-react";
 import { lazy, Suspense, useState, useSyncExternalStore } from "react";
 
@@ -102,6 +103,7 @@ const keyFor = (thread: EnvironmentThreadShell) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
 export function SuperBotWindow() {
+  const gt = useGT();
   const voice = useVoiceConversation();
   const threads = useQuietThreadShells().filter((thread) => thread.archivedAt === null);
   const [selectedKey, setSelectedKey] = useState<string | null>(() =>
@@ -126,27 +128,33 @@ export function SuperBotWindow() {
     <main className="flex h-dvh flex-col gap-4 overflow-auto bg-background p-4 text-foreground">
       <header className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <h1 className="text-lg font-semibold">Super Bot</h1>
+          <h1 className="text-lg font-semibold">
+            <T>Super Bot</T>
+          </h1>
           <Button
             type="button"
             size="sm"
             variant={computerOpen ? "secondary" : "outline"}
             data-slot="superbot-window-computer-toggle"
             aria-pressed={computerOpen}
-            aria-label={computerOpen ? "Hide Computer viewer" : "Show Computer viewer"}
+            aria-label={computerOpen ? gt`Hide Computer viewer` : gt`Show Computer viewer`}
             onClick={() => setComputerOpen((prev) => !prev)}
           >
             <MonitorIcon className="size-3.5" aria-hidden="true" />
-            <span>Computer</span>
+            <span>
+              <T>Computer</T>
+            </span>
           </Button>
         </div>
         <select
-          aria-label="Target chat"
+          aria-label={gt`Target chat`}
           className="max-w-64 rounded-lg border bg-background p-2 text-sm"
           value={selectedKey ?? ""}
           onChange={(event) => select(event.target.value)}
         >
-          <option value="">Choose a chat</option>
+          <option value="">
+            <T>Choose a chat</T>
+          </option>
           {threads.map((thread) => (
             <option key={keyFor(thread)} value={keyFor(thread)}>
               {thread.title} · {thread.environmentId}
@@ -158,7 +166,7 @@ export function SuperBotWindow() {
       {computerOpen ? (
         <section
           data-slot="superbot-window-computer-pane"
-          aria-label="Computer viewer"
+          aria-label={gt`Computer viewer`}
           className="min-h-[380px] overflow-hidden rounded-xl border border-border/70"
         >
           <Suspense fallback={null}>
@@ -172,7 +180,7 @@ export function SuperBotWindow() {
       ) : null}
       {selected ? <RuntimeStatus thread={selected} /> : null}
       <section
-        aria-label="Live thread streams"
+        aria-label={gt`Live thread streams`}
         className="grid flex-1 content-start gap-3 sm:grid-cols-2"
       >
         {active.map((thread) => (
@@ -182,12 +190,18 @@ export function SuperBotWindow() {
             onSelect={() => select(keyFor(thread))}
           />
         ))}
-        {active.length === 0 ? <p>No active threads. Choose a chat to start a turn.</p> : null}
+        {active.length === 0 ? (
+          <p>
+            <T>No active threads. Choose a chat to start a turn.</T>
+          </p>
+        ) : null}
       </section>
       {selected ? (
         <TargetComposer key={selectedKey} thread={selected} />
       ) : (
-        <p>Select the chat that should receive your message and voice.</p>
+        <p>
+          <T>Select the chat that should receive your message and voice.</T>
+        </p>
       )}
     </main>
   );
@@ -200,6 +214,7 @@ function ThreadStream({
   thread: EnvironmentThreadShell;
   onSelect: () => void;
 }) {
+  const gt = useGT();
   const ref = scopeThreadRef(thread.environmentId, thread.id);
   const state = useEnvironmentThread(thread.environmentId, thread.id);
   const items = useThreadVisibleTurnItems(ref);
@@ -220,7 +235,7 @@ function ThreadStream({
   return (
     <article
       className="min-w-0 rounded-xl border bg-card p-3"
-      aria-label={`Stream: ${thread.title}`}
+      aria-label={gt`Stream: ${{ title: thread.title }}`}
     >
       <button type="button" onClick={onSelect} className="w-full text-left">
         <strong>{thread.title}</strong>
@@ -235,17 +250,19 @@ function ThreadStream({
         <p
           key={thread.runtime.activeRunId}
           role="status"
-          aria-label={`Working on ${thread.title}`}
+          aria-label={gt`Working on ${{ title: thread.title }}`}
           className="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground"
         >
           <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
-          <span>Working</span>
+          <span>
+            <T>Working</T>
+          </span>
         </p>
       ) : null}
       <div
         className="max-h-64 space-y-3 overflow-auto"
         role="log"
-        aria-label={`Output from ${thread.title}`}
+        aria-label={gt`Output from ${{ title: thread.title }}`}
       >
         {messages.map(({ item, sourceThreadId }) => {
           const itemRunId = "runId" in item && typeof item.runId === "string" ? item.runId : null;
@@ -260,11 +277,11 @@ function ThreadStream({
             >
               <p className="text-xs text-muted-foreground">
                 {item.type === "user_message"
-                  ? "You"
+                  ? gt`You`
                   : item.type === "reasoning"
-                    ? "Reasoning"
+                    ? gt`Reasoning`
                     : assistantProvider}
-                {sourceThreadId !== thread.id ? ` · inherited from ${sourceThreadId}` : ""}
+                {sourceThreadId !== thread.id ? gt` · inherited from ${{ sourceThreadId }}` : ""}
               </p>
               <p className="whitespace-pre-wrap break-words text-sm">
                 {"text" in item ? item.text : ""}
@@ -278,6 +295,7 @@ function ThreadStream({
 }
 
 function TargetComposer({ thread }: { thread: EnvironmentThreadShell }) {
+  const gt = useGT();
   const draftKey = `t3.superbot.draft.${keyFor(thread)}`;
   const draft = useSyncExternalStore(subscribeSends, () => localStorage.getItem(draftKey) ?? "");
   const sending = useSyncExternalStore(subscribeSends, () => pendingSends.has(draftKey));
@@ -398,35 +416,58 @@ function TargetComposer({ thread }: { thread: EnvironmentThreadShell }) {
     <footer className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p>
-          To: <strong>{thread.title}</strong> · {thread.environmentId}
+          <T>
+            To:{" "}
+            <Var>
+              <strong>{thread.title}</strong>
+            </Var>{" "}
+            · <Var>{thread.environmentId}</Var>
+          </T>
         </p>
         <CrossAgentUpdatesToggle environmentId={thread.environmentId} />
       </div>
       {voice?.error ? <p role="alert">{voice.error.message}</p> : null}
       {otherWindowVoice !== null && voice === null ? (
         <p>
-          Voice is active in another window
-          {otherWindowVoice.targetTitle ? ` (${otherWindowVoice.targetTitle})` : ""}. End it there
-          to talk with this chat.
+          <T>
+            Voice is active in another window
+            <Var>{otherWindowVoice.targetTitle ? ` (${otherWindowVoice.targetTitle})` : ""}</Var>.
+            End it there to talk with this chat.
+          </T>
         </p>
       ) : control.kind === "switch" ? (
         <div className="flex flex-wrap items-center gap-2">
-          <p>Microphone is connected to {control.from}.</p>
+          <p>
+            <T>
+              Microphone is connected to <Var>{control.from}</Var>.
+            </T>
+          </p>
           <Button type="button" size="sm" onClick={activateVoice}>
-            Use this chat for voice
+            <T>Use this chat for voice</T>
           </Button>
         </div>
       ) : control.kind === "switch-after-connect" ? (
         <div className="flex flex-wrap items-center gap-2">
-          <p>Microphone is connecting to {control.from}. You can switch once it is live.</p>
+          <p>
+            <T>
+              Microphone is connecting to <Var>{control.from}</Var>. You can switch once it is live.
+            </T>
+          </p>
           <Button type="button" size="sm" disabled>
-            Use this chat for voice
+            <T>Use this chat for voice</T>
           </Button>
         </div>
       ) : control.kind === "other-environment" ? (
-        <p>Voice is running on {control.environmentId}. End it there to talk with this chat.</p>
+        <p>
+          <T>
+            Voice is running on <Var>{control.environmentId}</Var>. End it there to talk with this
+            chat.
+          </T>
+        </p>
       ) : control.kind === "voice-thread-session" ? (
-        <p>Voice is talking with the voice thread. End it to talk with this chat.</p>
+        <p>
+          <T>Voice is talking with the voice thread. End it to talk with this chat.</T>
+        </p>
       ) : (
         <VoiceAgentDock
           title={voice?.realtimeTarget?.title ?? thread.title}
@@ -442,8 +483,16 @@ function TargetComposer({ thread }: { thread: EnvironmentThreadShell }) {
           orbOptions={{ speed: 0 }}
           transcript={
             <>
-              <p>You: {voice?.heard ?? ""}</p>
-              <p>Bot: {voice?.speaking?.text ?? ""}</p>
+              <p>
+                <T>
+                  You: <Var>{voice?.heard ?? ""}</Var>
+                </T>
+              </p>
+              <p>
+                <T>
+                  Bot: <Var>{voice?.speaking?.text ?? ""}</Var>
+                </T>
+              </p>
             </>
           }
           showTranscript
@@ -462,12 +511,12 @@ function TargetComposer({ thread }: { thread: EnvironmentThreadShell }) {
         }}
       >
         <Textarea
-          aria-label="Agent prompt"
+          aria-label={gt`Agent prompt`}
           unstyled
           rows={1}
           value={draft}
           disabled={!canSend || sending}
-          placeholder={`Message ${thread.title}`}
+          placeholder={gt`Message ${{ title: thread.title }}`}
           onChange={(event) => updateDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -480,11 +529,11 @@ function TargetComposer({ thread }: { thread: EnvironmentThreadShell }) {
           <span className="text-xs text-muted-foreground">{thread.modelSelection.model}</span>
           <Button
             type="submit"
-            aria-label="Send message"
+            aria-label={gt`Send message`}
             size="sm"
             disabled={!canSend || sending || !draft.trim()}
           >
-            Send
+            <T>Send</T>
           </Button>
         </div>
       </form>
@@ -493,6 +542,7 @@ function TargetComposer({ thread }: { thread: EnvironmentThreadShell }) {
 }
 
 function CrossAgentUpdatesToggle({ environmentId }: { environmentId: EnvironmentId }) {
+  const gt = useGT();
   const announceAll = useEnvironmentSettings(
     environmentId,
     (settings) => settings.voiceAnnounceAllThreads,
@@ -502,23 +552,23 @@ function CrossAgentUpdatesToggle({ environmentId }: { environmentId: Environment
   return (
     <label className="flex items-center gap-2 text-xs text-muted-foreground">
       <Switch
-        aria-label="Cross-agent updates"
+        aria-label={gt`Cross-agent updates`}
         checked={announceAll}
         disabled={!canManage}
         onCheckedChange={(voiceAnnounceAllThreads) => void update({ voiceAnnounceAllThreads })}
       />
-      Cross-agent updates
+      <T>Cross-agent updates</T>
     </label>
   );
 }
 
 const LEVEL_LABEL: Record<StatusReport["level"], string> = {
-  verified: "Verified",
-  configured: "Configured",
-  unverified: "Unverified",
-  disconnected: "Disconnected",
-  error: "Error",
-  not_configured: "Not configured",
+  verified: msg("Verified"),
+  configured: msg("Configured"),
+  unverified: msg("Unverified"),
+  disconnected: msg("Disconnected"),
+  error: msg("Error"),
+  not_configured: msg("Not configured"),
 };
 
 function useProviderCheckNowMs(checkedAt: string | undefined): number {
@@ -544,6 +594,8 @@ function useProviderCheckNowMs(checkedAt: string | undefined): number {
 }
 
 function RuntimeStatus({ thread }: { thread: EnvironmentThreadShell }) {
+  const gt = useGT();
+  const m = useMessages();
   const environment = useEnvironment(thread.environmentId);
   const providers = useEnvironmentProviders().get(thread.environmentId);
   const provider = providers?.find((entry) => entry.instanceId === thread.providerInstanceId);
@@ -573,19 +625,19 @@ function RuntimeStatus({ thread }: { thread: EnvironmentThreadShell }) {
     readonly report: StatusReport;
     readonly handoffLabel?: string | null;
   }> = [
-    { title: "Kilne Harness", report: harness.configured },
-    { title: "Last execution", report: harness.lastExecution },
-    { title: "Current activity", report: harness.current },
-    { title: "Entire trail", report: entireTrail, handoffLabel },
+    { title: gt`Kilne Harness`, report: harness.configured },
+    { title: gt`Last execution`, report: harness.lastExecution },
+    { title: gt`Current activity`, report: harness.current },
+    { title: gt`Entire trail`, report: entireTrail, handoffLabel },
   ];
 
   return (
-    <section aria-label="Runtime status" className="grid gap-2 sm:grid-cols-2">
+    <section aria-label={gt`Runtime status`} className="grid gap-2 sm:grid-cols-2">
       {rows.map(({ title, report, handoffLabel: rowHandoffLabel }) => (
         <article key={title} aria-label={title} className="rounded-xl border bg-card p-3 text-sm">
           <p className="flex justify-between gap-2">
             <strong>{title}</strong>
-            <span className="text-xs text-muted-foreground">{LEVEL_LABEL[report.level]}</span>
+            <span className="text-xs text-muted-foreground">{m(LEVEL_LABEL[report.level])}</span>
           </p>
           <p>{report.summary}</p>
           <ul className="mt-1 text-xs text-muted-foreground">

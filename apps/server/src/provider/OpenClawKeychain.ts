@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The Keychain account derives from a host-local namespace.
+// oxlint-disable effecttsgo/node-builtin-import -- The Keychain account derives from a host-local namespace.
 import * as NodeCrypto from "node:crypto";
 import * as Schema from "effect/Schema";
 import type { OpenClawCredentialProvider } from "@t3tools/contracts";
@@ -39,6 +39,7 @@ function decodeCredential(record: string): Credential {
 }
 
 async function openKeychainEntry(account: string) {
+  // @ts-expect-error -- Optional native keyring dependency provided by host runtimes (e.g. Desktop).
   const { AsyncEntry } = await import("@napi-rs/keyring");
   return new AsyncEntry(service, account);
 }

@@ -37,8 +37,8 @@ It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kir
 - **On-demand Omarchy Linux VMs.** Spin up or wake remote Hyprland dev desktops and stream them straight into a panel.
 - **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or a relay ([remote access](./docs/user/remote-access.md)).
 - **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
-- **Fast.** Performance is a feature. A dropped frame is a bug.
-- **Open.** MIT licensed.
+- **Fast.** Performance is a feature here. We measure it, and we treat a dropped frame as a bug.
+- **Open.** Source code is MIT licensed.
 
 ## Install
 
@@ -56,7 +56,7 @@ Prebuilt releases, when published, are on [GitHub Releases](https://github.com/5
 
 Kilne needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.
 
-[Provider setup](./docs/user/install.md#providers) has the steps for each agent.
+[Provider setup](./docs/user/install.md#providers) has the steps for each agent. [Install Kilne](./docs/user/install.md) covers nightly builds, AppImage, WSL, and NixOS.
 
 ## Documentation
 
@@ -73,9 +73,9 @@ Kilne needs one agent that is installed and signed in. For example, install [Cla
 ## Contributing
 
 - Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you report a bug or open a pull request.
-- Report Kiln issues at [github.com/5dlabs/kiln/issues](https://github.com/5dlabs/kiln/issues), not in the upstream T3 Code repository.
-- Build from source with the [development runbook](./docs/operations/development.md#first-checkout). The [architecture overview](./docs/internals/overview.md) explains how it works.
+- Report Kilne issues at [github.com/5dlabs/kilne.ai/issues](https://github.com/5dlabs/kilne.ai/issues), not in the upstream T3 Code repository.
+- The [architecture overview](./docs/internals/01_architecture.md) explains how it works.
 
 ## License
 
-Source code is licensed under the [MIT License](./LICENSE). The license does not grant rights to T3 Tools, Inc.'s trademarks; see [TRADEMARK.md](./TRADEMARK.md).
+The source code in this repository is licensed under the [MIT License](./LICENSE). The license does not grant rights to T3 Tools, Inc.'s trademarks; see [TRADEMARK.md](./TRADEMARK.md).

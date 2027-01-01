@@ -106,7 +106,7 @@ const pad = (value: number) => String(value).padStart(2, "0");
 
 /** Local wall-clock time, the way the user would say it. */
 export function formatAsOf(ms: number): string {
-  // @effect-diagnostics-next-line globalDate:off -- Formats a given instant in the host's local zone.
+  // oxlint-disable-next-line effecttsgo/global-date -- Formats a given instant in the host's local zone.
   const date = new Date(ms);
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }

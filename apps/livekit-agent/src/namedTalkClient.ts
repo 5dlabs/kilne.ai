@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off -- Plain Node livekit-agent worker, not an Effect runtime.
+// Plain Node livekit-agent worker, not an Effect runtime.
 import * as NodeNet from "node:net";
 import * as NodeReadline from "node:readline";
 import {

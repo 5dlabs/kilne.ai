@@ -1,11 +1,11 @@
-/* oxlint-disable t3code/namespace-node-imports -- pre-existing dev-only temporary ingress test on main */
-/** @effect-diagnostics nodeBuiltinImport:off globalFetch:off */
-import { createHash } from "node:crypto";
-import { createServer, request } from "node:http";
-import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { once } from "node:events";
+// oxlint-disable effecttsgo/node-builtin-import -- Drives real loopback Node HTTP/socket fixtures and temp dirs around the connector.
+import * as NodeCrypto from "node:crypto";
+import * as NodeEvents from "node:events";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import type * as NodeStream from "node:stream";
 import { it, expect } from "vite-plus/test";
 import {
   makeTemporaryTalkRoutes,
@@ -27,7 +27,7 @@ it("parses only the expected HTTPS origin and binds bootstrap to the exact link"
   expect(parseQuickTalkOrigin(`| ${origin} |`)).toBe(origin);
   expect(parseQuickTalkOrigin(`${origin}.invalid |`)).toBeUndefined();
   expect(parseQuickTalkOrigin(`${origin}/not-an-origin |`)).toBeUndefined();
-  const digest = createHash("sha256").update("fixture-code").digest("hex");
+  const digest = NodeCrypto.createHash("sha256").update("fixture-code").digest("hex");
   expect(temporaryTalkAcceptsBootstrap("application/json", exchange("fixture-code"), digest)).toBe(
     true,
   );
@@ -40,9 +40,9 @@ it("parses only the expected HTTPS origin and binds bootstrap to the exact link"
 });
 
 it("probes before authorizing, keeps sessions scoped, and stops its own socket", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "t3-route-test-"));
-  const fake = join(dir, "fake-connector");
-  const upstream = createServer((incoming, outgoing) => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-route-test-"));
+  const fake = NodePath.join(dir, "fake-connector");
+  const upstream = NodeHttp.createServer((incoming, outgoing) => {
     outgoing.setHeader("Content-Type", "application/json");
     outgoing.end(
       JSON.stringify({
@@ -62,7 +62,7 @@ it("probes before authorizing, keeps sessions scoped, and stops its own socket",
   let now = 1_000;
   const runtime = makeTemporaryTalkRoutes(() => now);
   const controller = new AbortController();
-  const portFile = join(dir, "origin");
+  const portFile = NodePath.join(dir, "origin");
   let local = "";
   const fetchLocal = (
     path: string,
@@ -73,7 +73,7 @@ it("probes before authorizing, keeps sessions scoped, and stops its own socket",
     } = {},
   ) =>
     new Promise<Response>((resolve, reject) => {
-      const req = request(
+      const req = NodeHttp.request(
         local + path,
         {
           method: init.method ?? "GET",
@@ -96,7 +96,7 @@ it("probes before authorizing, keeps sessions scoped, and stops its own socket",
       req.end(init.body);
     });
   try {
-    await writeFile(
+    await NodeFSP.writeFile(
       fake,
       `#!/bin/sh
 for x; do case "$x" in http://127.0.0.1:*) printf '%s' "$x" > '${portFile}';; esac; done
@@ -106,7 +106,7 @@ exec /bin/sleep 45
       { mode: 0o700 },
     );
     upstream.listen(0, "127.0.0.1");
-    await once(upstream, "listening");
+    await NodeEvents.EventEmitter.once(upstream, "listening");
     const address = upstream.address();
     if (!address || typeof address === "string") throw Error("missing fixture port");
     const route = await runtime.start({
@@ -118,7 +118,7 @@ exec /bin/sleep 45
       verifyOrigin: async (found, path, nonce) => {
         expect(runtime.activeIngress()).toBeNull();
         expect(found).toBe(origin);
-        local = await readFile(portFile, "utf8");
+        local = await NodeFSP.readFile(portFile, "utf8");
         // The test requests the loopback fixture only. No connector or Cloudflare network is used.
         return (await (await fetchLocal(path)).text()) === nonce;
       },
@@ -157,16 +157,19 @@ exec /bin/sleep 45
       attested: true,
       forwarded: false,
     });
-    const rpc = await new Promise<import("node:stream").Duplex>((resolve, reject) => {
-      const req = request(local + "/ws?wsTicket=fixture&clientSurface=mobile&dpop=fixture-proof", {
-        headers: {
-          host,
-          Connection: "Upgrade",
-          Upgrade: "websocket",
-          "Sec-WebSocket-Key": "Zml4dHVyZS1rZXktMTIzNA==",
-          "Sec-WebSocket-Version": "13",
+    const rpc = await new Promise<NodeStream.Duplex>((resolve, reject) => {
+      const req = NodeHttp.request(
+        local + "/ws?wsTicket=fixture&clientSurface=mobile&dpop=fixture-proof",
+        {
+          headers: {
+            host,
+            Connection: "Upgrade",
+            Upgrade: "websocket",
+            "Sec-WebSocket-Key": "Zml4dHVyZS1rZXktMTIzNA==",
+            "Sec-WebSocket-Version": "13",
+          },
         },
-      });
+      );
       req.once("upgrade", (_response, socket) => resolve(socket));
       req.once("response", (response) => {
         response.resume();
@@ -175,7 +178,7 @@ exec /bin/sleep 45
       req.once("error", reject);
       req.end();
     });
-    const rpcClosed = once(rpc, "close");
+    const rpcClosed = NodeEvents.EventEmitter.once(rpc, "close");
     expect(runtime.stop(route.id, "another-owner")).toBe(false);
     expect(runtime.activeRoute("owner")).toEqual(route);
     now = route.expiresAt;
@@ -192,7 +195,7 @@ exec /bin/sleep 45
     runtime.close();
     upstream.closeAllConnections();
     upstream.close();
-    await rm(dir, { recursive: true, force: true });
+    await NodeFSP.rm(dir, { recursive: true, force: true });
   }
 });
 

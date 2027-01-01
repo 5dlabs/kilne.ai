@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-mock-soup-in-tests -- pre-existing Kilne test suite; TODO migrate away from vi.mock */
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import {
@@ -203,7 +204,7 @@ it("reports restart-required honestly instead of implying saved equals effective
   await expect
     .element(screen.getByText(/manual gateway restart or reload is required/i))
     .toBeVisible();
-  await expect.element(screen.getByText(/T3 did not restart the gateway/i)).toBeVisible();
+  await expect.element(screen.getByText(/Kilne did not restart the gateway/i)).toBeVisible();
 });
 
 it("handles failed saves and concurrent stale-config rejections without leaking secrets", async () => {
@@ -233,7 +234,9 @@ it("handles failed saves and concurrent stale-config rejections without leaking 
   await userEvent.click(screen.getByRole("button", { name: "Save decision model" }));
 
   await expect.element(screen.getByRole("alert")).toBeVisible();
-  await expect.element(screen.getByText(/changed outside T3 since it was loaded/i)).toBeVisible();
+  await expect
+    .element(screen.getByText(/changed outside Kilne since it was loaded/i))
+    .toBeVisible();
 
   // Retry triggers a thrown rejection with synthetic secret -> must show sanitized alert only.
   await userEvent.click(screen.getByRole("button", { name: "Save decision model" }));

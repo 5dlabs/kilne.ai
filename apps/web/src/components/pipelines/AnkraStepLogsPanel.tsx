@@ -1,5 +1,6 @@
 import type { AnkraPipelineRunStep, AnkraPipelineStepLogsResult } from "@t3tools/contracts";
 import { normalizeAnkraStepTone, parseAnsiLogLine } from "@t3tools/shared/ankraPipeline";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   ArrowDownToLineIcon,
   CheckIcon,
@@ -9,7 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
@@ -26,14 +27,14 @@ import {
   stripAnsiLine,
 } from "./pipelines.logic";
 
-function logSourceLabel(source: AnkraPipelineStepLogsResult["source"]): string {
+function logSourceLabel(source: AnkraPipelineStepLogsResult["source"]) {
   switch (source) {
     case "stream":
-      return "Live stream";
+      return msg("Live stream");
     case "artifact":
-      return "Archived artifact";
+      return msg("Archived artifact");
     case "unavailable":
-      return "Unavailable";
+      return msg("Unavailable");
   }
 }
 
@@ -58,13 +59,17 @@ export function AnkraStepLogsPanel({
   readonly nowMs: number;
   readonly isRunActive: boolean;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const [searchQuery, setSearchQuery] = useState("");
   const [followLogs, setFollowLogs] = useState(isRunActive);
   const [highlightedLineIndex, setHighlightedLineIndex] = useState<number | null>(null);
   const lineRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const scrollBottomRef = useRef<HTMLDivElement | null>(null);
 
-  const { copyToClipboard, isCopied } = useCopyToClipboard({ target: "pipeline step log" });
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    target: namedClipboardTarget("pipeline step log"),
+  });
 
   const selectedStep = steps.find((step) => step.id === selectedStepId) ?? steps[0] ?? null;
   const lines = logs?.lines ?? [];
@@ -116,7 +121,9 @@ export function AnkraStepLogsPanel({
     <div className="flex min-h-96 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card/40 lg:flex-row">
       <div className="flex shrink-0 flex-col border-b border-border lg:w-64 lg:border-r lg:border-b-0">
         <div className="border-b border-border px-3 py-2 text-xs font-medium text-muted-foreground">
-          Steps ({steps.length})
+          <T>
+            Steps (<Var>{steps.length}</Var>)
+          </T>
         </div>
         <ScrollArea className="max-h-52 lg:max-h-none lg:flex-1">
           <div className="flex flex-col gap-1 p-2">
@@ -174,7 +181,7 @@ export function AnkraStepLogsPanel({
               ) : null}
               {logs ? (
                 <Badge variant="outline" size="sm">
-                  {logSourceLabel(logs.source)}
+                  {m(logSourceLabel(logs.source))}
                 </Badge>
               ) : null}
             </div>
@@ -187,8 +194,8 @@ export function AnkraStepLogsPanel({
                 unstyled
                 type="search"
                 size="compact"
-                aria-label="Filter step logs"
-                placeholder="Filter logs..."
+                aria-label={gt`Filter step logs`}
+                placeholder={gt`Filter logs...`}
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
               />
@@ -202,7 +209,7 @@ export function AnkraStepLogsPanel({
               onClick={handleJumpToFirstError}
             >
               <OctagonAlertIcon />
-              Jump to first error
+              <T>Jump to first error</T>
             </Button>
 
             <Button
@@ -213,7 +220,7 @@ export function AnkraStepLogsPanel({
               onClick={() => setFollowLogs((current) => !current)}
             >
               <ArrowDownToLineIcon />
-              Follow
+              <T>Follow</T>
             </Button>
 
             <Button
@@ -224,7 +231,7 @@ export function AnkraStepLogsPanel({
               onClick={handleCopyRawLog}
             >
               {isCopied ? <CheckIcon /> : <CopyIcon />}
-              {isCopied ? "Copied" : "Copy raw log"}
+              {isCopied ? <T>Copied</T> : <T>Copy raw log</T>}
             </Button>
           </div>
         </div>
@@ -232,9 +239,11 @@ export function AnkraStepLogsPanel({
         {logs?.retentionExpired ? (
           <div className="p-3 pb-0">
             <Alert variant="warning">
-              <AlertTitle>Log retention expired</AlertTitle>
+              <AlertTitle>
+                <T>Log retention expired</T>
+              </AlertTitle>
               <AlertDescription>
-                {logs.note ?? "These step logs are no longer available from Ankra."}
+                {logs.note ?? <T>These step logs are no longer available from Ankra.</T>}
               </AlertDescription>
             </Alert>
           </div>
@@ -249,12 +258,14 @@ export function AnkraStepLogsPanel({
         {error ? (
           <div className="p-4">
             <Alert variant="error">
-              <AlertTitle>Failed to load step logs</AlertTitle>
+              <AlertTitle>
+                <T>Failed to load step logs</T>
+              </AlertTitle>
               <AlertDescription>{error}</AlertDescription>
             </Alert>
             <div className="mt-3">
               <Button type="button" size="xs" variant="outline" onClick={onRetry}>
-                Retry
+                <T>Retry</T>
               </Button>
             </div>
           </div>
@@ -266,9 +277,11 @@ export function AnkraStepLogsPanel({
           </div>
         ) : visibleEntries.length === 0 ? (
           <div className="flex flex-1 items-center justify-center p-8 text-xs text-muted-foreground">
-            {lines.length === 0
-              ? "No log lines have been emitted for this step yet."
-              : "No log lines matched your filter."}
+            {lines.length === 0 ? (
+              <T>No log lines have been emitted for this step yet.</T>
+            ) : (
+              <T>No log lines matched your filter.</T>
+            )}
           </div>
         ) : (
           <ScrollArea className="min-h-0 flex-1">

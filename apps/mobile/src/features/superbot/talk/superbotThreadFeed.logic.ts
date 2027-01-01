@@ -8,7 +8,9 @@ import type {
   ProjectId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { msg, part, plural } from "gt-react-native";
 
+import { m } from "../../../i18n/messages";
 import { scopedThreadKey } from "../../../lib/scopedEntities";
 import { classifyNonHumanTranscriptBlockReason } from "./superbotMobileConversation.logic";
 import {
@@ -44,19 +46,19 @@ function isRunningPhase(phase: WatchedThreadPhase): boolean {
 function compactStatusLabel(phase: WatchedThreadPhase): string {
   switch (phase) {
     case "running":
-      return "Running";
+      return m(msg("Running"));
     case "waiting":
-      return "Waiting";
+      return m(msg("Waiting"));
     case "starting":
-      return "Starting";
+      return m(msg("Starting"));
     case "queued":
-      return "Queued";
+      return m(msg("Queued"));
     case "failed":
-      return "Failed";
+      return m(msg("Failed"));
     case "completed":
-      return "Complete";
+      return m(msg("Complete"));
     case "idle":
-      return "Idle";
+      return m(msg("Idle"));
   }
 }
 
@@ -116,7 +118,7 @@ export function deriveSuperbotProjectScope(input: {
     return {
       key: scopedThreadKey(thread.environmentId, thread.id),
       thread,
-      title: thread.title.trim() || "Untitled thread",
+      title: thread.title.trim() || m(msg("Untitled thread")),
       phase: progress.phase,
       phaseLabel: compactStatusLabel(progress.phase),
       isRunning: isRunningPhase(progress.phase),
@@ -128,9 +130,17 @@ export function deriveSuperbotProjectScope(input: {
   const runningSummaryLabel =
     runningCount === 0
       ? entries.length === 0
-        ? "No threads"
-        : "All idle"
-      : `${runningCount} ${runningCount === 1 ? "thread" : "threads"} running`;
+        ? m(msg("No threads"))
+        : m(msg("All idle"))
+      : m(
+          msg`${plural(
+            { count: runningCount },
+            {
+              one: part`${{ count: runningCount }} thread running`,
+              other: part`${{ count: runningCount }} threads running`,
+            },
+          )}`,
+        );
 
   const selectedEntry =
     (input.watchedKey !== null
@@ -143,7 +153,7 @@ export function deriveSuperbotProjectScope(input: {
   return {
     projects,
     activeProject,
-    activeProjectName: activeProject?.title.trim() || "All projects",
+    activeProjectName: activeProject?.title.trim() || m(msg("All projects")),
     threads: entries,
     runningCount,
     runningSummaryLabel,
@@ -205,16 +215,16 @@ function mapTurnItemToUpdateEvent(
       const exitLabel =
         item.exitCode !== undefined
           ? item.exitCode === 0
-            ? "Exited 0"
-            : `Exit ${item.exitCode}`
+            ? m(msg("Exited 0"))
+            : m(msg`Exit ${{ code: item.exitCode }}`)
           : null;
       const inlineOutput = item.output ? trimLine(item.output, 140) : null;
-      const omittedNote = item.outputOmitted ? "Output truncated on wire" : null;
+      const omittedNote = item.outputOmitted ? m(msg("Output truncated on wire")) : null;
       const detailParts = [exitLabel, inlineOutput ?? omittedNote].filter(Boolean);
       return {
         id: `item:${item.id}`,
         badge: item.monitor ? "monitor" : "command",
-        summary: trimLine(item.input, 96) || "Running command",
+        summary: trimLine(item.input, 96) || m(msg("Running command")),
         detail: detailParts.length > 0 ? detailParts.join(" · ") : null,
         tone: failed ? "error" : item.exitCode === undefined ? "active" : "neutral",
         createdAt,
@@ -243,8 +253,19 @@ function mapTurnItemToUpdateEvent(
       return {
         id: `item:${item.id}`,
         badge: "file_search",
-        summary: trimLine(item.pattern, 80) || "Searching files",
-        detail: count !== undefined ? `${count} ${count === 1 ? "match" : "matches"}` : null,
+        summary: trimLine(item.pattern, 80) || m(msg("Searching files")),
+        detail:
+          count !== undefined
+            ? m(
+                msg`${plural(
+                  { count },
+                  {
+                    one: part`${{ count }} match`,
+                    other: part`${{ count }} matches`,
+                  },
+                )}`,
+              )
+            : null,
         tone: "neutral",
         createdAt,
         timeLabel,
@@ -256,8 +277,19 @@ function mapTurnItemToUpdateEvent(
       return {
         id: `item:${item.id}`,
         badge: "web_search",
-        summary: trimLine(query, 80) || "Web search",
-        detail: count !== undefined ? `${count} ${count === 1 ? "result" : "results"}` : null,
+        summary: trimLine(query, 80) || m(msg("Web search")),
+        detail:
+          count !== undefined
+            ? m(
+                msg`${plural(
+                  { count },
+                  {
+                    one: part`${{ count }} result`,
+                    other: part`${{ count }} results`,
+                  },
+                )}`,
+              )
+            : null,
         tone: "neutral",
         createdAt,
         timeLabel,
@@ -269,7 +301,7 @@ function mapTurnItemToUpdateEvent(
         id: `item:${item.id}`,
         badge: title,
         summary: item.viewedImagePath ? shortFileName(item.viewedImagePath) : title,
-        detail: item.outputOmitted ? "Output truncated on wire" : null,
+        detail: item.outputOmitted ? m(msg("Output truncated on wire")) : null,
         tone: "neutral",
         createdAt,
         timeLabel,
@@ -279,7 +311,7 @@ function mapTurnItemToUpdateEvent(
       return {
         id: `item:${item.id}`,
         badge: "subagent",
-        summary: trimLine(item.progress ?? item.prompt, 96) || "Subagent task",
+        summary: trimLine(item.progress ?? item.prompt, 96) || m(msg("Subagent task")),
         detail: item.result ? trimLine(item.result, 120) : null,
         tone: item.result === null ? "active" : "neutral",
         createdAt,
@@ -290,7 +322,7 @@ function mapTurnItemToUpdateEvent(
       return {
         id: `item:${item.id}`,
         badge: "approval",
-        summary: trimLine(item.prompt ?? item.reason, 96) || "Approval requested",
+        summary: trimLine(item.prompt ?? item.reason, 96) || m(msg("Approval requested")),
         detail: item.appName ?? item.requestKind,
         tone: "warning",
         createdAt,
@@ -300,8 +332,11 @@ function mapTurnItemToUpdateEvent(
       return {
         id: `item:${item.id}`,
         badge: "input_needed",
-        summary: trimLine(item.questions[0]?.question, 96) || "Waiting for input",
-        detail: item.questions.length > 1 ? `${item.questions.length} questions pending` : null,
+        summary: trimLine(item.questions[0]?.question, 96) || m(msg("Waiting for input")),
+        detail:
+          item.questions.length > 1
+            ? m(msg`${{ count: item.questions.length }} questions pending`)
+            : null,
         tone: "warning",
         createdAt,
         timeLabel,
@@ -310,7 +345,7 @@ function mapTurnItemToUpdateEvent(
       return {
         id: `item:${item.id}`,
         badge: "error",
-        summary: trimLine(item.failure.message, 120) || "Run error",
+        summary: trimLine(item.failure.message, 120) || m(msg("Run error")),
         detail: item.failure.code ?? null,
         tone: "error",
         createdAt,
@@ -320,7 +355,15 @@ function mapTurnItemToUpdateEvent(
       return {
         id: `item:${item.id}`,
         badge: "checkpoint",
-        summary: `${item.files.length} ${item.files.length === 1 ? "file" : "files"} snapshotted`,
+        summary: m(
+          msg`${plural(
+            { count: item.files.length },
+            {
+              one: part`${{ count: item.files.length }} file snapshotted`,
+              other: part`${{ count: item.files.length }} files snapshotted`,
+            },
+          )}`,
+        ),
         detail: null,
         tone: "neutral",
         createdAt,
@@ -337,7 +380,7 @@ function mapTurnItemToUpdateEvent(
       return {
         id: `report:${reportKey}`,
         badge: "report",
-        summary: "Work report",
+        summary: m(msg("Work report")),
         detail: trimmed,
         tone: "neutral",
         createdAt,
@@ -412,7 +455,7 @@ export function deriveSuperbotThreadUpdateFeed(input: {
     return {
       threadKey: null,
       threadTitle: null,
-      headline: "Select a work thread to follow live updates.",
+      headline: m(msg("Select a work thread to follow live updates.")),
       latestTimeLabel: "",
       events: [],
       totalEventCount: 0,
@@ -420,18 +463,16 @@ export function deriveSuperbotThreadUpdateFeed(input: {
   }
 
   const threadKey = scopedThreadKey(watchedThread.environmentId, watchedThread.id);
-  const threadTitle = watchedThread.title.trim() || "Untitled thread";
+  const threadTitle = watchedThread.title.trim() || m(msg("Untitled thread"));
   const allMapped: SuperbotThreadUpdateEvent[] = [];
   const seenEventIds = new Set<string>();
 
   const visibleTurnItems = projection?.visibleTurnItems ?? [];
-  if (visibleTurnItems.length > 0) {
-    for (const projected of visibleTurnItems) {
-      const mapped = mapTurnItemToUpdateEvent(projected.item, nowMs);
-      if (mapped !== null && !seenEventIds.has(mapped.id)) {
-        seenEventIds.add(mapped.id);
-        allMapped.push(mapped);
-      }
+  for (const projected of visibleTurnItems) {
+    const mapped = mapTurnItemToUpdateEvent(projected.item, nowMs);
+    if (mapped !== null && !seenEventIds.has(mapped.id)) {
+      seenEventIds.add(mapped.id);
+      allMapped.push(mapped);
     }
   }
 
@@ -454,7 +495,7 @@ export function deriveSuperbotThreadUpdateFeed(input: {
           allMapped.push({
             id: reportId,
             badge: "report",
-            summary: "Work report",
+            summary: m(msg("Work report")),
             detail: trimmed,
             tone: "neutral",
             createdAt,

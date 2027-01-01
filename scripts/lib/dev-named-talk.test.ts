@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Tests exercise temp filesystem layouts and fake child processes directly.
+// oxlint-disable effecttsgo/node-builtin-import -- Tests exercise temp filesystem layouts and fake child processes directly.
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

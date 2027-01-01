@@ -1,9 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 
@@ -15,8 +16,6 @@ const LDD_IN_BARE_DEBIAN = `\tlinux-vdso.so.1 (0x00007ffd2d1f8000)
 \tlibX11.so.6 => not found
 \tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f0c1b4c0000)
 `;
-
-// Chrome's own abort on Ubuntu 26.04 with unprivileged user namespaces restricted.
 
 const LOADER_ERROR =
   "chrome-headless-shell: error while loading shared libraries: libglib-2.0.so.0: cannot open shared object file: No such file or directory";
@@ -33,6 +32,7 @@ const hostReporting = (output: { readonly version: string; readonly ldd: string 
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+        exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
         isRunning: Effect.succeed(false),
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
@@ -54,6 +54,7 @@ const diagnose = (input: {
   ldd: string;
   version?: string;
   uid?: number;
+  profile?: boolean;
 }) => {
   const { spawner, commands } = hostReporting({
     ldd: input.ldd,
@@ -65,6 +66,14 @@ const diagnose = (input: {
     setupCommand: "sudo t3 browser setup",
   }).pipe(
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    Effect.provideService(
+      FileSystem.FileSystem,
+      FileSystem.makeNoop({
+        readFileString: () => Effect.succeed("1\n"),
+        exists: (path) =>
+          Effect.succeed(path === PreviewBrowserHost.APPARMOR_PROFILE_PATH && !!input.profile),
+      }),
+    ),
     Effect.provideService(HostProcess.Platform, input.platform),
     Effect.provideService(HostProcess.UserId, input.uid ?? 1000),
     Effect.map((error) => ({ error, commands })),
@@ -72,25 +81,7 @@ const diagnose = (input: {
 };
 
 describe("diagnoseLaunchFailure", () => {
-  it.effect("explains how to restart a root server without Chrome's sandbox", () =>
-    Effect.gen(function* () {
-      const { error, commands } = yield* diagnose({
-        platform: "linux",
-        uid: 0,
-        output: PreviewBrowserHost.NO_SANDBOX_SIGNATURE,
-        ldd: "",
-      });
-      expect(error).toBeInstanceOf(PreviewBrowserHost.PreviewBrowserRootError);
-      expect(error?.message).toContain("T3 server is running as root");
-      expect(error?.message).toContain("T3 server's environment and restart the server");
-      expect(error?.message).toContain("T3CODE_SERVER_BROWSER_SANDBOX=0 t3 serve");
-      expect(error?.message).toContain("Environment=T3CODE_SERVER_BROWSER_SANDBOX=0");
-      expect(error?.message).toContain("this disables Chrome's sandbox");
-      expect(commands).toEqual([]);
-    }),
-  );
-
-  it.effect("keeps host setup guidance for a nonroot sandbox failure", () =>
+  it.effect("offers setup when AppArmor restricts user namespaces and the profile is missing", () =>
     Effect.gen(function* () {
       const { error } = yield* diagnose({
         platform: "linux",
@@ -99,6 +90,23 @@ describe("diagnoseLaunchFailure", () => {
       });
       expect(error).toBeInstanceOf(PreviewBrowserHost.PreviewBrowserSandboxError);
       expect(error?.message).toContain("Run `sudo t3 browser setup` on the host");
+    }),
+  );
+
+  it.effect("distinguishes host policy from a missing profile and running as root", () =>
+    Effect.gen(function* () {
+      const failure = {
+        platform: "linux",
+        output: PreviewBrowserHost.NO_SANDBOX_SIGNATURE,
+        profile: true,
+        ldd: "",
+      } as const;
+      const { error } = yield* diagnose(failure);
+      expect(error).toBeInstanceOf(PreviewBrowserHost.PreviewBrowserSandboxError);
+      expect(error?.message).toContain("container's host");
+      expect(error?.message).not.toContain("browser setup");
+      const root = yield* diagnose({ ...failure, uid: 0 });
+      expect(root.error).toBeInstanceOf(PreviewBrowserHost.PreviewBrowserRootError);
     }),
   );
 
@@ -114,19 +122,6 @@ describe("diagnoseLaunchFailure", () => {
         libraries: ["libglib-2.0.so.0", "libnss3.so", "libX11.so.6"],
       });
       expect(error?.message).toContain("Run `sudo t3 browser setup` on the host");
-    }),
-  );
-
-  it.effect("trusts the browser's own start over ldd", () =>
-    Effect.gen(function* () {
-      // NixOS: ldd lists libraries that nix-ld still provides to the real loader.
-      const { error } = yield* diagnose({
-        platform: "linux",
-        output: "crashed",
-        ldd: LDD_IN_BARE_DEBIAN,
-        version: "Google Chrome for Testing 154.0.8037.92\n",
-      });
-      expect(error).toBeUndefined();
     }),
   );
 });

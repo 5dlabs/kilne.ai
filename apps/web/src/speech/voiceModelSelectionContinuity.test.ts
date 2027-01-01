@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-mock-soup-in-tests -- pre-existing Kilne test suite; TODO migrate away from vi.mock */
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import {
   EnvironmentId,

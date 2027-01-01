@@ -1,3 +1,4 @@
+import { T, useGT } from "gt-react";
 import { SendHorizontal } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { Button } from "../../../../../ui/button";
@@ -41,7 +42,7 @@ export interface VoiceAgentSessionProps extends VoiceAgentProps {
 
 /** beUI Pro Orb Session with Halo Orb for the standalone Voice Assistant window. */
 export function VoiceAgentSession({
-  title = "Kilne",
+  title: requestedTitle,
   subtitle,
   transport,
   status,
@@ -66,11 +67,14 @@ export function VoiceAgentSession({
   onInterrupt,
   onDockBack,
   onSendText,
-  textInputPlaceholder = "Type a message to Kilne…",
+  textInputPlaceholder: requestedTextInputPlaceholder,
   textInputDisabled = false,
   primaryActionRef,
   className,
 }: VoiceAgentSessionProps) {
+  const gt = useGT();
+  const title = requestedTitle ?? gt`Kilne`;
+  const textInputPlaceholder = requestedTextInputPlaceholder ?? gt`Type a message to Kilne…`;
   const titleId = useId();
   const [draft, setDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -180,8 +184,12 @@ export function VoiceAgentSession({
             className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/70 bg-card/60"
           >
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5 text-2xs font-medium text-muted-foreground">
-              <span className="truncate">Kilne thread</span>
-              <span className="shrink-0 text-3xs text-muted-foreground/80">Live transcript</span>
+              <span className="truncate">
+                <T>Kilne thread</T>
+              </span>
+              <span className="shrink-0 text-3xs text-muted-foreground/80">
+                <T>Live transcript</T>
+              </span>
             </div>
             <VoiceAgentTranscript
               scrollRef={transcriptScroll.ref}
@@ -209,14 +217,16 @@ export function VoiceAgentSession({
                       {entry.sourceLabel
                         ? entry.sourceLabel
                         : entry.role === "user"
-                          ? "You"
+                          ? gt`You`
                           : entry.role === "assistant"
-                            ? "Kilne"
-                            : "System"}
+                            ? gt`Kilne`
+                            : gt`System`}
                     </span>
                     <span className="whitespace-pre-wrap">{entry.text}</span>
                     {entry.status === "interrupted" ? (
-                      <span className="ml-1.5 text-3xs text-muted-foreground">(interrupted)</span>
+                      <span className="ml-1.5 text-3xs text-muted-foreground">
+                        <T>(interrupted)</T>
+                      </span>
                     ) : null}
                   </div>
                 ))
@@ -224,8 +234,10 @@ export function VoiceAgentSession({
                 <p className="text-muted-foreground">{transcript}</p>
               ) : (
                 <p className="text-muted-foreground/75">
-                  Start talking or send a message below. Your live transcript stays synced when
-                  docking back.
+                  <T>
+                    Start talking or send a message below. Your live transcript stays synced when
+                    docking back.
+                  </T>
                 </p>
               )}
             </VoiceAgentTranscript>
@@ -242,7 +254,7 @@ export function VoiceAgentSession({
             disabled={textInputDisabled || submitting}
             onChange={(event) => setDraft(event.target.value)}
             placeholder={textInputPlaceholder}
-            aria-label="Send a text message to Kilne"
+            aria-label={gt`Send a text message to Kilne`}
             className="h-9 min-w-0 flex-1 rounded-full border border-input bg-background px-3.5 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           />
           <Tooltip>
@@ -253,13 +265,15 @@ export function VoiceAgentSession({
                   size="icon-sm-pill"
                   variant="secondary"
                   disabled={textInputDisabled || submitting || draft.trim().length === 0}
-                  aria-label="Send message"
+                  aria-label={gt`Send message`}
                 >
                   <SendHorizontal aria-hidden="true" className="size-3.5" />
                 </Button>
               }
             />
-            <TooltipPopup side="top">Send message</TooltipPopup>
+            <TooltipPopup side="top">
+              <T>Send message</T>
+            </TooltipPopup>
           </Tooltip>
         </form>
       ) : null}

@@ -1,16 +1,17 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
-  GEMINI_LIVE_VOICES,
-  type EnvironmentId,
-  type GeminiLiveVoiceSetting,
-  type ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { GEMINI_LIVE_VOICES, type GeminiLiveVoiceSetting } from "@t3tools/contracts/voiceSession";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { SuperbotConversationEntry } from "@t3tools/shared/superbotConversationProjection";
 import { buildSuperbotTurnPayload } from "@t3tools/shared/superbotTaskPicker";
+import { msg } from "gt-react-native";
 import * as Option from "effect/Option";
+import { T, Var, useGT, useMessages } from "gt-react-native";
 import { useMemo, useState } from "react";
 import {
   KeyboardAvoidingView,
@@ -27,11 +28,14 @@ import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicato
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { m } from "../../../i18n/messages";
 import { useNowMinuteMs } from "../../../lib/clock";
+import { composerAttachmentUploadKey } from "../../../lib/composerAttachmentUploadQueue";
 import { composerStripAttachments } from "../../../lib/composerImages";
 import { scopedThreadKey } from "../../../lib/scopedEntities";
 import { uuidv4 } from "../../../lib/uuid";
 import { appAtomRegistry } from "../../../state/atom-registry";
+import { composerAttachmentUploadsAtom } from "../../../state/composer-attachment-uploads";
 import { useEnvironmentServerConfig, useProjects, useThreadShells } from "../../../state/entities";
 import { useEnvironments } from "../../../state/environments";
 import { serverEnvironment } from "../../../state/server";
@@ -211,12 +215,16 @@ function formatMessageTime(iso: string): string {
   return `${displayHour}:${minutes}`;
 }
 
-function conversationSpeakerLabel(entry: SuperbotConversationEntry): string {
-  if (entry.speaker === "human") return "You";
+function conversationSpeakerLabel(
+  entry: SuperbotConversationEntry,
+  gt: ReturnType<typeof useGT>,
+): string {
+  if (entry.speaker === "human") return gt`You`;
   if (entry.kind === "t3bot_reply") return entry.provenance.label;
   if (entry.kind === "superbot_to_t3bot" && entry.targetProvenance) {
-    return `Kilne → ${entry.targetProvenance.label}`;
+    return gt`${{ product: "Kilne" }} → ${{ target: entry.targetProvenance.label }}`;
   }
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
   return "Kilne";
 }
 
@@ -265,6 +273,8 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
     onOpenComputer,
   } = props;
 
+  const gt = useGT();
+  const resolve = useMessages();
   const nowMs = useNowMinuteMs();
   const keyboardShowing = useSoftKeyboardShowing();
   const serverConfig = useEnvironmentServerConfig(environmentId);
@@ -380,6 +390,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
             ? {
                 environmentId: superbotThread.environmentId,
                 threadId: superbotThread.id,
+                // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
                 label: "Kilne",
                 messages: superbotProjectionData.messages,
                 visibleTurnItems: superbotProjectionData.visibleTurnItems,
@@ -391,7 +402,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                 {
                   environmentId: watchedThread.environmentId,
                   threadId: watchedThread.id,
-                  label: watchedThread.title.trim() || "Work thread",
+                  label: watchedThread.title.trim() || gt`Work thread`,
                   messages: watchedProjectionData.messages,
                   visibleTurnItems: watchedProjectionData.visibleTurnItems,
                 },
@@ -403,6 +414,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
       }),
     [
       canRead,
+      gt,
       knownThreadTitlesById,
       priorEntries,
       superbotProjectionData,
@@ -468,6 +480,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
         threadId: superbotThread.id,
         modelSelection: activeModelSelection,
       },
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
       targetTitle: superbotThread.title || "Kilne",
     };
   }, [activeModelSelection, superbotThread]);
@@ -476,7 +489,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
     [serverConfig?.providers],
   );
   const harnessShortLabel = useMemo(() => {
-    if (!activeModelSelection) return "Harness";
+    if (!activeModelSelection) return gt`Harness`;
     const provider = serverConfig?.providers.find(
       (candidate) => candidate.instanceId === activeModelSelection.instanceId,
     );
@@ -485,7 +498,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
       formatSuperbotModelLabel(activeModelSelection, serverConfig?.providers).split(" · ")[0] ??
       activeModelSelection.instanceId
     );
-  }, [activeModelSelection, serverConfig?.providers]);
+  }, [activeModelSelection, gt, serverConfig?.providers]);
 
   const { onPickDraftMedia, onPickDraftFiles } = useComposerAttachmentActions({
     draftKey: superbotDraftKey,
@@ -493,9 +506,14 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
     locked: sending || !canOperate || !superbotThread,
   });
 
+  const uploadStates = useAtomValue(composerAttachmentUploadsAtom);
   const stripAttachments = useMemo(
-    () => composerStripAttachments(superbotDraft.attachments),
-    [superbotDraft.attachments],
+    () =>
+      composerStripAttachments(
+        superbotDraft.attachments,
+        (attachment) => uploadStates[composerAttachmentUploadKey(environmentId, attachment.id)],
+      ),
+    [environmentId, superbotDraft.attachments, uploadStates],
   );
   const sendBlock = superbotThread
     ? superbotSendBlock({
@@ -504,7 +522,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
         connection,
         canOperate,
       })
-    : "No dedicated Kilne conversation configured.";
+    : gt`No dedicated ${{ product: "Kilne" }} conversation configured.`;
   const canSend = !sending && sendBlock === null;
 
   const handleSend = async () => {
@@ -531,6 +549,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
               projectName: projectScope.activeProjectName,
               title: validWatched.title,
               updatedAt: validWatched.updatedAt,
+              // oxlint-disable-next-line t3code/no-untranslated-copy -- payload context metadata sent to agent
               progress: { status: "idle", label: "Idle", tone: "idle" },
             },
           }
@@ -553,7 +572,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
       setSendError(
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : "Could not send message to Kilne. Your draft is kept.",
+          : m(msg`Could not send message to ${{ product: "Kilne" }}. Your draft is kept.`),
       );
     }
     setSending(false);
@@ -570,10 +589,10 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
     (talk.state.phase === "connecting" || talk.state.phase === "reconnecting");
   const activeError =
     unavailableError ??
-    (talk.state.phase === "error" ? (talk.state.error ?? "Voice conversation stopped.") : null);
+    (talk.state.phase === "error" ? (talk.state.error ?? gt`Voice conversation stopped.`) : null);
   const stateLabel =
     unavailableError !== null
-      ? "Talk unavailable"
+      ? gt`Talk unavailable`
       : superbotTalkStatusLabel(talk.state, {
           micMuted: talk.micMuted,
           speakerMuted: talk.speakerMuted,
@@ -619,8 +638,8 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
         <View className="flex-row items-center justify-between px-4 pb-2 pt-1">
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Back to Kilne"
-            accessibilityHint="Collapses Kilne without ending active Talk audio"
+            accessibilityLabel={gt`Back to ${{ product: "Kilne" }}`}
+            accessibilityHint={gt`Collapses ${{ product: "Kilne" }} without ending active Talk audio`}
             onPress={onCollapse}
             className="min-h-[44px] flex-row items-center gap-1.5 pr-3 active:opacity-75"
           >
@@ -635,6 +654,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
               style={{ color: SUPERBOT_PALETTE.ivory }}
               className="font-t3-semibold text-[18px]"
             >
+              {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product name */}
               Kilne
             </Text>
           </Pressable>
@@ -643,8 +663,8 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
             {onOpenComputer ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Open computer"
-                accessibilityHint="Opens the environment's Computer Space full screen"
+                accessibilityLabel={gt`Open computer`}
+                accessibilityHint={gt`Opens the environment's Computer Space full screen`}
                 onPress={onOpenComputer}
                 className="min-h-[36px] flex-row items-center gap-1.5 rounded-full border px-3 py-1.5 active:opacity-75"
                 style={{
@@ -663,13 +683,13 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                   style={{ color: SUPERBOT_PALETTE.ivory }}
                   className="font-t3-medium"
                 >
-                  Computer
+                  <T>Computer</T>
                 </Text>
               </Pressable>
             ) : null}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Kilne voice options"
+              accessibilityLabel={gt`${{ product: "Kilne" }} voice options`}
               accessibilityState={{ expanded: openPopover === "voice" }}
               onPress={() => setOpenPopover((cur) => (cur === "voice" ? null : "voice"))}
               className="size-[44px] items-center justify-center rounded-full active:opacity-75"
@@ -690,7 +710,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
             {/* Harness selector */}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Harness: ${harnessShortLabel}`}
+              accessibilityLabel={gt`Harness: ${{ label: harnessShortLabel }}`}
               accessibilityState={{ expanded: openPopover === "harness", disabled: !canOperate }}
               disabled={!canOperate || harnessOptions.length === 0}
               onPress={() => setOpenPopover((cur) => (cur === "harness" ? null : "harness"))}
@@ -706,7 +726,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
               }}
             >
               <Text textRole="caption" style={{ color: SUPERBOT_PALETTE.muted }} numberOfLines={1}>
-                Harness
+                <T>Harness</T>
               </Text>
               <View className="flex-row items-center justify-between gap-1">
                 <Text
@@ -730,7 +750,9 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={
-                watchedEntry ? `Work thread: ${watchedEntry.title}` : "Select work thread"
+                watchedEntry
+                  ? gt`Work thread: ${{ title: watchedEntry.title }}`
+                  : gt`Select work thread`
               }
               accessibilityState={{ expanded: openPopover === "thread", disabled: !canRead }}
               disabled={!canRead}
@@ -747,7 +769,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
               }}
             >
               <Text textRole="caption" style={{ color: SUPERBOT_PALETTE.muted }} numberOfLines={1}>
-                Thread
+                <T>Thread</T>
               </Text>
               <View className="flex-row items-center justify-between gap-1">
                 <Text
@@ -756,7 +778,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                   className="flex-1 font-t3-medium"
                   numberOfLines={1}
                 >
-                  {watchedEntry?.title ?? "No work thread"}
+                  {watchedEntry?.title ?? gt`No work thread`}
                 </Text>
                 <SymbolView
                   name="chevron.down"
@@ -772,7 +794,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
           <View className="flex-row items-center justify-between gap-2">
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Project: ${projectScope.activeProjectName}`}
+              accessibilityLabel={gt`Project: ${{ name: projectScope.activeProjectName }}`}
               accessibilityState={{ expanded: openPopover === "project" }}
               onPress={() => setOpenPopover((cur) => (cur === "project" ? null : "project"))}
               className="min-h-[44px] flex-1 flex-row items-center gap-2 pr-2 active:opacity-75"
@@ -784,7 +806,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                 className="flex-shrink font-t3-medium"
                 numberOfLines={1}
               >
-                {`Project · ${projectScope.activeProjectName}`}
+                {gt`Project · ${{ name: projectScope.activeProjectName }}`}
               </Text>
               <SymbolView
                 name="chevron.down"
@@ -796,8 +818,8 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${projectScope.runningSummaryLabel} in ${projectScope.activeProjectName}`}
-              accessibilityHint="Shows status list for threads in this project"
+              accessibilityLabel={gt`${{ summary: projectScope.runningSummaryLabel }} in ${{ project: projectScope.activeProjectName }}`}
+              accessibilityHint={gt`Shows status list for threads in this project`}
               accessibilityState={{ expanded: openPopover === "running" }}
               onPress={() => setOpenPopover((cur) => (cur === "running" ? null : "running"))}
               className="min-h-[36px] flex-row items-center gap-1 rounded-full px-3 py-1.5 active:opacity-80"
@@ -839,7 +861,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
         {/* Inline Anchored Scope Popovers (never restart Talk) */}
         {openPopover === "project" ? (
           <View
-            accessibilityLabel="Projects"
+            accessibilityLabel={gt`Projects`}
             className="mx-4 mb-2 rounded-2xl p-2"
             style={{
               backgroundColor: SUPERBOT_PALETTE.surfaceElevated,
@@ -852,7 +874,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
               style={{ color: SUPERBOT_PALETTE.sand }}
               className="px-2 pb-1.5 pt-1 font-t3-medium"
             >
-              Project scope
+              <T>Project scope</T>
             </Text>
             {projectScope.projects.length === 0 ? (
               <Text
@@ -860,7 +882,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                 style={{ color: SUPERBOT_PALETTE.muted }}
                 className="px-2 py-2"
               >
-                No projects on this environment.
+                <T>No projects on this environment.</T>
               </Text>
             ) : (
               projectScope.projects.map((project) => {
@@ -929,7 +951,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
 
         {openPopover === "harness" ? (
           <View
-            accessibilityLabel="Kilne harness options"
+            accessibilityLabel={gt`${{ product: "Kilne" }} harness options`}
             className="mx-4 mb-2 rounded-2xl p-2"
             style={{
               backgroundColor: SUPERBOT_PALETTE.surfaceElevated,
@@ -942,7 +964,9 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
               style={{ color: SUPERBOT_PALETTE.sand }}
               className="px-2 pb-1.5 pt-1 font-t3-medium"
             >
-              Kilne harness
+              <T>
+                <Var>{"Kilne"}</Var> harness
+              </T>
             </Text>
             <ScrollView style={{ maxHeight: 220 }}>
               {harnessOptions.map((option) => {
@@ -962,6 +986,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                             threadId: superbotThread.id,
                           },
                           option.selection,
+                          resolve,
                         );
                         setMobileTalkModelSelection(
                           {
@@ -1005,7 +1030,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
 
         {openPopover === "thread" || openPopover === "running" ? (
           <View
-            accessibilityLabel={`Threads in ${projectScope.activeProjectName}`}
+            accessibilityLabel={gt`Threads in ${{ project: projectScope.activeProjectName }}`}
             className="mx-4 mb-2 rounded-2xl p-2.5"
             style={{
               backgroundColor: SUPERBOT_PALETTE.surfaceElevated,
@@ -1018,7 +1043,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
               style={{ color: SUPERBOT_PALETTE.ivory }}
               className="px-2 pb-2 pt-0.5 font-t3-semibold"
             >
-              {`Threads in ${projectScope.activeProjectName}`}
+              {gt`Threads in ${{ project: projectScope.activeProjectName }}`}
             </Text>
             {projectScope.threads.length === 0 ? (
               <Text
@@ -1026,7 +1051,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                 style={{ color: SUPERBOT_PALETTE.muted }}
                 className="px-2 py-2"
               >
-                No work threads in this project yet.
+                <T>No work threads in this project yet.</T>
               </Text>
             ) : (
               <ScrollView style={{ maxHeight: 220 }}>
@@ -1098,7 +1123,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
 
         {openPopover === "voice" ? (
           <View
-            accessibilityLabel="Voice options"
+            accessibilityLabel={gt`Voice options`}
             className="mx-4 mb-2 rounded-2xl p-2.5"
             style={{
               backgroundColor: SUPERBOT_PALETTE.surfaceElevated,
@@ -1111,7 +1136,9 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
               style={{ color: SUPERBOT_PALETTE.ivory }}
               className="px-2 pb-1.5 pt-0.5 font-t3-semibold"
             >
-              Kilne voice
+              <T>
+                <Var>{"Kilne"}</Var> voice
+              </T>
             </Text>
             {canSetVoice && configuredVoice !== undefined ? (
               <ScrollView style={{ maxHeight: 200 }}>
@@ -1122,7 +1149,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                   className="min-h-[44px] flex-row items-center justify-between rounded-xl px-2.5 py-2 active:opacity-80"
                 >
                   <Text textRole="footnote" style={{ color: SUPERBOT_PALETTE.ivory }}>
-                    Model default
+                    <T>Model default</T>
                   </Text>
                   {(pendingVoice ?? configuredVoice) === "" ? (
                     <SymbolView
@@ -1164,7 +1191,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                 style={{ color: SUPERBOT_PALETTE.muted }}
                 className="px-2 py-2"
               >
-                Voice preference requires settings write access on this environment.
+                <T>Voice preference requires settings write access on this environment.</T>
               </Text>
             )}
           </View>
@@ -1209,7 +1236,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                     className="text-center"
                     numberOfLines={entry.role === "assistant" ? 3 : 2}
                   >
-                    {entry.role === "user" ? `You: ${entry.text}` : entry.text}
+                    {entry.role === "user" ? gt`You: ${{ text: entry.text }}` : entry.text}
                   </Text>
                 ))}
               </View>
@@ -1248,7 +1275,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
             </Text>
             {unavailableError === null && onStartOrRetryTalk ? (
               <Button
-                label="Try again"
+                label={gt`Try again`}
                 size="compact"
                 tone="secondary"
                 onPress={() => onStartOrRetryTalk(retryOverride)}
@@ -1265,7 +1292,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
         >
           {conversationProjection.entries.length > 0 ? (
             conversationProjection.entries.map((entry) => {
-              const speaker = conversationSpeakerLabel(entry);
+              const speaker = conversationSpeakerLabel(entry, gt);
               const time = formatMessageTime(entry.createdAt);
               return (
                 <View
@@ -1315,8 +1342,8 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
               {Option.getOrNull(superbotThreadState.error) ??
                 (superbotThreadState.status === "empty" ||
                 superbotThreadState.status === "synchronizing"
-                  ? "Loading Kilne conversation…"
-                  : "Start speaking or message Kilne below. Conversation stays here even when Talk is off.")}
+                  ? gt`Loading ${{ product: "Kilne" }} conversation…`
+                  : gt`Start speaking or message ${{ product: "Kilne" }} below. Conversation stays here even when Talk is off.`)}
             </Text>
           )}
         </ScrollView>
@@ -1326,9 +1353,15 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
           {!feedExpanded ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Thread updates${
-                displayedFeed.events.length > 0 ? `, ${displayedFeed.events.length} updates` : ""
-              }${displayedFeed.paused ? ", paused" : ""}`}
+              accessibilityLabel={
+                displayedFeed.events.length > 0
+                  ? displayedFeed.paused
+                    ? gt`Thread updates, ${{ count: displayedFeed.events.length }} updates, paused`
+                    : gt`Thread updates, ${{ count: displayedFeed.events.length }} updates`
+                  : displayedFeed.paused
+                    ? gt`Thread updates, paused`
+                    : gt`Thread updates`
+              }
               accessibilityState={{ expanded: false }}
               onPress={() => setFeedExpanded(true)}
               className="min-h-[44px] flex-row items-center justify-between gap-2 rounded-2xl px-4 py-2.5 active:opacity-80"
@@ -1344,7 +1377,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                   style={{ color: SUPERBOT_PALETTE.ivory }}
                   className="font-t3-semibold"
                 >
-                  Thread updates
+                  <T>Thread updates</T>
                 </Text>
                 <Text
                   textRole="caption"
@@ -1353,7 +1386,9 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                   numberOfLines={1}
                 >
                   {displayedFeed.paused
-                    ? `Paused${displayedFeed.pendingNewCount > 0 ? ` · ${displayedFeed.pendingNewCount} new` : ""}`
+                    ? displayedFeed.pendingNewCount > 0
+                      ? gt`Paused · ${{ count: displayedFeed.pendingNewCount }} new`
+                      : gt`Paused`
                     : displayedFeed.headline}
                 </Text>
               </View>
@@ -1366,7 +1401,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
             </Pressable>
           ) : (
             <View
-              accessibilityLabel="Thread updates panel"
+              accessibilityLabel={gt`Thread updates panel`}
               className="gap-2 rounded-2xl p-3"
               style={{
                 backgroundColor: SUPERBOT_PALETTE.surface,
@@ -1377,7 +1412,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
               <View className="flex-row items-center justify-between gap-2">
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Collapse thread updates"
+                  accessibilityLabel={gt`Collapse thread updates`}
                   accessibilityState={{ expanded: true }}
                   onPress={() => setFeedExpanded(false)}
                   className="min-h-[36px] flex-1 flex-row items-center gap-2 active:opacity-80"
@@ -1387,7 +1422,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                     style={{ color: SUPERBOT_PALETTE.ivory }}
                     className="font-t3-semibold"
                   >
-                    Thread updates
+                    <T>Thread updates</T>
                   </Text>
                   <SymbolView
                     name="chevron.up"
@@ -1408,12 +1443,12 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                       className="font-t3-medium"
                     >
                       {displayedFeed.pendingNewCount > 0
-                        ? `Paused · ${displayedFeed.pendingNewCount} new`
-                        : "Paused"}
+                        ? gt`Paused · ${{ count: displayedFeed.pendingNewCount }} new`
+                        : gt`Paused`}
                     </Text>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="Resume thread updates feed"
+                      accessibilityLabel={gt`Resume thread updates feed`}
                       onPress={() => setPauseState(UNPAUSED_THREAD_FEED)}
                       className="min-h-[32px] justify-center rounded-full px-2.5 py-1 active:opacity-75"
                       style={{ backgroundColor: SUPERBOT_PALETTE.copperTint }}
@@ -1423,15 +1458,15 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                         style={{ color: SUPERBOT_PALETTE.ember }}
                         className="font-t3-semibold"
                       >
-                        Resume
+                        <T>Resume</T>
                       </Text>
                     </Pressable>
                   </View>
                 ) : (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Pause thread updates feed"
-                    accessibilityHint="Pauses only the thread updates tile feed without affecting Talk audio"
+                    accessibilityLabel={gt`Pause thread updates feed`}
+                    accessibilityHint={gt`Pauses only the thread updates tile feed without affecting Talk audio`}
                     onPress={() => setPauseState(createPausedThreadFeedState(liveFeed))}
                     className="min-h-[32px] flex-row items-center gap-1 rounded-full px-2.5 py-1 active:opacity-75"
                     style={{
@@ -1451,7 +1486,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                       style={{ color: SUPERBOT_PALETTE.sand }}
                       className="font-t3-medium"
                     >
-                      Pause
+                      <T>Pause</T>
                     </Text>
                   </Pressable>
                 )}
@@ -1524,7 +1559,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                 </ScrollView>
               ) : (
                 <Text textRole="caption" style={{ color: SUPERBOT_PALETTE.muted }}>
-                  No tool or execution events recorded for this thread yet.
+                  <T>No tool or execution events recorded for this thread yet.</T>
                 </Text>
               )}
             </View>
@@ -1569,8 +1604,8 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
               onPickFiles={onPickDraftFiles}
             />
             <TextInput
-              accessibilityLabel="Message Kilne"
-              placeholder="Message Kilne"
+              accessibilityLabel={gt`Message ${{ product: "Kilne" }}`}
+              placeholder={gt`Message ${{ product: "Kilne" }}`}
               placeholderTextColor={SUPERBOT_PALETTE.muted}
               multiline
               editable={!sending && Boolean(superbotThread)}
@@ -1588,7 +1623,11 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
             />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={sending ? "Sending message to Kilne" : "Send message to Kilne"}
+              accessibilityLabel={
+                sending
+                  ? gt`Sending message to ${{ product: "Kilne" }}`
+                  : gt`Send message to ${{ product: "Kilne" }}`
+              }
               accessibilityState={{ disabled: !canSend }}
               disabled={!canSend}
               onPress={() => void handleSend()}
@@ -1615,7 +1654,11 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
           <View className="items-center gap-1">
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={talk.speakerMuted ? "Unmute Kilne speaker" : "Mute Kilne speaker"}
+              accessibilityLabel={
+                talk.speakerMuted
+                  ? gt`Unmute ${{ product: "Kilne" }} speaker`
+                  : gt`Mute ${{ product: "Kilne" }} speaker`
+              }
               accessibilityState={{ selected: talk.speakerMuted, disabled: !talkActive }}
               disabled={!talkActive}
               onPress={() => setMobileTalkSpeakerMuted(!talk.speakerMuted)}
@@ -1641,7 +1684,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                 color: talk.speakerMuted ? SUPERBOT_PALETTE.coralRose : SUPERBOT_PALETTE.sand,
               }}
             >
-              {talk.speakerMuted ? "Muted" : "Speaker"}
+              {talk.speakerMuted ? gt`Muted` : gt`Speaker`}
             </Text>
           </View>
 
@@ -1650,8 +1693,8 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
             {talkActive ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="End Talk"
-                accessibilityHint="Ends Talk audio while keeping Kilne conversation open"
+                accessibilityLabel={gt`End Talk`}
+                accessibilityHint={gt`Ends Talk audio while keeping ${{ product: "Kilne" }} conversation open`}
                 onPress={endMobileTalkAudio}
                 className="size-[58px] items-center justify-center rounded-full active:opacity-85"
                 style={{ backgroundColor: SUPERBOT_PALETTE.coralRose }}
@@ -1666,8 +1709,8 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
             ) : (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Start Talk"
-                accessibilityHint="Starts Kilne Talk audio in this conversation"
+                accessibilityLabel={gt`Start Talk`}
+                accessibilityHint={gt`Starts ${{ product: "Kilne" }} Talk audio in this conversation`}
                 accessibilityState={{ disabled: onStartOrRetryTalk === null }}
                 disabled={onStartOrRetryTalk === null}
                 onPress={() => onStartOrRetryTalk?.(retryOverride)}
@@ -1678,7 +1721,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
               </Pressable>
             )}
             <Text textRole="caption" style={{ color: SUPERBOT_PALETTE.sand }}>
-              {talkActive ? "End Talk" : "Start Talk"}
+              {talkActive ? gt`End Talk` : gt`Start Talk`}
             </Text>
           </View>
 
@@ -1686,7 +1729,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
           <View className="items-center gap-1">
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={talk.micMuted ? "Unmute microphone" : "Mute microphone"}
+              accessibilityLabel={talk.micMuted ? gt`Unmute microphone` : gt`Mute microphone`}
               accessibilityState={{ selected: talk.micMuted, disabled: !talkActive }}
               disabled={!talkActive}
               onPress={() => setMobileTalkMicMuted(!talk.micMuted)}
@@ -1710,7 +1753,7 @@ export function SuperbotFullScreenExperience(props: SuperbotFullScreenExperience
                 color: talk.micMuted ? SUPERBOT_PALETTE.coralRose : SUPERBOT_PALETTE.sand,
               }}
             >
-              {talk.micMuted ? "Mic off" : "Mic"}
+              {talk.micMuted ? gt`Mic off` : gt`Mic`}
             </Text>
           </View>
         </View>

@@ -1,4 +1,5 @@
 import type { EnvironmentThreadShell } from "../state/models.ts";
+import { mSource, msg } from "gt-i18n";
 import {
   formatComposerContextReference,
   superbotTaskContextRecord,
@@ -167,7 +168,7 @@ export function formatRelativeTimeCompact(iso: string, nowMs: number): string {
   const parsed = Date.parse(iso);
   if (!Number.isFinite(parsed)) return "";
   const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
-  if (diffSec < 45) return "Just now";
+  if (diffSec < 45) return mSource(msg("Just now"));
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin}m ago`;
   const diffHr = Math.floor(diffMin / 60);

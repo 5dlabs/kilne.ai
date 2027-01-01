@@ -1,15 +1,19 @@
 import {
-  AuthSettingsWriteScope,
+  ENVIRONMENT_MACHINE_KIND_LABELS,
+  environmentIconLock,
+} from "@t3tools/client-runtime/environment-identity";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
   ENVIRONMENT_MACHINE_KINDS,
   isEnvironmentMachineKind,
-  resolveEnvironmentMachineKind,
-  type EnvironmentId,
-  type ServerConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
+import { resolveEnvironmentMachineKind, type ServerConfig } from "@t3tools/contracts/server";
+import { T, useGT, useMessages } from "gt-react";
 
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { useEnvironmentScope } from "../../state/session";
-import { ENVIRONMENT_MACHINE_KIND_LABELS, EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
   MenuItem,
   MenuRadioGroup,
@@ -20,19 +24,6 @@ import {
   MenuSubTrigger,
 } from "../ui/menu";
 
-export function resolveEnvironmentIconPickerLock(input: {
-  readonly serverConfig: Pick<ServerConfig, "environment"> | null;
-  readonly operateAccess: "granted" | "denied" | "pending";
-}): string | null {
-  if (input.serverConfig === null) {
-    return "Connect to this environment to change its icon.";
-  }
-  if (input.operateAccess !== "granted") {
-    return "Your session on this environment cannot change its settings.";
-  }
-  return null;
-}
-
 export function EnvironmentIconMenu({
   environmentId,
   serverConfig,
@@ -40,11 +31,14 @@ export function EnvironmentIconMenu({
   readonly environmentId: EnvironmentId;
   readonly serverConfig: Pick<ServerConfig, "environment"> | null;
 }) {
+  const gt = useGT();
+  const resolve = useMessages();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const operateAccess = useEnvironmentScope(environmentId, AuthSettingsWriteScope)
-    ? "granted"
-    : "denied";
-  const lock = resolveEnvironmentIconPickerLock({ serverConfig, operateAccess });
+  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const lock = environmentIconLock(
+    { environment: serverConfig?.environment ?? null, canWriteSettings },
+    resolve,
+  );
   const detected = serverConfig?.environment.platform.machine ?? "server";
   const resolved = resolveEnvironmentMachineKind(serverConfig);
 
@@ -52,7 +46,7 @@ export function EnvironmentIconMenu({
     <MenuSub>
       <MenuSubTrigger>
         <EnvironmentMachineIcon kind={resolved} />
-        Icon
+        <T>Icon</T>
       </MenuSubTrigger>
       <MenuSubPopup>
         {lock !== null ? (
@@ -75,11 +69,13 @@ export function EnvironmentIconMenu({
               <span className="flex min-w-0 items-center gap-2">
                 <EnvironmentMachineIcon kind={kind} className="size-3.5 shrink-0" />
                 <span className="min-w-0 flex-1 truncate">
-                  {ENVIRONMENT_MACHINE_KIND_LABELS[kind]}
+                  {resolve(ENVIRONMENT_MACHINE_KIND_LABELS[kind])}
                 </span>
                 {kind === detected ? (
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {serverConfig?.environment.platform.machine ? "detected" : "default"}
+                    {serverConfig?.environment.platform.machine
+                      ? gt({ context: "machine kind detected automatically" })`detected`
+                      : gt({ context: "machine kind used when none is detected" })`default`}
                   </span>
                 ) : null}
               </span>

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ProjectId, ServerSettings } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { T, useGT } from "gt-react";
 import { ExternalLink, Minimize2, PhoneOff } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { serverEnvironment } from "../../state/server";
@@ -37,6 +38,7 @@ function openSuperbot() {
 const EMPTY_SERVER_SETTINGS_ATOM = Atom.make<ServerSettings | null>(null);
 
 export function SidebarVoiceConversation() {
+  const gt = useGT();
   const snapshot = useVoiceConversation();
   const surfaceState = useSuperbotSurface();
   const activity = useSuperbotActivityValue();
@@ -81,7 +83,9 @@ export function SidebarVoiceConversation() {
       onClick={openSuperbot}
     >
       <ExternalLink aria-hidden="true" className="size-3.5" />
-      <span>Open Kilne</span>
+      <span>
+        <T>Open Kilne</T>
+      </span>
     </Button>
   );
 
@@ -90,9 +94,9 @@ export function SidebarVoiceConversation() {
   const status = mapSnapshotToVoiceAgentStatus(snapshot);
   const transport = resolveSuperbotTransportBadge(snapshot);
   const subtitle = snapshot.realtimeTarget?.title
-    ? `Thread: ${snapshot.realtimeTarget.title}`
+    ? gt`Thread: ${{ title: snapshot.realtimeTarget.title }}`
     : snapshot.acknowledged
-      ? "Waiting for reply…"
+      ? gt`Waiting for reply…`
       : undefined;
 
   // When popped out into the standalone Orb Session window, keep a lightweight mic-active
@@ -106,17 +110,19 @@ export function SidebarVoiceConversation() {
           className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-card px-2.5 py-2 text-xs text-foreground"
         >
           <div className="min-w-0">
-            <p className="truncate font-medium">Kilne popped out</p>
+            <p className="truncate font-medium">
+              <T>Kilne popped out</T>
+            </p>
             <p className="truncate text-2xs text-muted-foreground">
               {status === "connecting"
-                ? "Connecting…"
+                ? gt`Connecting…`
                 : status === "error"
-                  ? "Needs attention"
+                  ? gt`Needs attention`
                   : snapshot.micMuted
-                    ? "Mic muted"
+                    ? gt`Mic muted`
                     : status === "speaking"
-                      ? "Speaking"
-                      : "Mic live"}
+                      ? gt`Speaking`
+                      : gt`Mic live`}
             </p>
             <div className="mt-1 flex items-center">
               <VoiceAgentTransportBadge transport={transport} compact />
@@ -131,14 +137,16 @@ export function SidebarVoiceConversation() {
                     type="button"
                     variant="outline"
                     size="icon-sm-pill"
-                    aria-label="Dock back Voice Assistant"
+                    aria-label={gt`Dock back Voice Assistant`}
                     onClick={() => dockBackSuperbot({ focusDock: true })}
                   >
                     <Minimize2 aria-hidden="true" className="size-3" />
                   </Button>
                 }
               />
-              <TooltipPopup side="top">Dock back Voice Assistant</TooltipPopup>
+              <TooltipPopup side="top">
+                <T>Dock back Voice Assistant</T>
+              </TooltipPopup>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger
@@ -147,14 +155,16 @@ export function SidebarVoiceConversation() {
                     type="button"
                     variant="destructive"
                     size="icon-sm-pill"
-                    aria-label="End voice conversation"
+                    aria-label={gt`End voice conversation`}
                     onClick={stopVoiceConversation}
                   >
                     <PhoneOff aria-hidden="true" className="size-3" />
                   </Button>
                 }
               />
-              <TooltipPopup side="top">End voice conversation</TooltipPopup>
+              <TooltipPopup side="top">
+                <T>End voice conversation</T>
+              </TooltipPopup>
             </Tooltip>
           </div>
         </div>
@@ -166,7 +176,7 @@ export function SidebarVoiceConversation() {
     <div className="space-y-1.5">
       {openTrigger}
       <VoiceAgentDock
-        title="Kilne"
+        title={gt`Kilne`}
         subtitle={subtitle}
         transport={transport}
         status={status}

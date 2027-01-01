@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { T, useGT } from "gt-react";
 import { WrenchIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -8,7 +9,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { buildFixAllHandoff } from "./pullRequestDetail.logic";
-import type { EnvironmentPullRequestEntry } from "./pullRequestList.logic";
+import type { EnvironmentPullRequestEntry } from "@t3tools/client-runtime/pull-request-list-merge";
 import { usePullRequestDetail } from "./usePullRequestDetail";
 import { usePullRequestHandoffs } from "./usePullRequestActions";
 
@@ -25,6 +26,7 @@ const entryKey = (entry: EnvironmentPullRequestEntry) =>
  * thread, from a fresh read of the change rather than the list's or a cached copy.
  */
 export function PullRequestFixAllButton({ entry }: { entry: EnvironmentPullRequestEntry }) {
+  const gt = useGT();
   const [running, setRunning] = useState(false);
   const canWrite = useAtomValue(
     pullRequestEnvironment.runAction.permissionAtom(entry.environmentId),
@@ -40,16 +42,18 @@ export function PullRequestFixAllButton({ entry }: { entry: EnvironmentPullReque
             variant="destructive-outline"
             size="xs"
             className="mr-2 shrink-0"
-            aria-label={`Fix all for #${entry.number}`}
+            aria-label={gt`Fix all for #${{ number: entry.number }}`}
             disabled={busy}
             onClick={() => setRunning(true)}
           />
         }
       >
         {busy ? <Spinner size="xs" /> : <WrenchIcon aria-hidden className="size-3" />}
-        Fix all
+        <T>Fix all</T>
       </TooltipTrigger>
-      <TooltipPopup>Fix conflicts, failing checks and open comments in a new thread</TooltipPopup>
+      <TooltipPopup>
+        <T>Fix conflicts, failing checks and open comments in a new thread</T>
+      </TooltipPopup>
     </Tooltip>
   );
 }
@@ -61,6 +65,7 @@ function FixAllRunner({
   entry: EnvironmentPullRequestEntry;
   onDone: () => void;
 }) {
+  const gt = useGT();
   const reference = {
     projectId: entry.projectId,
     host: entry.host,
@@ -83,12 +88,12 @@ function FixAllRunner({
     if (started.current) return;
     const stop = (title: string) => {
       started.current = true;
-      toastManager.add({ type: "error", title, description: "Open it and try again." });
+      toastManager.add({ type: "error", title, description: gt`Open it and try again.` });
       onDone();
     };
-    if (failure) return stop("Could not load the change to fix");
+    if (failure) return stop(gt`Could not load the change to fix`);
     if (!fresh || detail === null || activity === null) {
-      const timer = setTimeout(() => stop("Loading the change took too long"), LOAD_TIMEOUT_MS);
+      const timer = setTimeout(() => stop(gt`Loading the change took too long`), LOAD_TIMEOUT_MS);
       return () => clearTimeout(timer);
     }
     started.current = true;
@@ -98,11 +103,11 @@ function FixAllRunner({
       onDone();
     });
     return undefined;
-  }, [activity, detail, failure, fresh, key, onDone, startHandoff]);
+  }, [activity, detail, failure, fresh, gt, key, onDone, startHandoff]);
   return (
     <Button variant="destructive-outline" size="xs" className="mr-2 shrink-0" disabled>
       <Spinner size="xs" />
-      Preparing...
+      <T>Preparing...</T>
     </Button>
   );
 }

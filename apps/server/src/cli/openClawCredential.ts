@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Validate inherited stdio descriptors by number.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Validate inherited stdio descriptors by number.
 import * as NodeFS from "node:fs";
 import { resolveOpenClawExecSecret } from "../provider/OpenClawKeychain.ts";
 

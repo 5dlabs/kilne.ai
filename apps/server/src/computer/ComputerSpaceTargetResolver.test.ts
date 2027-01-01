@@ -113,7 +113,7 @@ describe("ComputerSpaceTargetResolver", () => {
         });
         expect(Redacted.value(value.token)).toBe(TOKEN);
         expect(JSON.stringify(value)).not.toContain(TOKEN);
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("is unconfigured without both the url and the token", () =>

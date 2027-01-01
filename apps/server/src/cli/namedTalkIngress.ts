@@ -184,6 +184,9 @@ export const namedTalkIngressCommand = Command.make("named-talk-ingress", {
         );
         if (!existingIsOurs) {
           const encoded = yield* encodeProxyIngressConfig(ours).pipe(
+            Effect.tapError((cause) =>
+              Effect.logDebug("Failed to encode Named Talk proxy ingress config", { cause }),
+            ),
             Effect.mapError(
               () =>
                 new TailscaleTalkIngressError({ detail: "Could not encode the ingress config." }),

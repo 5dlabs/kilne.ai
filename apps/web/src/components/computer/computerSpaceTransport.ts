@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import { COMPUTER_SPACE_REVOKED_CLOSE_CODE } from "@t3tools/contracts";
 
 import { type ComputerSpaceAccess, withComputerSpaceQuery } from "~/state/computerSpace";
@@ -116,8 +118,10 @@ function parseStatusResponse(body: unknown): ComputerSpaceStatusResponse | null 
     ...(isRecord(body.target) && typeof body.target.label === "string"
       ? { name: body.target.label }
       : {}),
-    ...(body.health === "unauthorized" ? { message: "Computer Space authorization failed." } : {}),
-    ...(body.health === "unreachable" ? { message: "Computer Space is unreachable." } : {}),
+    ...(body.health === "unauthorized"
+      ? { message: m(msg("Computer Space authorization failed.")) }
+      : {}),
+    ...(body.health === "unreachable" ? { message: m(msg("Computer Space is unreachable.")) } : {}),
   };
 }
 

@@ -1,6 +1,6 @@
 import "~/index.css";
 
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -106,6 +106,7 @@ function SuperbotComputerHarness(props: {
       onDockBack={noop}
       onSendText={async () => {}}
       fileStagingLimit={null}
+      indirectUploadRoute={null}
       allowAttachments={false}
       computerOpen={computerOpen}
       computerLayout={computerLayout}
@@ -131,6 +132,7 @@ function makeRightPanelProps(overrides: Partial<RightPanelTabsProps> = {}): Righ
   const noop = () => {};
   return {
     mode: "inline",
+    onCloseSelectedSurfaces: noop,
     keybindings: [],
     getShortcutContext: () => ({
       terminalFocus: false,
@@ -343,7 +345,7 @@ describe("RightPanelTabs Computer tab wiring", () => {
     expect(computerItem?.textContent).toContain("C");
 
     // Disabled launcher item must not trigger onAddComputer
-    await userEvent.click(computerItem!);
+    computerItem!.click();
     expect(onAddComputer).not.toHaveBeenCalled();
   });
 

@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { useEffect, useRef } from "react";
 import { View } from "react-native";
 
@@ -24,6 +25,7 @@ export function SuperbotTalkControl(props: {
   /** Null until the environment connection is prepared; Talk can't start without it. */
   readonly createPorts: (() => SuperbotTalkPorts) | null;
 }) {
+  const gt = useGT();
   const talk = useMobileTalk();
   const stopOwnedSession = useRef<(() => void) | null>(null);
   const { environmentId, threadId, modelSelection } = props.target;
@@ -63,11 +65,11 @@ export function SuperbotTalkControl(props: {
 
   return (
     <ListSection
-      title="Talk"
+      title={gt`Talk`}
       footer={
         props.block ??
         props.footer ??
-        "Two-way voice with Kilne's dedicated conversation over hosted LiveKit."
+        gt`Two-way voice with ${{ product: "Kilne" }}'s dedicated conversation over hosted LiveKit.`
       }
     >
       <View className="flex-row items-center justify-between gap-3 px-4 py-3">

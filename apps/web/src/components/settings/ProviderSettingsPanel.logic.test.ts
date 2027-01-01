@@ -1,16 +1,20 @@
 import {
-  AuthProvidersManageScope,
-  ProjectId,
+  buildProviderInstanceOverridePatch,
+  resolveRemoteOperateAccess,
+} from "@t3tools/client-runtime/provider-instance-settings";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import {
   ProviderDriverKind,
   type ProviderInstanceConfig,
   ProviderInstanceId,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import { type ServerSettings } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  buildProviderInstanceOverridePatch,
-  resolveRemoteOperateAccess,
+  buildProviderEnvironmentOptions,
+  resolveSelectedProviderEnvironmentId,
   shouldAdoptManagedCodexAfterEnable,
   shouldClearCodexEnableProbe,
   shouldStartManagedCodexSetup,
@@ -38,18 +42,6 @@ describe("buildProviderInstanceOverridePatch", () => {
         providerInstances: { [instanceId]: { enabled: false } },
       },
     });
-  });
-
-  it("resets the only override by clearing the whole project entry", () => {
-    const settings: Pick<ServerSettings, "projectSettingsOverrides"> = {
-      projectSettingsOverrides: {
-        [projectId]: { providerInstances: { [instanceId]: { enabled: true } } },
-      },
-    };
-
-    expect(
-      buildProviderInstanceOverridePatch(settings, [projectId], instanceId, undefined),
-    ).toEqual({ [projectId]: null });
   });
 
   it("sends providerInstances: {} explicitly when clearing the last instance override leaves other keys", () => {
@@ -116,6 +108,29 @@ describe("remote operate access", () => {
         hasError: false,
       }),
     ).toBe("denied");
+  });
+});
+
+describe("buildProviderEnvironmentOptions", () => {
+  it("orders pinned environments ahead of the primary and unpinned environments", () => {
+    const primary = EnvironmentId.make("env-primary");
+    const alpha = EnvironmentId.make("env-alpha");
+    const zeta = EnvironmentId.make("env-zeta");
+    const beta = EnvironmentId.make("env-beta");
+
+    const ordered = buildProviderEnvironmentOptions(
+      [
+        { environmentId: alpha, label: "Alpha" },
+        { environmentId: primary, label: "Primary" },
+        { environmentId: zeta, label: "Zeta", pinned: true },
+        { environmentId: beta, label: "Beta", pinned: true },
+      ],
+      primary,
+    );
+
+    expect(ordered.map((env) => env.environmentId)).toEqual([beta, zeta, primary, alpha]);
+    // Implicit selection ignores pin order so pinning does not silently switch the active server.
+    expect(resolveSelectedProviderEnvironmentId(ordered, null, null)).toBe(alpha);
   });
 });
 

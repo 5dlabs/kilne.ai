@@ -22,7 +22,9 @@ import {
   type VoiceRealtimeTransport,
 } from "@t3tools/contracts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
+import { m } from "~/i18n/messages";
 import { randomUUID } from "../lib/utils";
 import { openRealtimeConversationRecord } from "./realtimeConversationRecord";
 import {
@@ -144,6 +146,14 @@ function publishOtherWindowVoice(next: OtherWindowVoiceState | null) {
   for (const listener of otherWindowVoiceListeners) listener();
 }
 
+function postVoiceBroadcast(
+  channel: BroadcastChannel | null | undefined,
+  message: VoiceWindowBroadcast,
+): void {
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel.postMessage takes no targetOrigin
+  channel?.postMessage(message);
+}
+
 function getVoiceBroadcastChannel(): BroadcastChannel | null {
   if (voiceBroadcastChannel !== null) return voiceBroadcastChannel;
   if (typeof BroadcastChannel === "undefined") return null;
@@ -154,14 +164,14 @@ function getVoiceBroadcastChannel(): BroadcastChannel | null {
       if (!msg || typeof msg !== "object") return;
       if (msg.type === "query") {
         if (msg.senderId !== voiceWindowId && active && snapshot) {
-          channel.postMessage({
+          postVoiceBroadcast(channel, {
             type: "active",
             ownerId: voiceWindowId,
             environmentId: snapshot.environmentId,
             ...(snapshot.realtimeTarget?.title
               ? { targetTitle: snapshot.realtimeTarget.title }
               : {}),
-          } satisfies VoiceWindowBroadcast);
+          });
         }
         return;
       }
@@ -182,10 +192,10 @@ function getVoiceBroadcastChannel(): BroadcastChannel | null {
     if (typeof window !== "undefined") {
       window.addEventListener("pagehide", () => {
         if (active) {
-          channel.postMessage({
+          postVoiceBroadcast(channel, {
             type: "released",
             ownerId: voiceWindowId,
-          } satisfies VoiceWindowBroadcast);
+          });
         }
       });
     }
@@ -209,17 +219,17 @@ function broadcastVoiceState(
   if (!channel) return;
   try {
     if (state.active) {
-      channel.postMessage({
+      postVoiceBroadcast(channel, {
         type: "active",
         ownerId: voiceWindowId,
         environmentId: state.environmentId,
         ...(state.targetTitle ? { targetTitle: state.targetTitle } : {}),
-      } satisfies VoiceWindowBroadcast);
+      });
     } else {
-      channel.postMessage({
+      postVoiceBroadcast(channel, {
         type: "released",
         ownerId: voiceWindowId,
-      } satisfies VoiceWindowBroadcast);
+      });
     }
   } catch {
     // Ignore closed channel during page teardown.
@@ -254,10 +264,10 @@ export function useOtherWindowVoiceActive(): OtherWindowVoiceState | null {
       otherWindowVoiceListeners.add(listener);
       const channel = getVoiceBroadcastChannel();
       try {
-        channel?.postMessage({
+        postVoiceBroadcast(channel, {
           type: "query",
           senderId: voiceWindowId,
-        } satisfies VoiceWindowBroadcast);
+        });
       } catch {
         // Ignore channel errors in restricted environments.
       }
@@ -430,7 +440,7 @@ export async function startVoiceConversation(input: {
       ? undefined
       : {
           threadId: input.realtimeThreadId,
-          title: "Current chat",
+          title: m(msg("Current chat")),
           ...(input.realtimeModelSelection ? { modelSelection: input.realtimeModelSelection } : {}),
         };
   let realtimeTransport: "direct" | "livekit" | undefined;
@@ -678,7 +688,7 @@ export async function startVoiceConversation(input: {
       }
       realtimeTarget = {
         threadId: ensured.threadId,
-        title: realtimeTarget?.title ?? "Current chat",
+        title: realtimeTarget?.title ?? m(msg("Current chat")),
         ...(syncedSelection ? { modelSelection: syncedSelection } : {}),
       };
     }

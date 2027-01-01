@@ -1,17 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  AuthSourceControlWriteScope,
-  EnvironmentId,
-  WS_METHODS,
-  type AnkraRepository,
-  type AuthSessionState,
-} from "@t3tools/contracts";
+import type { AnkraRepository } from "@t3tools/contracts/ankraPipeline";
+import { AuthSourceControlWriteScope, type AuthSessionState } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { vi } from "vite-plus/test";
 
 import {
@@ -36,6 +35,7 @@ const mockSessionStateAtom = Atom.family((_id: EnvironmentId) =>
   Atom.make<AsyncResult.AsyncResult<AuthSessionState, string>>(AsyncResult.initial()),
 );
 
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- isolates sessionStateAtom for unit testing permissionAtom wiring
 vi.mock("./session.ts", () => ({
   createEnvironmentSessionAtoms: () => ({ sessionStateAtom: mockSessionStateAtom }),
 }));
@@ -288,13 +288,11 @@ describe("ankraPipelines state helpers", () => {
         }).pipe(Effect.tap(() => Effect.yieldNow));
         expect(initialRuns.runs[0]?.runNumber).toBe(1);
 
-        const dispatchResult = yield* Effect.promise(() =>
-          atoms.dispatchRun.run(registry, {
-            environmentId: ENV_ID,
-            input: { repositoryId: "repo-1", ref: "main" },
-          }),
-        );
-        expect(AsyncResult.isSuccess(dispatchResult)).toBe(true);
+        const dispatchResult = yield* atoms.dispatchRun.run(registry, {
+          environmentId: ENV_ID,
+          input: { repositoryId: "repo-1", ref: "main" },
+        });
+        expect(dispatchResult.id).toBe("run-2");
 
         const refreshedRuns = yield* AtomRegistry.getResult(registry, listRunsAtom, {
           suspendOnWaiting: true,

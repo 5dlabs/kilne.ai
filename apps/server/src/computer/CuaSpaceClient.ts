@@ -49,12 +49,16 @@ const call = Effect.fn("CuaSpaceClient.call")(function* (
   const response = yield* client.execute(request).pipe(
     Effect.provideService(HttpClient.TracerPropagationEnabled, false),
     Effect.timeout("10 seconds"),
+    Effect.tapError((cause) => Effect.logDebug("CuaSpace request failed", { reason: cause._tag })),
     Effect.mapError(() => new CuaSpaceError({ reason: "unreachable" })),
   );
   if (response.status === 401 || response.status === 403)
     return yield* new CuaSpaceError({ reason: "unauthorized" });
   if (response.status !== 200) return yield* new CuaSpaceError({ reason: "unreachable" });
   const body = yield* response.arrayBuffer.pipe(
+    Effect.tapError((cause) =>
+      Effect.logDebug("CuaSpace response body read failed", { reason: cause._tag }),
+    ),
     Effect.mapError(() => new CuaSpaceError({ reason: "unreachable" })),
   );
   const parsed = yield* Effect.try({

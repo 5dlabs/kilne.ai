@@ -11,6 +11,8 @@ import {
   type VoicePlayback,
 } from "@t3tools/client-runtime/voice-conversation";
 import type { ModelSelection, ThreadId } from "@t3tools/contracts";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import { connectLiveKitRoom, type LiveKitRoomConnection } from "./liveKitRoomTransport";
 import type { SpeechBargeInGateOptions } from "./speechBargeInGate";
 
@@ -73,7 +75,7 @@ export function openElevenRealtimeConversation(input: {
       : {}),
     connectRoom: (roomInput: RealtimeLiveKitRoomInput) => {
       if (!connectRoom && !microphoneStream) {
-        roomInput.onError("No microphone stream is available for LiveKit voice.");
+        roomInput.onError(m(msg("No microphone stream is available for LiveKit voice.")));
         return { disconnect: () => undefined };
       }
       const connector = connectRoom ?? connectLiveKitRoom;
