@@ -118,6 +118,15 @@ describe("openSupervisedRealtimeVoiceConversation", () => {
     vi.useRealTimers();
   });
 
+  it("releases the microphone without reconnecting after another device takes over", async () => {
+    const talk = harness();
+    talk.goLive(0);
+    talk.sockets[0]!.receive({ type: "provider-event", event: { type: "t3.named-handoff" } });
+    expect(last(talk.states)).toMatchObject({ phase: "ended" });
+    await vi.runOnlyPendingTimersAsync();
+    expect(talk.reconnectUrl).not.toHaveBeenCalled();
+  });
+
   it("reconnects quietly after a forced control socket close and keeps the transcript", async () => {
     const talk = harness();
     talk.goLive(0);

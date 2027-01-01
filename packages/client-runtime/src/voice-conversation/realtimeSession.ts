@@ -1355,6 +1355,7 @@ export function openRealtimeVoiceConversation(input: RealtimeVoiceConversationOp
         return;
       }
       if (namedAgent && event.event.type !== "session.created") {
+        if (event.event.type === "t3.named-handoff") return finish("local-stop");
         if (event.event.type === "t3.named-interrupted") {
           pendingNamedInterrupts = Math.max(0, pendingNamedInterrupts - 1);
           input.onNamedTurnSettled?.();

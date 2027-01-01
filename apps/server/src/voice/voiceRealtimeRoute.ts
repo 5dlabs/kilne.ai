@@ -228,6 +228,8 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
         const hasDpopProof =
           (request.headers.dpop?.trim() ?? "") !== "" || (rawDpopParams[0]?.trim() ?? "") !== "";
         const {
+          clusterBind,
+          clusterThread,
           directory: namedTalkDirectory,
           workerKey: namedTalkWorkerKey,
           speechMode: namedTalkSpeechModeRaw,
@@ -250,6 +252,7 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
           )
         )
           return HttpServerResponse.empty({ status: 403 });
+        let sharedOwnerId: string | undefined;
         if (namedTalk) {
           if (Option.isNone(config)) {
             return HttpServerResponse.empty({ status: 403 });
@@ -288,6 +291,13 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
               request: admissionRequest,
             });
             if (cloudAdmission.allowed) {
+              if (
+                clusterBind &&
+                config.value.mode === "web" &&
+                config.value.devUrl === undefined &&
+                standaloneEnvironmentId === localEnvironmentId
+              )
+                sharedOwnerId = ingress.linkedOwnerId;
               yield* Effect.logInfo("Named LiveKit Talk CloudLink owner upgrade admitted", {
                 environmentId: localEnvironmentId,
                 subject: session.success.subject,
@@ -336,6 +346,7 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
             }
           }
         }
+        if (clusterBind && !sharedOwnerId) return HttpServerResponse.empty({ status: 403 });
         if (rawWsTicket !== "") {
           const nowMs = yield* Clock.currentTimeMillis;
           if (!consumedWsTickets.consume(rawWsTicket, nowMs)) {
@@ -580,7 +591,7 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
               if (!liveKitConfigured) {
                 return yield* new VoiceSessionError({ reason: "livekit-not-configured" });
               }
-              if (namedTalk && !hasLiveKitValue(liveKitVoice.geminiApiKey)) {
+              if (namedTalk && !clusterBind && !hasLiveKitValue(liveKitVoice.geminiApiKey)) {
                 return yield* Effect.fail(
                   new VoiceRealtimeControlError({
                     stage: "config",
@@ -616,7 +627,7 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
                 liveKitSecretRefIndex = refs.length;
                 refs.push(liveKitVoice.apiSecret);
               }
-              if (namedTalk && isSecretReference(liveKitVoice.geminiApiKey)) {
+              if (namedTalk && !clusterBind && isSecretReference(liveKitVoice.geminiApiKey)) {
                 geminiRefIndex = refs.length;
                 refs.push(liveKitVoice.geminiApiKey);
               }
@@ -678,11 +689,15 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
               }
 
               if (namedTalk) {
-                const rawGeminiApiKey =
-                  geminiRefIndex === undefined
+                const rawGeminiApiKey = clusterBind
+                  ? undefined
+                  : geminiRefIndex === undefined
                     ? (liveKitVoice.geminiApiKey as string)
                     : resolved[geminiRefIndex];
-                if (rawGeminiApiKey === undefined || rawGeminiApiKey.trim() === "") {
+                if (
+                  !clusterBind &&
+                  (rawGeminiApiKey === undefined || rawGeminiApiKey.trim() === "")
+                ) {
                   return yield* Effect.fail(
                     new VoiceRealtimeControlError({
                       stage: "secret-read",
@@ -693,8 +708,8 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
                     }),
                   );
                 }
-                const geminiApiKey = rawGeminiApiKey.trim();
-                if (!isValidGeminiLiveApiKey(geminiApiKey)) {
+                const geminiApiKey = rawGeminiApiKey?.trim() ?? "";
+                if (!clusterBind && !isValidGeminiLiveApiKey(geminiApiKey)) {
                   return yield* Effect.fail(
                     new VoiceRealtimeControlError({
                       stage: "config",
@@ -711,6 +726,21 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
                 const environmentId = yield* environment.value.getEnvironmentId;
                 const projectSuperbotThreadId =
                   superbotThreadIdsByProject?.[selected.target.projectId] ?? null;
+                if (
+                  clusterBind &&
+                  (clusterThread !== selected.target.threadId ||
+                    projectSuperbotThreadId !== selected.target.threadId)
+                ) {
+                  return yield* Effect.fail(
+                    new VoiceRealtimeControlError({
+                      stage: "thread-resolution",
+                      category: "invalid-argument",
+                      reason: "cluster-project-superbot",
+                      message:
+                        "Cluster voice requires the selected project's configured Superbot thread.",
+                    }),
+                  );
+                }
                 const configuredSuperbotCandidates = [
                   projectSuperbotThreadId,
                   superbotThreadId,
@@ -812,6 +842,13 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
                 namedSession = yield* Effect.tryPromise({
                   try: (signal) =>
                     openNamedTalk({
+                      clusterBind,
+                      sharedOwnerId,
+                      onHandoff: () => {
+                        void run(
+                          send({ type: "provider-event", event: { type: "t3.named-handoff" } }),
+                        ).then(ended, ended);
+                      },
                       directory: namedTalkDirectory,
                       workerKey: namedTalkWorkerKey,
                       environmentId,
