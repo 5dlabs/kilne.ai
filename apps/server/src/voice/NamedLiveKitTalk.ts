@@ -5,6 +5,10 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Worker proof and room correlation.
 import * as NodeCrypto from "node:crypto";
+import * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { AgentDispatchClient, RoomServiceClient } from "livekit-server-sdk";
 import {
@@ -150,6 +154,45 @@ export function isDevNamedTalkNetworkExposed(config: {
   readonly tailscaleServeEnabled: boolean;
 }): boolean {
   return !LOOPBACK_HOSTS.has(config.host ?? "") || config.tailscaleServeEnabled;
+}
+
+export const readNamedTalkWorker = Effect.gen(function* () {
+  const directory = (yield* Config.String("T3_DEV_NAMED_TALK_SOCKET_DIR").pipe(
+    Config.withDefault(""),
+  )).trim();
+  const key = yield* Config.Redacted("T3_DEV_NAMED_TALK_WORKER_KEY").pipe(Config.option);
+  const workerKey = Option.isSome(key) ? Redacted.value(key.value).trim() : "";
+  const speechMode = (yield* Config.String("T3_DEV_NAMED_TALK_SPEECH_MODE").pipe(
+    Config.withDefault(""),
+  )).trim();
+  const standaloneId = (yield* Config.String("T3_STANDALONE_NAMED_TALK_ENVIRONMENT_ID").pipe(
+    Config.withDefault(""),
+  )).trim();
+  return {
+    directory,
+    workerKey,
+    speechMode,
+    configured: directory !== "" || workerKey !== "" || speechMode !== "" || standaloneId !== "",
+    standaloneEnvironmentId:
+      directory.startsWith("/") &&
+      /^[a-f0-9]{64}$/.test(workerKey) &&
+      speechMode === "gemini-live" &&
+      standaloneId !== ""
+        ? standaloneId
+        : undefined,
+  };
+});
+
+export function isStandaloneNamedTalkEnvironment(
+  config: DevNamedTalkEnvironmentConfig,
+  environmentId: EnvironmentId,
+  standaloneEnvironmentId: string | undefined,
+): boolean {
+  return (
+    config.mode === "web" &&
+    config.devUrl === undefined &&
+    standaloneEnvironmentId === environmentId
+  );
 }
 
 export function isDevNamedTalkEnvironment(config: DevNamedTalkEnvironmentConfig): boolean {
@@ -334,18 +377,26 @@ function isCloudflareHttpsVisitorHeaderValid(rawVisitor: string | undefined): bo
 }
 
 /**
- * Admits off-LAN Named Talk through T3 Connect only with all of: the Dev environment enabled, a
+ * Admits off-LAN Named Talk through T3 Connect only with all of: an eligible environment, a
  * live verified Cloudflare Tunnel, a direct loopback `cloudflared` peer with matching HTTPS ingress
  * headers, and a DPoP-bound T3 Connect owner with read+operate scopes and a single-use ticket.
  */
 export function authorizeCloudConnectNamedTalkRequest(input: {
   readonly config: DevNamedTalkAdmissionConfig;
+  readonly standaloneEnvironmentId?: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly ingress: CloudConnectNamedTalkIngressEvidence;
   readonly session: CloudConnectNamedTalkAdmissionSession;
   readonly request: DevNamedTalkAdmissionRequest;
 }): CloudConnectNamedTalkAdmissionResult {
-  if (!isDevNamedTalkEnvironment(input.config)) {
+  if (
+    !isDevNamedTalkEnvironment(input.config) &&
+    !isStandaloneNamedTalkEnvironment(
+      input.config,
+      input.environmentId,
+      input.standaloneEnvironmentId,
+    )
+  ) {
     return { allowed: false, reason: "environment-not-allowed" };
   }
 

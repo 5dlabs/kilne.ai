@@ -44,6 +44,7 @@ import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts
 import { requestUrl } from "../requestUrl.ts";
 import {
   authorizeCloudConnectNamedTalkRequest,
+  readNamedTalkWorker,
   authorizeDevNamedTalkRequest,
   authorizePairedDeviceNamedTalkRequest,
   createSingleUseTicketGuard,
@@ -226,22 +227,15 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
         const rawWsTicket = rawWsTickets[0]?.trim() ?? "";
         const hasDpopProof =
           (request.headers.dpop?.trim() ?? "") !== "" || (rawDpopParams[0]?.trim() ?? "") !== "";
-        const namedTalkDirectory = (yield* Config.String("T3_DEV_NAMED_TALK_SOCKET_DIR").pipe(
-          Config.withDefault(""),
+        const {
+          directory: namedTalkDirectory,
+          workerKey: namedTalkWorkerKey,
+          speechMode: namedTalkSpeechModeRaw,
+          configured: namedTalk,
+          standaloneEnvironmentId,
+        } = yield* readNamedTalkWorker.pipe(
           Effect.provideService(ConfigProvider.ConfigProvider, configProvider),
-        )).trim();
-        const namedTalkWorkerKeyOption = yield* Config.Redacted(
-          "T3_DEV_NAMED_TALK_WORKER_KEY",
-        ).pipe(Config.option, Effect.provideService(ConfigProvider.ConfigProvider, configProvider));
-        const namedTalkWorkerKey = Option.isSome(namedTalkWorkerKeyOption)
-          ? Redacted.value(namedTalkWorkerKeyOption.value).trim()
-          : "";
-        const namedTalkSpeechModeRaw = (yield* Config.String("T3_DEV_NAMED_TALK_SPEECH_MODE").pipe(
-          Config.withDefault(""),
-          Effect.provideService(ConfigProvider.ConfigProvider, configProvider),
-        )).trim();
-        const namedTalk =
-          namedTalkDirectory !== "" || namedTalkWorkerKey !== "" || namedTalkSpeechModeRaw !== "";
+        );
         const requestedTicketUse =
           namedTalk && rawWsTicket !== "" && hasDpopProof
             ? ("voice-named-talk" as const)
@@ -286,6 +280,7 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
               managedEndpointRuntime,
             );
             const cloudAdmission = authorizeCloudConnectNamedTalkRequest({
+              standaloneEnvironmentId,
               config: config.value,
               environmentId: localEnvironmentId,
               ingress,

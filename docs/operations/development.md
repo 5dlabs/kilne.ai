@@ -373,6 +373,16 @@ Add `--signed` after configuring the platform credentials in the
 [release runbook](./release.md). macOS passkeys need a signed, provisioned app; follow the
 [Connect setup](./connect-setup.md#desktop-passkeys) for local signing and renderer HMR.
 
+### Standalone Gemini Live through Kilne Connect
+
+A standalone web server can opt in for the linked owner through its active, verified Cloudflare
+tunnel. Set `T3_STANDALONE_NAMED_TALK_ENVIRONMENT_ID` to the server's persisted environment ID
+and `T3_DEV_NAMED_TALK_SPEECH_MODE=gemini-live` on the server. Use the worker setup below with
+the same environment ID, private socket directory and shared worker key. Keep the development
+URL unset. The owner client must use a proof-bound, single-use voice ticket. A direct connection,
+Tailscale ingress, desktop bootstrap or paired session does not qualify. To disable this route,
+remove the standalone opt-in and worker variables from the server at the next service rollout.
+
 ### Named LiveKit Talk on a local Dev session (Gemini Live only)
 
 Named Talk is an opt-in for any loopback-only local Dev backend (`vp run dev` or `vp run dev:desktop`)

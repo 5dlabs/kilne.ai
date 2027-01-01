@@ -377,10 +377,24 @@ describe("NamedLiveKitTalk runtime dependency and config regression", () => {
       }),
     ).toEqual({ allowed: true });
 
-    // Negative: production environment stays closed.
+    for (const standaloneEnvironmentId of [undefined, "another-environment"]) {
+      expect(
+        authorizeCloudConnectNamedTalkRequest({
+          config: { ...devDesktopConfig, mode: "web", devUrl: undefined },
+          standaloneEnvironmentId,
+          environmentId,
+          ingress: activeIngress,
+          session: ownerSession,
+          request: validRequest,
+        }),
+      ).toEqual({ allowed: false, reason: "environment-not-allowed" });
+    }
+
+    // A production desktop cannot opt into the standalone route.
     expect(
       authorizeCloudConnectNamedTalkRequest({
         config: { ...devDesktopConfig, devUrl: undefined },
+        standaloneEnvironmentId: environmentId,
         environmentId,
         ingress: activeIngress,
         session: ownerSession,

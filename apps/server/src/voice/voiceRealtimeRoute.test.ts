@@ -4065,9 +4065,9 @@ function upgradeAndStartNamedTalkOverRawSocket(input: {
   });
 }
 
-it.live(
-  "admits verified T3 Connect owner Named Talk over active encrypted Cloudflare Tunnel with single-use DPoP-bound tickets, rejects invalid/replayed/spoofed requests before worker dispatch, and preserves desktop loopback",
-  () =>
+it.live.each(["desktop", "standalone"])(
+  "%s admits verified T3 Connect owner Named Talk over active encrypted Cloudflare Tunnel with single-use DPoP-bound tickets, rejects invalid/replayed/spoofed requests before worker dispatch, and preserves desktop loopback",
+  (target) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const directory = yield* fs.makeTempDirectoryScoped({
@@ -4102,9 +4102,9 @@ it.live(
           const base = yield* ServerConfig;
           return {
             ...base,
-            mode: "desktop" as const,
+            mode: target === "standalone" ? ("web" as const) : ("desktop" as const),
             host: "0.0.0.0",
-            devUrl: new URL("http://127.0.0.1:5733"),
+            devUrl: target === "standalone" ? undefined : new URL("http://127.0.0.1:5733"),
             desktopBootstrapToken: "desktop-bootstrap-secret-cloud-test",
             tailscaleServeEnabled: false,
           };
@@ -4121,22 +4121,24 @@ it.live(
 
       const realAuthLayer = EnvironmentAuth.layer.pipe(Layer.provideMerge(baseStorageLayer));
 
-      const envLayer = ConfigProvider.layer(
-        ConfigProvider.fromEnv({
-          env: {
-            T3_DEV_NAMED_TALK_SOCKET_DIR: directory,
-            T3_DEV_NAMED_TALK_WORKER_KEY: "test-worker-key-cloud-talk",
-            T3_DEV_NAMED_TALK_SPEECH_MODE: "gemini-live",
-          },
-        }),
-      );
-
       yield* Effect.gen(function* () {
         const auth = yield* EnvironmentAuth.EnvironmentAuth;
         const sessions = yield* SessionStore.SessionStore;
         const secretStore = yield* ServerSecretStore.ServerSecretStore;
         const identity = yield* ServerEnvironmentIdentity;
         const localEnvironmentId = yield* identity.getEnvironmentId;
+
+        const envLayer = ConfigProvider.layer(
+          ConfigProvider.fromEnv({
+            env: {
+              T3_DEV_NAMED_TALK_SOCKET_DIR: directory,
+              T3_STANDALONE_NAMED_TALK_ENVIRONMENT_ID:
+                target === "standalone" ? localEnvironmentId : "",
+              T3_DEV_NAMED_TALK_WORKER_KEY: "a".repeat(64),
+              T3_DEV_NAMED_TALK_SPEECH_MODE: "gemini-live",
+            },
+          }),
+        );
 
         // Seed verified active CloudLink tunnel state on disk (matching what CloudLink persists).
         const runtimeConfigJson = JSON.stringify({
@@ -4593,6 +4595,10 @@ it.live(
             ),
           ).toBe(401);
 
+          if (target === "standalone") {
+            expect(dispatched).toEqual([durableSuperThread]);
+            return;
+          }
           // 12. Desktop loopback preservation: desktop-bootstrap with media ticket still succeeds (101)
           // and dispatches Named Talk cleanly alongside CloudLink support.
           const desktopExchanged = yield* auth.exchangeBootstrapCredentialForAccessToken(
