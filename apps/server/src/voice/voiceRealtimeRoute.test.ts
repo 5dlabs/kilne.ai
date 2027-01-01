@@ -101,6 +101,10 @@ function connection(url: string) {
     readonly transcript?: string | undefined;
   }> = [];
   let waiting: ReturnType<typeof Promise.withResolvers<VoiceRealtimeEvent>> | undefined;
+  socket.addEventListener("close", ({ code }) => {
+    waiting?.reject(new Error(`Voice socket closed before the next event (code ${code})`));
+    waiting = undefined;
+  });
   socket.addEventListener("message", ({ data }) => {
     const frame = decode(data);
     if (frame.type === "provider-event" && frame.event.type.startsWith("t3.named-transcript.")) {
@@ -121,6 +125,9 @@ function connection(url: string) {
     next: () => {
       const next = received.shift();
       if (next) return Promise.resolve(next);
+      if (socket.readyState === WebSocket.CLOSED) {
+        return Promise.reject(new Error("No remaining events on closed voice socket"));
+      }
       waiting = Promise.withResolvers();
       return waiting.promise;
     },
@@ -2391,6 +2398,7 @@ it.live.each([
           ServerSettings.layerTest({
             elevenLabs: {
               ...DEFAULT_SERVER_SETTINGS.elevenLabs,
+              enabled: true,
               apiKey: "sk_should_never_be_used",
               voiceId: "VoiceShouldNeverBeUsed",
             },
