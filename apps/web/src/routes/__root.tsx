@@ -14,6 +14,7 @@ import { CheckIcon, CopyIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
+import { takeAccountRedirect } from "../components/clerk/authRedirect";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
 import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
@@ -69,6 +70,10 @@ const SuperBotWindow = lazy(() =>
 
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
+    if (window.location.hash.startsWith("#kilne-pair=")) {
+      const restored = takeAccountRedirect(window.location.href, window.sessionStorage);
+      if (restored) window.history.replaceState(window.history.state, "", restored);
+    }
     // Guest links open on the owner's tunnel host in a browser with no T3 session, and must
     // not trigger pairing or an environment connection.
     if (location.pathname === GUEST_PAGE_PATH) {

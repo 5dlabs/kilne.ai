@@ -26,6 +26,7 @@ import { ProjectChipIconRasterizer } from "./native/ProjectChipIconImages";
 import { ThreadArrangementHost } from "./features/threads/ThreadArrangementSheet";
 import * as Dialog from "./components/ui/Dialog";
 import { CloudAuthProvider } from "./features/cloud/CloudAuthProvider";
+import { MobileAccountSignInGate } from "./features/cloud/MobileAccountSignInGate";
 import { prepareNativeShowcaseCapture } from "./features/showcase/nativeShowcaseScene";
 import { installShowcaseCapture } from "./features/showcase/ShowcaseCaptureCoordinator";
 import {
@@ -38,6 +39,7 @@ import {
   setAgentNotificationPathname,
 } from "./features/agent-awareness/notificationNavigation";
 import {
+  clearAppShortcutTitles,
   installAppShortcuts,
   recordAppShortcutNavigationState,
 } from "./features/shortcuts/appShortcutsRuntime";
@@ -103,6 +105,7 @@ if (process.env.EXPO_PUBLIC_SHOWCASE === "1") {
 }
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
+clearAppShortcutTitles();
 void hydrateWorkspaceSelections();
 
 const linkingConfig = {
@@ -180,29 +183,44 @@ function handleNavigationReady(): void {
 
 declare const module: { readonly hot?: FoundationHotModule } | undefined;
 
+// Only pre-auth shell services (memory GC, theme appearance, and OTA bundle checks) start eagerly.
+// Workspace services (outbox delivery, attachment uploads, provider usage polling, incoming share
+// ingestion, and launcher shortcuts) mount inside MobileAccountSignInGate once signed in.
 const appServiceDisposers = [
   installUiRuntimeMemoryWarningGc(),
-  subscribeComposerDraftModelReconciliation({
-    registry: appAtomRegistry,
-    threadShellAtom: environmentThreadShells.threadShellAtom,
-    threadRefsAtom: environmentThreadShells.threadRefsAtom,
-    shellStateAtom: environmentShell.stateAtom,
-    pendingThreadIdsAtom: threadEnvironment.pendingThreadIdsAtom,
-  }),
   installAppearanceRuntime(),
-  installSubscriptionUsageRefresh(),
-  installPermissionUpdateNotice(),
-  installThreadOutboxDelivery(),
-  installComposerAttachmentUploads(),
-  startIncomingShareInbox(),
-  installAgentNotificationNavigation(linkToAppPath),
-  installAppShortcuts(linkToAppPath),
   installAppUpdateChecks(),
-  installShowcaseCapture(rootPathnameFromState),
 ];
 disposeOnFoundationReplace(typeof module === "undefined" ? undefined : module.hot, () => {
   for (const dispose of appServiceDisposers) dispose();
 });
+
+function AuthenticatedMobileServices() {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- installs authenticated workspace services only while signed in and disposes them on sign-out/expiry
+  useEffect(() => {
+    const disposers = [
+      subscribeComposerDraftModelReconciliation({
+        registry: appAtomRegistry,
+        threadShellAtom: environmentThreadShells.threadShellAtom,
+        threadRefsAtom: environmentThreadShells.threadRefsAtom,
+        shellStateAtom: environmentShell.stateAtom,
+        pendingThreadIdsAtom: threadEnvironment.pendingThreadIdsAtom,
+      }),
+      installSubscriptionUsageRefresh(),
+      installPermissionUpdateNotice(),
+      installThreadOutboxDelivery(),
+      installComposerAttachmentUploads(),
+      startIncomingShareInbox(),
+      installAgentNotificationNavigation(linkToAppPath),
+      installAppShortcuts(linkToAppPath),
+      installShowcaseCapture(rootPathnameFromState),
+    ];
+    return () => {
+      for (const dispose of disposers) dispose();
+    };
+  }, []);
+  return null;
+}
 
 // Cached shells are local reads that end in a fraction of this time; the limit only keeps a
 // failed read from holding the splash screen.
@@ -257,27 +275,30 @@ function AppContent() {
   return (
     <>
       <SplashScreenCoordinator />
-      <SubscriptionUsageCoordinator />
       <GestureHandlerRootView className="flex-1">
         <KeyboardProvider statusBarTranslucent>
           <SafeAreaProvider>
             <StatusBar barStyle={themeAppearance === "dark" ? "light-content" : "dark-content"} />
-            {/* native-stack needs the theme's dark flag to select dark native headers. */}
-            <GlobalVoiceInputControl>
-              <NativeLayoutMetricsProvider>
-                <Navigation
-                  ref={attachRootNavigation}
-                  linking={appLinking}
-                  onReady={handleNavigationReady}
-                  theme={navigationTheme}
-                  onStateChange={handleNavigationStateChange}
-                />
-                <Dialog.Host />
-                <ThreadArrangementHost />
-                <ProjectChipIconRasterizer />
-              </NativeLayoutMetricsProvider>
-            </GlobalVoiceInputControl>
-            <OverlayPortalHost />
+            <MobileAccountSignInGate>
+              <AuthenticatedMobileServices />
+              <SubscriptionUsageCoordinator />
+              {/* native-stack needs the theme's dark flag to select dark native headers. */}
+              <GlobalVoiceInputControl>
+                <NativeLayoutMetricsProvider>
+                  <Navigation
+                    ref={attachRootNavigation}
+                    linking={appLinking}
+                    onReady={handleNavigationReady}
+                    theme={navigationTheme}
+                    onStateChange={handleNavigationStateChange}
+                  />
+                  <Dialog.Host />
+                  <ThreadArrangementHost />
+                  <ProjectChipIconRasterizer />
+                </NativeLayoutMetricsProvider>
+              </GlobalVoiceInputControl>
+              <OverlayPortalHost />
+            </MobileAccountSignInGate>
           </SafeAreaProvider>
         </KeyboardProvider>
       </GestureHandlerRootView>

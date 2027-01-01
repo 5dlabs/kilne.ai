@@ -43,8 +43,9 @@ vi.mock("../../state/use-composer-drafts", () => ({
 }));
 
 vi.mock("./publicConfig", () => ({
+  hasCloudPublicConfig: vi.fn(() => false),
   resolveCloudPublicConfig: vi.fn(() => ({
-    clerk: { publishableKey: null },
+    clerk: { publishableKey: null, jwtTemplate: null },
     relay: { url: null },
   })),
   resolveRelayClerkTokenOptions: vi.fn(),
@@ -127,5 +128,28 @@ describe("cloudAccountService", () => {
     await vi.waitFor(() =>
       expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("account-1"),
     );
+  });
+
+  it("fails closed in CloudAuthProvider when publishableKey and relay URL are set without jwtTemplate", async () => {
+    vi.resetModules();
+    const getClerkInstance = vi.fn();
+    vi.doMock("@clerk/expo", () => ({
+      ClerkProvider: vi.fn(({ children }: { readonly children: unknown }) => children),
+      getClerkInstance,
+      useAuth: vi.fn(),
+    }));
+    vi.doMock("./publicConfig", () => ({
+      hasCloudPublicConfig: () => false,
+      resolveCloudPublicConfig: () => ({
+        clerk: { publishableKey: "pk_test_only", jwtTemplate: null },
+        relay: { url: "https://relay.kilne.ai" },
+      }),
+      resolveRelayClerkTokenOptions: vi.fn(),
+    }));
+
+    const { CloudAuthProvider } = await import("./CloudAuthProvider");
+    const sentinel = { kind: "child" };
+    expect(CloudAuthProvider({ children: sentinel as never })).toBe(sentinel);
+    expect(getClerkInstance).not.toHaveBeenCalled();
   });
 });

@@ -4,7 +4,7 @@ import ReactDOM from "react-dom/client";
 import "@fontsource-variable/inter";
 import "./index.css";
 
-import { hasCloudPublicConfig } from "./cloud/publicConfig";
+import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
 import { isElectron } from "./env";
 import { startAppServices } from "./appInit";
 import { AppRoot } from "./AppRoot";
@@ -13,7 +13,7 @@ import { clearChunkReloadGuard, reloadOnceForChunkLoadError } from "./lib/chunkR
 
 const router = startAppServices();
 
-const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined;
+const clerkPublishableKey = resolveCloudPublicConfig().clerkPublishableKey;
 
 let chunkLoadFailed = false;
 let reloadScheduled = false;
@@ -23,6 +23,12 @@ window.addEventListener("vite:preloadError", (event) => {
     reloadScheduled = true;
     event.preventDefault();
   }
+});
+
+// Clear the reload guard only after the router resolves its first route chunk (after sign-in).
+const unsubscribeChunkGuard = router.subscribe("onResolved", () => {
+  unsubscribeChunkGuard();
+  if (!chunkLoadFailed) clearChunkReloadGuard();
 });
 
 const app = <AppRoot router={router} />;
@@ -37,13 +43,12 @@ const managedAuthShellModule =
 
 export const startup = Promise.all([
   managedAuthShellModule?.then((module) => module.default) ?? null,
-  // Chained so settings have usually hydrated; English resolves without a chunk load.
-  router.load().then(whenLocaleReady),
+  // Defer router.load() until RouterProvider mounts inside AppAccountSignInGate so
+  // route beforeLoad (pairing/bootstrap token exchange & tracing) never runs signed out.
+  whenLocaleReady(),
 ])
   .then(([ManagedAuthShell]) => {
-    // Route chunk failures resolve router.load() and surface later through the error boundary.
     if (reloadScheduled) return;
-    if (!chunkLoadFailed) clearChunkReloadGuard();
     ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <React.StrictMode>
         {ManagedAuthShell && clerkPublishableKey ? (

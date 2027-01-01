@@ -13,7 +13,9 @@ type ProviderAuthDelivery = NonNullable<ReturnType<typeof readCodexAuthDelivery>
  * then hand it to its environment once that environment connects. Hosted web receives only
  * the one-time code; the selected environment verifies and stores tokens.
  */
-export function startProviderAuthDelivery(): void {
+let pendingDelivery: ProviderAuthDelivery | null = null;
+
+export function captureProviderAuthDelivery(): void {
   if (!window.location.hash.startsWith("#codex-auth=")) return;
   const delivery = readCodexAuthDelivery(window.location.href);
   window.history.replaceState(
@@ -21,18 +23,28 @@ export function startProviderAuthDelivery(): void {
     "",
     delivery?.returnUrl ?? `${window.location.pathname}${window.location.search}`,
   );
-  if (!delivery) return;
+  pendingDelivery = delivery ?? null;
+}
+
+export function startProviderAuthDelivery(): () => void {
+  const delivery = pendingDelivery;
+  if (!delivery) return () => {};
 
   const presentationAtom = environmentPresentations.presentationAtom(delivery.environmentId);
   if (appAtomRegistry.get(presentationAtom)?.connection.phase === "connected") {
+    pendingDelivery = null;
     void completeProviderAuth(delivery);
-    return;
+    return () => {};
   }
   const unsubscribe = appAtomRegistry.subscribe(presentationAtom, (presentation) => {
     if (presentation?.connection.phase !== "connected") return;
     unsubscribe();
+    pendingDelivery = null;
     void completeProviderAuth(delivery);
   });
+  return () => {
+    unsubscribe();
+  };
 }
 
 async function completeProviderAuth(delivery: ProviderAuthDelivery): Promise<void> {

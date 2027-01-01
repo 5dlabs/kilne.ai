@@ -51,7 +51,7 @@ import {
   syncDocumentElectronPlatformClasses,
   syncDocumentWindowControlsOverlayClass,
 } from "./lib/windowControlsOverlay";
-import { startProviderAuthDelivery } from "./providerAuthDelivery";
+import { captureProviderAuthDelivery, startProviderAuthDelivery } from "./providerAuthDelivery";
 import { getRouter, type AppRouter } from "./router";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentProjects } from "./state/projects";
@@ -138,7 +138,7 @@ function readOpenThreadRef(router: AppRouter): ScopedThreadRef | null {
  * Names the open thread and its project in the window title, or the app when none is open.
  * Screen readers read it on Alt+Tab, so it can lead with the thread and what it's doing.
  */
-function startDocumentTitle(router: AppRouter): void {
+function startDocumentTitle(router: AppRouter): () => void {
   const readOnGuestPage = () => router.state.matches.some((match) => match.routeId === "/guest");
   let openThreadRef = readOpenThreadRef(router);
   let onGuestPage = readOnGuestPage();
@@ -205,11 +205,22 @@ function startDocumentTitle(router: AppRouter): void {
     write();
   };
   watchOpenThread();
-  appAtomRegistry.subscribe(primaryServerConfigAtom, write, { immediate: true });
-  appAtomRegistry.subscribe(environmentProjects.projectsAtom, write);
-  subscribeClientSettings(write);
-  router.subscribe("onResolved", updateOpenThread);
-  useComposerDraftStore.subscribe(updateOpenThread);
+  const unsubscribeConfig = appAtomRegistry.subscribe(primaryServerConfigAtom, write, {
+    immediate: true,
+  });
+  const unsubscribeProjects = appAtomRegistry.subscribe(environmentProjects.projectsAtom, write);
+  const unsubscribeSettings = subscribeClientSettings(write);
+  const unsubscribeRouter = router.subscribe("onResolved", updateOpenThread);
+  const unsubscribeDraft = useComposerDraftStore.subscribe(updateOpenThread);
+  return () => {
+    unsubscribeOpenThread();
+    unsubscribeConfig();
+    unsubscribeProjects();
+    unsubscribeSettings();
+    unsubscribeRouter();
+    unsubscribeDraft();
+    document.title = APP_DISPLAY_NAME;
+  };
 }
 
 /**
@@ -224,8 +235,8 @@ function startBrowserChromeThemeSync(router: AppRouter): void {
 }
 
 /** Chat overlays belong to the thread they were opened in, so leaving its route drops them. */
-function startThreadOverlayRetention(router: AppRouter): void {
-  router.subscribe("onResolved", () => {
+function startThreadOverlayRetention(router: AppRouter): () => void {
+  return router.subscribe("onResolved", () => {
     const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
     const draftSession =
       target?.kind === "draft"
@@ -242,13 +253,12 @@ function startThreadOverlayRetention(router: AppRouter): void {
 }
 
 /**
- * Starts every app-lifetime service once, before the first render, and returns the router.
- * They run for the life of the page, so their disposers are dropped here.
+ * Starts only the minimal pre-auth shell bootstrap (router creation, window chrome,
+ * appearance, and i18n) so no workspace services, notifications, shortcuts, or
+ * provider-auth listeners run before Kiln app-account sign-in.
  */
 export function startAppServices(): AppRouter {
-  // Ahead of the history: the provider auth code must leave the address before anything reads it.
-  startProviderAuthDelivery();
-
+  captureProviderAuthDelivery();
   // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
   const router = getRouter(isElectron ? createHashHistory() : createBrowserHistory());
 
@@ -261,47 +271,63 @@ export function startAppServices(): AppRouter {
 
   startClientAppearance();
   startI18n();
-  startDocumentTitle(router);
-  startHostEnvironmentLookup();
-  startEnvironmentThemeRepaint();
   startBrowserChromeThemeSync(router);
-  startDefaultThemeAdoption();
-  startModelPreferencesMigration();
-  startAgentOpenedPreviews();
-  if (isElectron) startElectronBrowserHost();
-  startPreviewTitleRecording();
-  startBrowserProfileReporting();
-  installChatRouteCommands(router);
-  installCommandPaletteCommands(router);
-  registerOpenFavoriteEditorCommand();
-  startThreadOverlayRetention(router);
-  // Drafts promote as their server threads arrive, wherever the user is.
-  subscribeDraftThreadPromotion({
-    registry: appAtomRegistry,
-    threadShellAtom: environmentThreadShells.quietThreadShellAtom,
-    threadRefsAtom: environmentThreadShells.threadRefsAtom,
-  });
-  subscribeComposerDraftModelReconciliation({
-    registry: appAtomRegistry,
-    threadShellAtom: environmentThreadShells.threadShellAtom,
-    threadRefsAtom: environmentThreadShells.threadRefsAtom,
-    shellStateAtom: environmentShell.stateAtom,
-    pendingThreadIdsAtom: threadEnvironment.pendingThreadIdsAtom,
-  });
-  startMainAppLocationTracking(router);
-  startWorkspaceFocus(router);
-  startBackgroundThreadAnnouncements(appAtomRegistry, router);
-  startThreadVisitedMigration(appAtomRegistry);
-  startSshPasswordPromptQueue();
-
-  startKeybindingsUpdateToasts();
-  startSlowRpcRequestToasts();
-  startHostFreezeToasts();
-  startLegacyThreadMigrationToast();
-  startPermissionUpdateNotices(router);
-  startThreadNotifications(appAtomRegistry, router);
-  startGuideRunNotifications(appAtomRegistry, router);
-  if (isElectron) startDesktopUpdateLaunchNotice();
 
   return router;
+}
+
+/**
+ * Starts workspace services while an authenticated Kiln app-account session is active,
+ * returning a disposer that tears down every listener on sign-out or session expiry.
+ */
+export function startAuthenticatedAppServices(router: AppRouter): () => void {
+  const disposers: Array<() => void> = [
+    startProviderAuthDelivery(),
+    startDocumentTitle(router),
+    startEnvironmentThemeRepaint(),
+    startDefaultThemeAdoption(),
+    startModelPreferencesMigration(),
+    startAgentOpenedPreviews(),
+    ...(isElectron ? [startElectronBrowserHost()] : []),
+    startPreviewTitleRecording(),
+    startBrowserProfileReporting(),
+    installChatRouteCommands(router),
+    installCommandPaletteCommands(router),
+    registerOpenFavoriteEditorCommand(),
+    startThreadOverlayRetention(router),
+    // Drafts promote as their server threads arrive, wherever the user is.
+    subscribeDraftThreadPromotion({
+      registry: appAtomRegistry,
+      threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+      threadRefsAtom: environmentThreadShells.threadRefsAtom,
+    }),
+    subscribeComposerDraftModelReconciliation({
+      registry: appAtomRegistry,
+      threadShellAtom: environmentThreadShells.threadShellAtom,
+      threadRefsAtom: environmentThreadShells.threadRefsAtom,
+      shellStateAtom: environmentShell.stateAtom,
+      pendingThreadIdsAtom: threadEnvironment.pendingThreadIdsAtom,
+    }),
+    startMainAppLocationTracking(router),
+    startWorkspaceFocus(router),
+    startBackgroundThreadAnnouncements(appAtomRegistry, router),
+    startThreadVisitedMigration(appAtomRegistry),
+    startSshPasswordPromptQueue(),
+    startKeybindingsUpdateToasts(),
+    startSlowRpcRequestToasts(),
+    startHostFreezeToasts(),
+    startLegacyThreadMigrationToast(),
+    startPermissionUpdateNotices(router),
+    startThreadNotifications(appAtomRegistry, router),
+    startGuideRunNotifications(appAtomRegistry, router),
+    ...(isElectron ? [startDesktopUpdateLaunchNotice()] : []),
+  ];
+
+  startHostEnvironmentLookup();
+
+  return () => {
+    for (let index = disposers.length - 1; index >= 0; index -= 1) {
+      disposers[index]?.();
+    }
+  };
 }

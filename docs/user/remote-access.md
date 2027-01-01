@@ -3,6 +3,10 @@
 Connect a phone, browser, or another desktop app to Kiln running on a different
 machine. That machine must stay running and reachable while you work.
 
+Sign in with your Kilne account before opening a workspace, including **This device**.
+When you open a pairing link, sign in first and then finish pairing. Signing out
+locks the app. To revoke a paired device’s access, remove it on the host.
+
 ## Kiln Connect
 
 Kiln Connect makes an environment available to your other devices without setting

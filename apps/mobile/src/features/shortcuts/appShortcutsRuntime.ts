@@ -32,12 +32,14 @@ export interface RecentThreadShortcutsDependencies {
  */
 export function createRecentThreadShortcuts(dependencies: RecentThreadShortcutsDependencies) {
   let recents: ReadonlyArray<RecentThreadShortcut> | null = null;
+  let disposed = false;
   let persistable = false;
   let active: RecentThreadShortcut | null = null;
   // Serialize saves so older lists cannot overwrite newer ones.
   let saveQueue: Promise<unknown> = Promise.resolve();
 
   const commit = (next: ReadonlyArray<RecentThreadShortcut>) => {
+    if (disposed) return;
     recents = next;
     if (persistable) {
       saveQueue = saveQueue.then(
@@ -73,6 +75,12 @@ export function createRecentThreadShortcuts(dependencies: RecentThreadShortcutsD
 
   return {
     loaded,
+    dispose() {
+      disposed = true;
+      void dependencies.publish([]).catch((error: unknown) => {
+        console.warn("[app-shortcuts] failed to clear launcher shortcuts", error);
+      });
+    },
     /** Resolves once every save issued so far has finished. */
     saved: () => saveQueue,
     recordActiveThread(next: RecentThreadShortcut | null): void {
@@ -118,14 +126,26 @@ export function recordAppShortcutNavigationState(state: NavigationState): void {
   appAtomRegistry.set(activeThreadRefAtom, next);
 }
 
+export function clearAppShortcutTitles(): void {
+  if (Platform.OS !== "android") return;
+  void QuickActions.setItems(buildShortcutActions([])).catch((error: unknown) => {
+    console.warn("[app-shortcuts] failed to clear launcher shortcuts", error);
+  });
+}
+
+let initialShortcutConsumed = false;
+
 /**
  * App-lifetime quick actions. `navigate` must queue until navigation is ready:
  * a cold-start shortcut arrives as the launch action, and pushing it over the
  * initial Home route makes back return home instead of exiting the app.
  */
 export function installAppShortcuts(navigate: (href: string) => void): () => void {
-  const initialHref = QuickActions.initial ? shortcutHref(QuickActions.initial) : null;
-  if (initialHref !== null) navigate(initialHref);
+  if (!initialShortcutConsumed) {
+    initialShortcutConsumed = true;
+    const initialHref = QuickActions.initial ? shortcutHref(QuickActions.initial) : null;
+    if (initialHref !== null) navigate(initialHref);
+  }
   const subscription = QuickActions.addListener((action) => {
     const href = shortcutHref(action);
     if (href !== null) navigate(href);
@@ -145,5 +165,7 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
   return () => {
     subscription.remove();
     unsubscribe();
+    recents.dispose();
+    appAtomRegistry.set(activeThreadRefAtom, null);
   };
 }

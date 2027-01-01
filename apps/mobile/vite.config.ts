@@ -55,6 +55,7 @@ const reactTests = [
   "src/features/superbot/talk/SuperbotTalkControl.test.tsx",
   "src/features/threads/ThreadComposer.superbotOneTap.test.tsx",
   "src/features/threads/ThreadComposer.transcriptParity.test.tsx",
+  "src/features/cloud/MobileAccountSignInGate.test.tsx",
 ];
 
 const sourceRoot = `${normalizePath(NodeURL.fileURLToPath(new URL("./src", import.meta.url)))}/`;
