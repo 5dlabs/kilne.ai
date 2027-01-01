@@ -206,7 +206,7 @@ stages:
       - set: "code"
     resources:
       cpu: "4"
-      memory: "8Gi"
+      memory: "12Gi"
     timeout: "30m"
     run: "bash ci/steps/test.sh"
 
