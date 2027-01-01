@@ -1,4 +1,8 @@
-// Plain Node livekit-agent worker, not an Effect runtime.
+// @effect-diagnostics nodeBuiltinImport:off -- Node worker reads mounted TLS files outside an Effect runtime.
+// @effect-diagnostics globalTimers:off -- Plain Node livekit-agent worker, not an Effect runtime.
+import * as NodeTls from "node:tls";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 import * as NodeNet from "node:net";
 import * as NodeReadline from "node:readline";
 import {
@@ -195,7 +199,27 @@ export async function connectNamedTalkWorker(
   )
     throw new Error("Named Talk worker rejected the job binding.");
 
-  const socket = NodeNet.createConnection(`${directory}/${correlationId}`);
+  const host = env.T3_CLUSTER_VOICE_HOST?.trim();
+  if (
+    host &&
+    (threadId !== env.T3_CLUSTER_VOICE_THREAD_ID?.trim() ||
+      !env.T3_GOOGLE_SPEECH_API_KEY?.trim() ||
+      env.LIVEKIT_AGENT_NAME !== "kilne-cluster-" + environmentId)
+  ) {
+    throw new Error("Cluster voice job does not match the provisioned project.");
+  }
+  const socket = host
+    ? NodeTls.connect({
+        host,
+        port: Number(env.T3_CLUSTER_VOICE_PORT ?? "9443"),
+        servername: host,
+        minVersion: "TLSv1.3",
+        rejectUnauthorized: true,
+        ca: await NodeFSP.readFile(NodePath.join(directory, "ca.crt")),
+        cert: await NodeFSP.readFile(NodePath.join(directory, "tls.crt")),
+        key: await NodeFSP.readFile(NodePath.join(directory, "tls.key")),
+      })
+    : NodeNet.createConnection(`${directory}/${correlationId}`);
   const messages = NodeReadline.createInterface({ input: socket, crlfDelay: Infinity });
   const grant = Promise.withResolvers<{
     browserIdentity: string;
@@ -241,7 +265,7 @@ export async function connectNamedTalkWorker(
     onDisconnect?.();
   });
   socket.setTimeout(10000, reject);
-  socket.once("connect", () =>
+  socket.once(host ? "secureConnect" : "connect", () =>
     send({ type: "claim", protocol: NAMED_TALK_PROTOCOL, room, environmentId, threadId, key }),
   );
   messages.on("line", (line) => {
@@ -249,6 +273,11 @@ export async function connectNamedTalkWorker(
       const frame = JSON.parse(line);
       if (frame.type === "grant") {
         if (
+          (host &&
+            (frame.geminiApiKey !== undefined ||
+              frame.environmentId !== environmentId ||
+              frame.threadId !== threadId ||
+              frame.browserIdentity !== "talk-" + correlationId)) ||
           typeof frame.browserIdentity !== "string" ||
           typeof frame.title !== "string" ||
           typeof frame.modelSelection?.model !== "string" ||
@@ -261,8 +290,11 @@ export async function connectNamedTalkWorker(
         ) {
           return reject();
         }
-        const geminiApiKey =
-          typeof frame.geminiApiKey === "string" ? frame.geminiApiKey.trim() : undefined;
+        const geminiApiKey = host
+          ? env.T3_GOOGLE_SPEECH_API_KEY?.trim()
+          : typeof frame.geminiApiKey === "string"
+            ? frame.geminiApiKey.trim()
+            : undefined;
         const geminiVoice =
           typeof frame.geminiVoice === "string" && frame.geminiVoice !== ""
             ? frame.geminiVoice

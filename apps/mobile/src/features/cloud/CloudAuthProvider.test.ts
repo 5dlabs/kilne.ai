@@ -16,6 +16,7 @@ vi.mock("@clerk/expo", () => ({
   useAuth: vi.fn(),
 }));
 
+vi.mock("@clerk/expo/resource-cache", () => ({ resourceCache: {} }));
 vi.mock("@clerk/expo/token-cache", () => ({
   tokenCache: {},
 }));
@@ -43,8 +44,9 @@ vi.mock("../../state/use-composer-drafts", () => ({
 }));
 
 vi.mock("./publicConfig", () => ({
+  hasCloudPublicConfig: vi.fn(() => false),
   resolveCloudPublicConfig: vi.fn(() => ({
-    clerk: { publishableKey: null },
+    clerk: { publishableKey: null, jwtTemplate: null },
     relay: { url: null },
   })),
   resolveRelayClerkTokenOptions: vi.fn(),
@@ -112,5 +114,43 @@ describe("cloudAccountService", () => {
     expect(vi.mocked(restoreCloudComposerDrafts)).toHaveBeenCalledWith("account-1");
     // Clerk already had this account on its first emission, so this is not a fresh sign-in.
     expect(vi.mocked(requestConnectOnboarding)).not.toHaveBeenCalled();
+  });
+
+  it("retries an activation whose draft restore failed on the next emission", async () => {
+    const { clerk, emit } = fakeClerk();
+    using _detach = { [Symbol.dispose]: cloudAccountService.attach(clerk) };
+    vi.mocked(restoreCloudComposerDrafts).mockRejectedValueOnce(new Error("Storage busy."));
+
+    emit("account-1");
+    await vi.waitFor(() => expect(cloudAccountService.getState()._tag).toBe("Failed"));
+    expect(appAtomRegistry.get(managedRelaySessionAtom)).toBeNull();
+
+    emit("account-1");
+    await vi.waitFor(() =>
+      expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("account-1"),
+    );
+  });
+
+  it("fails closed in CloudAuthProvider when publishableKey and relay URL are set without jwtTemplate", async () => {
+    vi.resetModules();
+    const getClerkInstance = vi.fn();
+    vi.doMock("@clerk/expo", () => ({
+      ClerkProvider: vi.fn(({ children }: { readonly children: unknown }) => children),
+      getClerkInstance,
+      useAuth: vi.fn(),
+    }));
+    vi.doMock("./publicConfig", () => ({
+      hasCloudPublicConfig: () => false,
+      resolveCloudPublicConfig: () => ({
+        clerk: { publishableKey: "pk_test_only", jwtTemplate: null },
+        relay: { url: "https://relay.kilne.ai" },
+      }),
+      resolveRelayClerkTokenOptions: vi.fn(),
+    }));
+
+    const { CloudAuthProvider } = await import("./CloudAuthProvider");
+    const sentinel = { kind: "child" };
+    expect(CloudAuthProvider({ children: sentinel as never })).toBe(sentinel);
+    expect(getClerkInstance).not.toHaveBeenCalled();
   });
 });

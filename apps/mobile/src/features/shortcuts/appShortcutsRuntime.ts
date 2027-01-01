@@ -36,6 +36,7 @@ export interface RecentThreadShortcutsDependencies {
  */
 export function createRecentThreadShortcuts(dependencies: RecentThreadShortcutsDependencies) {
   let recents: ReadonlyArray<RecentThreadShortcut> | null = null;
+  let disposed = false;
   let persistable = false;
   let active: RecentThreadShortcut | null = null;
   let savedEnvironmentIds: ReadonlySet<string> | null = null;
@@ -43,6 +44,7 @@ export function createRecentThreadShortcuts(dependencies: RecentThreadShortcutsD
   let saveQueue: Promise<unknown> = Promise.resolve();
 
   const commit = (next: ReadonlyArray<RecentThreadShortcut>) => {
+    if (disposed) return;
     recents = next;
     if (persistable) {
       saveQueue = saveQueue.then(
@@ -85,6 +87,12 @@ export function createRecentThreadShortcuts(dependencies: RecentThreadShortcutsD
 
   return {
     loaded,
+    dispose() {
+      disposed = true;
+      void dependencies.publish([]).catch((error: unknown) => {
+        console.warn("[app-shortcuts] failed to clear launcher shortcuts", error);
+      });
+    },
     /** Resolves once every save issued so far has finished. */
     saved: () => saveQueue,
     recordActiveThread(next: RecentThreadShortcut | null): void {
@@ -144,6 +152,15 @@ export function recordAppShortcutNavigationState(state: NavigationState): void {
     return;
   }
   appAtomRegistry.set(activeThreadRefAtom, next);
+}
+
+export function clearAppShortcutTitles(): void {
+  if (Platform.OS !== "android") return;
+  void getMessages()
+    .then((m) => QuickActions.setItems(buildShortcutActions([], m)))
+    .catch((error: unknown) => {
+      console.warn("[app-shortcuts] failed to clear launcher shortcuts", error);
+    });
 }
 
 /**
@@ -208,6 +225,8 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     if (installedRecents === recents) installedRecents = null;
     subscription.remove();
     unsubscribe();
+    recents.dispose();
+    appAtomRegistry.set(activeThreadRefAtom, null);
     unsubscribeCatalog();
   };
 }

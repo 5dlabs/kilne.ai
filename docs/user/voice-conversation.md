@@ -5,12 +5,19 @@ which only fills in the composer, a voice conversation is live in both
 directions: you can interrupt the bot mid-sentence, and it can speak up when
 work it started finishes. It is available in the web and desktop apps.
 
-Voice conversations use [ElevenLabs](https://elevenlabs.io) for speech
-recognition and speech. You need your own ElevenLabs API key.
-
 ## Set it up
 
-Open **Settings → Voice → Conversation**.
+Open **Settings → Voice → Conversation** on the environment that hosts the project.
+For Gemini Live, the environment needs a running Named Talk worker, a LiveKit
+project URL, API key and secret, and a Gemini Live API key. Allow voice on this
+device and start Talk from the project's Superbot. Keys stay on the environment
+where you save them.
+
+### Optional ElevenLabs setup
+
+On environments without Named Talk, turn on **Use ElevenLabs** to choose
+[ElevenLabs](https://elevenlabs.io) for speech. Previously saved keys alone
+do not enable the provider.
 
 1. **ElevenLabs API key.** It is saved on the environment and never shown
    again. You can point it at a [secret provider](./secrets.md) instead of
@@ -112,7 +119,7 @@ The sidebar shows which chat you are talking to, and **Use this chat for
 voice** switches to the chat you have open. A reply to something you said
 before switching is still read out, with the name of the chat it came from.
 
-Realtime uses the configured ElevenLabs voice and requires workspace access to
+When you select ElevenLabs, Realtime uses its configured voice and requires workspace access to
 the Realtime API. ElevenLabs receives your speech and the replies it reads
 out. Connected time may be billed, and a session lasts up to five minutes.
 Realtime requires the global endpoint and zero retention to be off. The

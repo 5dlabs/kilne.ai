@@ -32,23 +32,12 @@ const managedAuthShellModule = hasCloudPublicConfig(cloudConfig)
     : import("./components/clerk/BrowserManagedAuthShell")
   : null;
 
-const initialRouteLoad = router.load();
-if (isElectron) {
-  // Preload the /_chat route chunk while Electron's root auth check waits on the local server.
-  const chatRoute = router.routesById["/_chat"];
-  const { matchedRoutes } = router.getMatchedRoutes(router.state.location.pathname);
-  if (matchedRoutes.includes(chatRoute)) {
-    void router.loadRouteChunk(chatRoute)?.catch(() => undefined);
-  }
-}
-
 export const startup = Promise.all([
   managedAuthShellModule?.then((module) => module.default) ?? null,
   hasCloudPublicConfig(cloudConfig)
     ? preloadConnectOnboardingDialog().catch(() => undefined)
     : null,
-  // Chained so settings have usually hydrated; English resolves without a chunk load.
-  initialRouteLoad.then(whenLocaleReady),
+  whenLocaleReady(),
 ])
   .then(([ManagedAuthShell]) => {
     // Route chunk failures resolve router.load() and surface later through the error boundary.

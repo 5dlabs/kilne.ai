@@ -1,7 +1,7 @@
 import { useClerk } from "@clerk/react";
 
 import { isElectron } from "../../env";
-import { resolveClerkSignInProps } from "./authRedirect";
+import { prepareAccountRedirect, resolveClerkSignInProps } from "./authRedirect";
 import { retryClerkLoad } from "./clerkLoadFailure";
 
 export function useT3ConnectAuthPrompt() {
@@ -11,7 +11,11 @@ export function useT3ConnectAuthPrompt() {
       retryClerkLoad();
       return;
     }
-    clerk.openSignIn(resolveClerkSignInProps(window.location.href, isElectron));
+    const href = isElectron
+      ? window.location.href
+      : prepareAccountRedirect(window.location.href, window.sessionStorage);
+    if (href !== window.location.href) window.history.replaceState(window.history.state, "", href);
+    clerk.openSignIn(resolveClerkSignInProps(href, isElectron));
   };
   return { openAuthPrompt };
 }

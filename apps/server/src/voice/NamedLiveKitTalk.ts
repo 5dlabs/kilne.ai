@@ -1,3 +1,4 @@
+import * as NodeTls from "node:tls";
 import * as NodeNet from "node:net";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Unix socket directory permissions.
 import * as NodeFSP from "node:fs/promises";
@@ -5,6 +6,10 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Worker proof and room correlation.
 import * as NodeCrypto from "node:crypto";
+import * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { AgentDispatchClient, RoomServiceClient } from "livekit-server-sdk";
 import {
@@ -152,6 +157,63 @@ export function isDevNamedTalkNetworkExposed(config: {
   return !LOOPBACK_HOSTS.has(config.host ?? "") || config.tailscaleServeEnabled;
 }
 
+function isPrivateVoiceAddress(ip: string): boolean {
+  return NodeNet.isIPv4(ip) && /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.)/.test(ip);
+}
+
+export const readNamedTalkWorker = Effect.gen(function* () {
+  const clusterThread = (yield* Config.String("T3_CLUSTER_VOICE_THREAD_ID").pipe(
+    Config.withDefault(""),
+  )).trim();
+  const clusterBind = (yield* Config.String("T3_CLUSTER_VOICE_BIND_IP").pipe(
+    Config.withDefault(""),
+  )).trim();
+  const directory = (yield* Config.String("T3_DEV_NAMED_TALK_SOCKET_DIR").pipe(
+    Config.withDefault(""),
+  )).trim();
+  const key = yield* Config.Redacted("T3_DEV_NAMED_TALK_WORKER_KEY").pipe(Config.option);
+  const workerKey = Option.isSome(key) ? Redacted.value(key.value).trim() : "";
+  const speechMode = (yield* Config.String("T3_DEV_NAMED_TALK_SPEECH_MODE").pipe(
+    Config.withDefault(""),
+  )).trim();
+  const standaloneId = (yield* Config.String("T3_STANDALONE_NAMED_TALK_ENVIRONMENT_ID").pipe(
+    Config.withDefault(""),
+  )).trim();
+  return {
+    directory,
+    clusterBind,
+    clusterThread,
+    workerKey,
+    speechMode,
+    configured:
+      clusterBind !== "" ||
+      directory !== "" ||
+      workerKey !== "" ||
+      speechMode !== "" ||
+      standaloneId !== "",
+    standaloneEnvironmentId:
+      (clusterBind === "" || (clusterThread !== "" && isPrivateVoiceAddress(clusterBind))) &&
+      directory.startsWith("/") &&
+      /^[a-f0-9]{64}$/.test(workerKey) &&
+      speechMode === "gemini-live" &&
+      standaloneId !== ""
+        ? standaloneId
+        : undefined,
+  };
+});
+
+export function isStandaloneNamedTalkEnvironment(
+  config: DevNamedTalkEnvironmentConfig,
+  environmentId: EnvironmentId,
+  standaloneEnvironmentId: string | undefined,
+): boolean {
+  return (
+    config.mode === "web" &&
+    config.devUrl === undefined &&
+    standaloneEnvironmentId === environmentId
+  );
+}
+
 export function isDevNamedTalkEnvironment(config: DevNamedTalkEnvironmentConfig): boolean {
   if (config.devUrl === undefined) {
     return false;
@@ -250,6 +312,7 @@ const CLOUDFLARE_RAY_PATTERN = /^[0-9a-f]{8,32}-[a-z]{3}$/i;
 const DISALLOWED_CLOUD_FORWARDING_HEADERS = ["forwarded", "tailscale-user-login"] as const;
 
 export interface CloudConnectNamedTalkIngressEvidence {
+  readonly linkedOwnerId?: string | undefined;
   readonly linkActive: boolean;
   readonly confirmedOriginMatches: boolean;
   readonly connectorRunning: boolean;
@@ -334,18 +397,26 @@ function isCloudflareHttpsVisitorHeaderValid(rawVisitor: string | undefined): bo
 }
 
 /**
- * Admits off-LAN Named Talk through T3 Connect only with all of: the Dev environment enabled, a
+ * Admits off-LAN Named Talk through T3 Connect only with all of: an eligible environment, a
  * live verified Cloudflare Tunnel, a direct loopback `cloudflared` peer with matching HTTPS ingress
  * headers, and a DPoP-bound T3 Connect owner with read+operate scopes and a single-use ticket.
  */
 export function authorizeCloudConnectNamedTalkRequest(input: {
   readonly config: DevNamedTalkAdmissionConfig;
+  readonly standaloneEnvironmentId?: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly ingress: CloudConnectNamedTalkIngressEvidence;
   readonly session: CloudConnectNamedTalkAdmissionSession;
   readonly request: DevNamedTalkAdmissionRequest;
 }): CloudConnectNamedTalkAdmissionResult {
-  if (!isDevNamedTalkEnvironment(input.config)) {
+  if (
+    !isDevNamedTalkEnvironment(input.config) &&
+    !isStandaloneNamedTalkEnvironment(
+      input.config,
+      input.environmentId,
+      input.standaloneEnvironmentId,
+    )
+  ) {
     return { allowed: false, reason: "environment-not-allowed" };
   }
 
@@ -1197,6 +1268,9 @@ export class NamedTalkStartupError extends Schema.TaggedError<NamedTalkStartupEr
 ) {}
 
 export interface NamedTalkInput {
+  readonly sharedOwnerId?: string | undefined;
+  readonly onHandoff?: () => void;
+  readonly clusterBind?: string | undefined;
   readonly directory: string;
   readonly workerKey: string;
   readonly environmentId: string;
@@ -1284,12 +1358,33 @@ export function makeNamedTalkOpener(
     readonly maxLifetimeMs?: number;
   },
 ) {
+  type Lease = {
+    stop: () => Promise<void>;
+    interrupt: () => void;
+    setVoice?: (voice: GeminiLiveVoiceSetting) => void;
+    speechMode: NamedTalkSpeechMode;
+    publishNowMap?: (map: NowMapPayload, builtAt: number) => void;
+    talkSessionId?: string;
+    inputTrack: string;
+    outputTrack: string;
+    token: string;
+  };
+  let handoff: ((next: NamedTalkInput) => Promise<Lease>) | undefined;
   let leased = false;
   let active: { readonly id: string; readonly preempt: () => Promise<void> } | undefined;
-  return async function openNamedTalk(input: NamedTalkInput) {
+  return async function openNamedTalk(initial: NamedTalkInput): Promise<Lease> {
+    let input = initial;
+    if (handoff) return handoff(input);
+    if (input.clusterBind && (!input.sharedOwnerId || !isPrivateVoiceAddress(input.clusterBind))) {
+      throw new NamedTalkStartupError({ stage: "config", reason: "config" });
+    }
+    if (input.sharedOwnerId && input.resumeTalkSessionId !== undefined) {
+      throw new NamedTalkStartupError({ stage: "named-dispatch", reason: "concurrent-session" });
+    }
     if (
       leased &&
       active !== undefined &&
+      !input.sharedOwnerId &&
       input.resumeTalkSessionId !== undefined &&
       input.resumeTalkSessionId === active.id
     ) {
@@ -1305,7 +1400,9 @@ export function makeNamedTalkOpener(
     if (
       !/^[a-f0-9]{64}$/.test(input.workerKey) ||
       !NodePath.isAbsolute(input.directory) ||
-      (expectedSpeechMode === "gemini-live" && !isValidGeminiLiveApiKey(geminiApiKey)) ||
+      (!input.clusterBind &&
+        expectedSpeechMode === "gemini-live" &&
+        !isValidGeminiLiveApiKey(geminiApiKey)) ||
       (initialGeminiVoice !== "" && !isValidGeminiLiveVoice(initialGeminiVoice))
     ) {
       throw new NamedTalkStartupError({ stage: "config", reason: "config" });
@@ -1433,7 +1530,7 @@ export function makeNamedTalkOpener(
       send({ type: "voice", voice });
       audit("voice-changed", { geminiVoice: voice || "default" });
     };
-    const server = NodeNet.createServer((socket) => {
+    const accept = (socket: NodeNet.Socket) => {
       if (stopped || connection || candidates.size >= 4) return void socket.destroy();
       candidates.add(socket);
       socket.on("error", () => socket.destroy());
@@ -1479,7 +1576,9 @@ export function makeNamedTalkOpener(
                 threadId: input.threadId,
                 modelSelection: input.modelSelection,
                 title: input.title,
-                ...(expectedSpeechMode === "gemini-live" ? { geminiApiKey } : {}),
+                ...(!input.clusterBind && expectedSpeechMode === "gemini-live"
+                  ? { geminiApiKey }
+                  : {}),
                 ...(expectedSpeechMode === "gemini-live" && initialGeminiVoice !== ""
                   ? { geminiVoice: initialGeminiVoice }
                   : {}),
@@ -1702,15 +1801,17 @@ export function makeNamedTalkOpener(
           }
         }
       });
-    });
+    };
+    let server: NodeNet.Server | undefined;
     const stop = () =>
       (closing ??= (async () => {
         stopped = true;
         clearTimers();
         turn?.abort();
         for (const socket of candidates) socket.destroy();
-        if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
-        await NodeFSP.unlink(socketPath).catch(() => undefined);
+        if (server?.listening) await new Promise<void>((resolve) => server?.close(() => resolve()));
+        if (!input.clusterBind) await NodeFSP.unlink(socketPath).catch(() => undefined);
+        handoff = undefined;
         if (dispatched) {
           try {
             await network?.rooms.deleteRoom(room);
@@ -1727,67 +1828,149 @@ export function makeNamedTalkOpener(
     const onAbort = () => workerReady.reject(new Error("Named Talk worker unavailable."));
     deadline.addEventListener("abort", onAbort, { once: true });
     try {
-      await NodeFSP.mkdir(input.directory, { mode: 0o700 }).catch(
-        (error: NodeJS.ErrnoException) => {
-          if (error.code !== "EEXIST") throw error;
-        },
-      );
-      const directory = await NodeFSP.lstat(input.directory);
-      if (
-        !directory.isDirectory() ||
-        directory.uid !== process.getuid?.() ||
-        (directory.mode & 0o777) !== 0o700 ||
-        socketPath.length >= 104
-      ) {
-        throw new Error("Named Talk requires a short private worker directory.");
+      if (input.clusterBind) {
+        const [ca, cert, key] = await Promise.all(
+          ["ca.crt", "tls.crt", "tls.key"].map((name) =>
+            NodeFSP.readFile(NodePath.join(input.directory, name)),
+          ),
+        );
+        if (!ca || !cert || !key) throw new Error("Missing cluster TLS identity");
+        const remote = NodeTls.createServer(
+          {
+            ca,
+            cert,
+            key,
+            requestCert: true,
+            rejectUnauthorized: true,
+            minVersion: "TLSv1.3",
+            handshakeTimeout: 5000,
+          },
+          (socket) => {
+            if (
+              !socket.authorized ||
+              NodeTls.checkServerIdentity("kilne-voice-worker", socket.getPeerCertificate())
+            )
+              return void socket.destroy();
+            accept(socket);
+          },
+        );
+        server = remote;
+        remote.maxConnections = 4;
+        await new Promise<void>((resolve, reject) => {
+          remote.once("error", reject);
+          remote.listen({ port: 9443, host: initial.clusterBind!, exclusive: true }, resolve);
+        });
+      } else {
+        await NodeFSP.mkdir(input.directory, { mode: 0o700 }).catch(
+          (error: NodeJS.ErrnoException) => {
+            if (error.code !== "EEXIST") throw error;
+          },
+        );
+        const directory = await NodeFSP.lstat(input.directory);
+        if (
+          !directory.isDirectory() ||
+          directory.uid !== process.getuid?.() ||
+          (directory.mode & 0o777) !== 0o700 ||
+          socketPath.length >= 104
+        ) {
+          throw new Error("Named Talk requires a short private worker directory.");
+        }
+        deadline.throwIfAborted();
+        const local = NodeNet.createServer(accept);
+        server = local;
+        await new Promise<void>((resolve, reject) => {
+          local.once("error", reject);
+          local.listen(socketPath, resolve);
+        });
+        await NodeFSP.chmod(socketPath, 0o600);
       }
       deadline.throwIfAborted();
-      await new Promise<void>((resolve, reject) => {
-        server.once("error", reject);
-        server.listen(socketPath, resolve);
-      });
-      await NodeFSP.chmod(socketPath, 0o600);
       const endpoint = new URL(input.url);
       endpoint.protocol = endpoint.protocol === "wss:" ? "https:" : "http:";
       network = clients(endpoint.origin, input.apiKey, input.apiSecret);
       stage = "named-dispatch";
       dispatched = true;
-      const dispatch = await network.dispatch.createDispatch(room, NAMED_TALK_AGENT, {
-        metadata: JSON.stringify({
-          protocol: NAMED_TALK_PROTOCOL,
-          correlationId,
-          environmentId: input.environmentId,
-          threadId: input.threadId,
-        }),
+      const dispatch = await network.dispatch.createDispatch(
+        room,
+        input.clusterBind ? "kilne-cluster-" + input.environmentId : NAMED_TALK_AGENT,
+        {
+          metadata: JSON.stringify({
+            protocol: NAMED_TALK_PROTOCOL,
+            correlationId,
+            environmentId: input.environmentId,
+            threadId: input.threadId,
+          }),
+        },
+      );
+      audit("dispatched", {
+        agent: input.clusterBind ? "kilne-cluster-" + input.environmentId : NAMED_TALK_AGENT,
+        dispatchId: dispatch.id,
       });
-      audit("dispatched", { agent: NAMED_TALK_AGENT, dispatchId: dispatch.id });
       stage = "named-worker-auth";
       deadline.throwIfAborted();
       await workerReady.promise;
       if (connection?.destroyed) throw new Error("Named Talk worker unavailable.");
       audit("ready", { speechMode });
-      return {
-        stop,
-        interrupt,
-        setVoice,
-        speechMode,
-        // Optional in the type so fakes stay valid; frames go only to the local worker socket.
-        ...({ publishNowMap } as {
-          readonly publishNowMap?: (map: NowMapPayload, builtAt: number) => void;
-        }),
-        // Optional in the type so fakes and older openers stay valid.
-        ...({ talkSessionId: correlationId } as { readonly talkSessionId?: string }),
-        inputTrack: LIVEKIT_VOICE_INPUT_TRACK,
-        outputTrack: "roomio_audio",
-        token: mintLiveKitAccessToken({
-          apiKey: input.apiKey,
-          apiSecret: input.apiSecret,
-          room,
-          identity: browserIdentity,
-          nowSeconds: await input.nowSeconds(),
-          ttlSeconds: 60,
-        }),
+      let generation = correlationId;
+      const issue = async (next: NamedTalkInput): Promise<Lease> => {
+        const expected = generation;
+        const nowSeconds = await next.nowSeconds();
+        next.signal.throwIfAborted();
+        if (stopped || generation !== expected)
+          throw new NamedTalkStartupError({
+            stage: "named-dispatch",
+            reason: "concurrent-session",
+          });
+        const previous = input;
+        input = next;
+        // LiveKit admits one publisher per identity. Rotate the control lease separately.
+        if (previous !== next) generation = NodeCrypto.randomUUID();
+        const ticket = generation;
+        if (previous !== next) (previous.onHandoff ?? previous.ended)();
+        return {
+          stop: () => (ticket === generation ? stop() : Promise.resolve()),
+          interrupt: () => {
+            if (ticket === generation) interrupt();
+          },
+          setVoice: (voice) => {
+            if (ticket === generation) setVoice(voice);
+          },
+          publishNowMap: (map, builtAt) => {
+            if (ticket === generation) publishNowMap(map, builtAt);
+          },
+          speechMode,
+          talkSessionId: ticket,
+          inputTrack: LIVEKIT_VOICE_INPUT_TRACK,
+          outputTrack: "roomio_audio",
+          token: mintLiveKitAccessToken({
+            apiKey: initial.apiKey,
+            apiSecret: initial.apiSecret,
+            room,
+            identity: browserIdentity,
+            nowSeconds,
+            ttlSeconds: 60,
+          }),
+        };
       };
+      const lease = await issue(input);
+      if (input.sharedOwnerId)
+        handoff = async (next) => {
+          if (
+            next.sharedOwnerId !== input.sharedOwnerId ||
+            next.environmentId !== input.environmentId ||
+            next.threadId !== input.threadId ||
+            next.url !== input.url ||
+            next.clusterBind !== input.clusterBind ||
+            (next.resumeTalkSessionId !== undefined && next.resumeTalkSessionId !== generation)
+          ) {
+            throw new NamedTalkStartupError({
+              stage: "named-dispatch",
+              reason: "concurrent-session",
+            });
+          }
+          return issue(next);
+        };
+      return lease;
     } catch {
       const reason: NamedTalkStartupError["reason"] =
         failureReason ??

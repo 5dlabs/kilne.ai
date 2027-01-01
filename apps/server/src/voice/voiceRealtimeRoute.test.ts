@@ -102,6 +102,10 @@ function connection(url: string) {
     readonly transcript?: string | undefined;
   }> = [];
   let waiting: ReturnType<typeof Promise.withResolvers<VoiceRealtimeEvent>> | undefined;
+  socket.addEventListener("close", ({ code }) => {
+    waiting?.reject(new Error(`Voice socket closed before the next event (code ${code})`));
+    waiting = undefined;
+  });
   socket.addEventListener("message", ({ data }) => {
     const frame = decode(data);
     if (frame.type === "provider-event" && frame.event.type.startsWith("t3.named-transcript.")) {
@@ -122,6 +126,9 @@ function connection(url: string) {
     next: () => {
       const next = received.shift();
       if (next) return Promise.resolve(next);
+      if (socket.readyState === WebSocket.CLOSED) {
+        return Promise.reject(new Error("No remaining events on closed voice socket"));
+      }
       waiting = Promise.withResolvers();
       return waiting.promise;
     },
@@ -354,7 +361,7 @@ it.live(
           voiceClientAuth(),
           noSecretProviders,
           ServerSettings.layerTest({
-            elevenLabs: { apiKey: "fixture-key", voiceId: "VoiceFixture01" },
+            elevenLabs: { enabled: true, apiKey: "fixture-key", voiceId: "VoiceFixture01" },
           }),
           Layer.succeed(
             HttpClient.HttpClient,
@@ -582,6 +589,7 @@ it.live(
           ),
           ServerSettings.layerTest({
             elevenLabs: {
+              enabled: true,
               apiKey: { provider: providerId, reference: "op://Work/Voice/eleven" },
               voiceId: "VoiceFixture01",
             },
@@ -703,21 +711,28 @@ it.live(
 );
 
 it.live(
-  "routes configured LiveKit by default, keeps unconfigured or disabled environments on direct ElevenLabs, supports literal credentials, and fails closed",
+  "requires explicit ElevenLabs opt-in, respects LiveKit transport settings, and rejects unavailable routes without fallback",
   () => {
     const providerId = SecretProviderId.make("op-work");
     const interruptCalls: Array<string> = [];
-    const baseDeps = (liveKitVoice?: {
-      enabled?: boolean;
-      projectUrl?: string;
-      apiKey?: string | { provider: SecretProviderId; reference: string };
-      apiSecret?: string | { provider: SecretProviderId; reference: string };
-    }) =>
+    const baseDeps = (
+      liveKitVoice?: {
+        enabled?: boolean;
+        projectUrl?: string;
+        apiKey?: string | { provider: SecretProviderId; reference: string };
+        apiSecret?: string | { provider: SecretProviderId; reference: string };
+      },
+      optIn = true,
+    ) =>
       Layer.mergeAll(
         voiceClientAuth(),
         noSecretProviders,
         ServerSettings.layerTest({
-          elevenLabs: { apiKey: "fixture-key", voiceId: "VoiceFixture01" },
+          elevenLabs: {
+            ...(optIn ? { enabled: true } : {}),
+            apiKey: "fixture-key",
+            voiceId: "VoiceFixture01",
+          },
           ...(liveKitVoice ? { liveKitVoice } : {}),
         }),
         Layer.succeed(
@@ -739,7 +754,42 @@ it.live(
       );
 
     return Effect.gen(function* () {
-      // Unconfigured environment (default enabled: true, 0 LiveKit fields) stays on direct ElevenLabs.
+      const defaultRoutes = voiceRealtimeRouteLayer.pipe(
+        Layer.provide(
+          baseDeps(
+            {
+              projectUrl: "wss://cto-fixture.livekit.cloud",
+              apiKey: "LK_KEY",
+              apiSecret: "LK_SECRET",
+            },
+            false,
+          ),
+        ),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* Layer.build(
+            HttpRouter.serve(defaultRoutes, { disableLogger: true, disableListenLog: true }),
+          );
+          const { port } = (yield* HttpServer.HttpServer).address as NetAddress.InetAddress;
+          yield* Effect.promise(async () => {
+            const live = connection(`ws://127.0.0.1:${port}${VOICE_REALTIME_PATH}`);
+            await live.opened;
+            live.send({ type: "start", threadId: primary, requiredTransport: "livekit" });
+            const event = await live.next();
+            live.socket.close();
+            expect(event).toMatchObject({
+              type: "error",
+              stage: "named-dispatch",
+              category: "livekit-unavailable",
+              selectedTransport: "livekit",
+            });
+            await live.closed;
+          });
+        }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+      );
+
+      // An opted-in environment still cannot substitute direct speech for a Named Talk request.
       const unconfiguredRoutes = voiceRealtimeRouteLayer.pipe(Layer.provide(baseDeps()));
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -748,6 +798,20 @@ it.live(
           );
           const { port } = (yield* HttpServer.HttpServer).address as NetAddress.InetAddress;
           yield* Effect.promise(async () => {
+            const named = connection(`ws://127.0.0.1:${port}${VOICE_REALTIME_PATH}`);
+            await named.opened;
+            named.send({
+              type: "start",
+              threadId: primary,
+              requiredTransport: "livekit",
+              requireNamedAgent: true,
+            });
+            expect(await named.next()).toMatchObject({
+              type: "error",
+              stage: "named-dispatch",
+              category: "livekit-unavailable",
+            });
+            await named.closed;
             const live = connection(`ws://127.0.0.1:${port}${VOICE_REALTIME_PATH}`);
             await live.opened;
             live.send({ type: "start", threadId: primary, attemptId: "attempt-unconfigured" });
@@ -980,7 +1044,11 @@ it.live(
           }),
         ),
         ServerSettings.layerTest({
-          elevenLabs: { apiKey: "fixture-eleven-literal", voiceId: "VoiceFixture01" },
+          elevenLabs: {
+            enabled: true,
+            apiKey: "fixture-eleven-literal",
+            voiceId: "VoiceFixture01",
+          },
           liveKitVoice,
         }),
         Layer.succeed(
@@ -1205,7 +1273,11 @@ it.live(
           voiceClientAuth(),
           noSecretProviders,
           ServerSettings.layerTest({
-            elevenLabs: { apiKey: "sk-secret-fixture-value", voiceId: "VoiceFixture01" },
+            elevenLabs: {
+              enabled: true,
+              apiKey: "sk-secret-fixture-value",
+              voiceId: "VoiceFixture01",
+            },
           }),
           Layer.succeed(
             HttpClient.HttpClient,
@@ -1317,7 +1389,11 @@ it.live(
           voiceClientAuth(),
           noSecretProviders,
           ServerSettings.layerTest({
-            elevenLabs: { apiKey: "sk-synthetic-redacted", voiceId: "VoiceFixture01" },
+            elevenLabs: {
+              enabled: true,
+              apiKey: "sk-synthetic-redacted",
+              voiceId: "VoiceFixture01",
+            },
           }),
           Layer.succeed(
             HttpClient.HttpClient,
@@ -1450,7 +1526,7 @@ it.live(
           voiceClientAuth(() => authMode, channelsSeen),
           noSecretProviders,
           ServerSettings.layerTest({
-            elevenLabs: { apiKey: "sk-synthetic-unused", voiceId: "VoiceFixture01" },
+            elevenLabs: { enabled: true, apiKey: "sk-synthetic-unused", voiceId: "VoiceFixture01" },
             liveKitVoice: {
               enabled: true,
               projectUrl: "wss://cto-fixture.livekit.cloud",
@@ -1520,7 +1596,7 @@ it.live(
           voiceClientAuth(() => "mobile"),
           noSecretProviders,
           ServerSettings.layerTest({
-            elevenLabs: { apiKey: "sk-synthetic-lk", voiceId: "VoiceFixture01" },
+            elevenLabs: { enabled: true, apiKey: "sk-synthetic-lk", voiceId: "VoiceFixture01" },
             liveKitVoice: {
               enabled: true,
               projectUrl: "wss://cto-fixture.livekit.cloud",
@@ -2393,6 +2469,7 @@ it.live.each([
           ServerSettings.layerTest({
             elevenLabs: {
               ...DEFAULT_SERVER_SETTINGS.elevenLabs,
+              enabled: true,
               apiKey: "sk_should_never_be_used",
               voiceId: "VoiceShouldNeverBeUsed",
             },
@@ -3969,9 +4046,9 @@ function upgradeAndStartNamedTalkOverRawSocket(input: {
   });
 }
 
-it.live(
-  "admits verified T3 Connect owner Named Talk over active encrypted Cloudflare Tunnel with single-use DPoP-bound tickets, rejects invalid/replayed/spoofed requests before worker dispatch, and preserves desktop loopback",
-  () =>
+it.live.each(["desktop", "standalone", "cluster"])(
+  "%s admits verified T3 Connect owner Named Talk over active encrypted Cloudflare Tunnel with single-use DPoP-bound tickets, rejects invalid/replayed/spoofed requests before worker dispatch, and preserves desktop loopback",
+  (target) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const directory = yield* fs.makeTempDirectoryScoped({
@@ -4004,9 +4081,9 @@ it.live(
           const base = yield* ServerConfig;
           return {
             ...base,
-            mode: "desktop" as const,
+            mode: target !== "desktop" ? ("web" as const) : ("desktop" as const),
             host: "0.0.0.0",
-            devUrl: new URL("http://127.0.0.1:5733"),
+            devUrl: target !== "desktop" ? undefined : new URL("http://127.0.0.1:5733"),
             desktopBootstrapToken: "desktop-bootstrap-secret-cloud-test",
             tailscaleServeEnabled: false,
           };
@@ -4051,22 +4128,26 @@ it.live(
 
       const realAuthLayer = EnvironmentAuth.layer.pipe(Layer.provideMerge(baseStorageLayer));
 
-      const envLayer = ConfigProvider.layer(
-        ConfigProvider.fromEnv({
-          env: {
-            T3_DEV_NAMED_TALK_SOCKET_DIR: directory,
-            T3_DEV_NAMED_TALK_WORKER_KEY: "test-worker-key-cloud-talk",
-            T3_DEV_NAMED_TALK_SPEECH_MODE: "gemini-live",
-          },
-        }),
-      );
-
       yield* Effect.gen(function* () {
         const auth = yield* EnvironmentAuth.EnvironmentAuth;
         const sessions = yield* SessionStore.SessionStore;
         const secretStore = yield* ServerSecretStore.ServerSecretStore;
         const identity = yield* ServerEnvironmentIdentity;
         const localEnvironmentId = yield* identity.getEnvironmentId;
+
+        const envLayer = ConfigProvider.layer(
+          ConfigProvider.fromEnv({
+            env: {
+              T3_DEV_NAMED_TALK_SOCKET_DIR: directory,
+              T3_CLUSTER_VOICE_THREAD_ID: target === "cluster" ? durableSuperThread : "",
+              T3_CLUSTER_VOICE_BIND_IP: target === "cluster" ? "10.0.0.7" : "",
+              T3_STANDALONE_NAMED_TALK_ENVIRONMENT_ID:
+                target !== "desktop" ? localEnvironmentId : "",
+              T3_DEV_NAMED_TALK_WORKER_KEY: "a".repeat(64),
+              T3_DEV_NAMED_TALK_SPEECH_MODE: "gemini-live",
+            },
+          }),
+        );
 
         // Seed verified active CloudLink tunnel state on disk (matching what CloudLink persists).
         const runtimeConfigJson = JSON.stringify({
@@ -4107,12 +4188,14 @@ it.live(
               serverConfigLayer,
               ServerSettings.layerTest({
                 superbotThreadId: durableSuperThread,
+                superbotThreadIdsByProject: { [projectId]: durableSuperThread },
                 liveKitVoice: {
                   enabled: true,
                   projectUrl: "wss://cloud-owner-fixture.livekit.cloud",
                   apiKey: "fixture-livekit-key",
                   apiSecret: "fixture-livekit-secret",
-                  geminiApiKey: "AIzaSyCloudOwnerFixtureGeminiKey1234567890",
+                  geminiApiKey:
+                    target === "cluster" ? "" : "AIzaSyCloudOwnerFixtureGeminiKey1234567890",
                 },
               }),
               noSecretProviders,
@@ -4123,6 +4206,11 @@ it.live(
                 Promise.reject(new Error("Unexpected legacy bridge fallback")),
               ),
               Layer.succeed(NamedTalkOpener, async (input) => {
+                if (target === "cluster") {
+                  expect(input.sharedOwnerId).toBe("user_owner_123");
+                  expect(input.clusterBind).toBe("10.0.0.7");
+                  expect(input.geminiApiKey).toBe("");
+                }
                 dispatched.push(input.threadId);
                 return {
                   stop: async () => undefined,
@@ -4514,6 +4602,10 @@ it.live(
             ),
           ).toBe(401);
 
+          if (target !== "desktop") {
+            expect(dispatched).toEqual([durableSuperThread]);
+            return;
+          }
           // 12. Desktop loopback preservation: desktop-bootstrap with media ticket still succeeds (101)
           // and dispatches Named Talk cleanly alongside CloudLink support.
           const desktopExchanged = yield* auth.exchangeBootstrapCredentialForAccessToken(

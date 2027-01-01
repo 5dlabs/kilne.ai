@@ -12,7 +12,18 @@ const CLI_ENTRY_PATH = NodeURL.fileURLToPath(import.meta.url);
 export function validateWorkerStartup(env: NodeJS.ProcessEnv = process.env) {
   const config = loadWorkerRuntimeConfig(env);
   const namedDevTalk = isNamedDevTalkEnv(env);
-  if (config.speech.provider === "gemini-live" && !namedDevTalk) {
+  const cluster = Boolean(env.T3_CLUSTER_VOICE_HOST?.trim());
+  if (
+    cluster &&
+    (!namedDevTalk ||
+      !env.T3_CLUSTER_VOICE_THREAD_ID?.trim() ||
+      config.agentName !== "kilne-cluster-" + env.T3_DEV_NAMED_TALK_ENVIRONMENT_ID?.trim())
+  ) {
+    throw new Error(
+      "Cluster voice requires an environment-specific agent and a pinned Superbot thread.",
+    );
+  }
+  if (config.speech.provider === "gemini-live" && (!namedDevTalk || cluster)) {
     geminiSpeechKey(env);
   }
   if (config.speech.provider === "google-split") {
@@ -22,7 +33,7 @@ export function validateWorkerStartup(env: NodeJS.ProcessEnv = process.env) {
     config,
     namedDevTalk,
     geminiKeySource:
-      config.speech.provider === "gemini-live" && namedDevTalk
+      config.speech.provider === "gemini-live" && namedDevTalk && !cluster
         ? ("t3-settings-grant" as const)
         : ("env" as const),
   };

@@ -1,3 +1,4 @@
+export * from "./appAccountGate.ts";
 export * as Discovery from "./discovery.ts";
 export * as DpopProof from "./dpopProof.ts";
 export * from "./cloudAccountService.ts";

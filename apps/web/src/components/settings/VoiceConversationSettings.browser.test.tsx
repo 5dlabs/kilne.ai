@@ -93,6 +93,7 @@ it("starts only after this device consents, bound to that act of consent", async
   setup({
     elevenLabs: {
       ...DEFAULT_SERVER_SETTINGS.elevenLabs,
+      enabled: true,
       apiKey: "saved",
       voiceId: "VoiceFixture01",
     },
@@ -120,7 +121,7 @@ it("starts only after this device consents, bound to that act of consent", async
 
 it("names the first missing piece, and lets a key and a watched thread be removed", async () => {
   const { save } = setup({
-    elevenLabs: { ...DEFAULT_SERVER_SETTINGS.elevenLabs, apiKey: "saved" },
+    elevenLabs: { ...DEFAULT_SERVER_SETTINGS.elevenLabs, enabled: true, apiKey: "saved" },
     voiceWatchedThreadIds: [worker],
   });
   await using screen = await render(<VoiceConversationSettings />);
@@ -189,7 +190,7 @@ it("shows saved LiveKit config separately from runtime readiness", async () => {
   expect(screen.getByText("Connection · Connected").query()).toBeNull();
 });
 
-it("shows Idle when unconfigured or opted out, Ready by default once configured, and Connected only while live", async () => {
+it("shows Idle when unconfigured or opted out, Ready after provider opt-in, and Connected only while live", async () => {
   const provider = SecretProviderId.make("fixture");
   setup({}, true, true);
   {
@@ -220,6 +221,7 @@ it("shows Idle when unconfigured or opted out, Ready by default once configured,
 
   setup(
     {
+      elevenLabs: { ...DEFAULT_SERVER_SETTINGS.elevenLabs, enabled: true },
       liveKitVoice: {
         ...DEFAULT_SERVER_SETTINGS.liveKitVoice,
         projectUrl: "wss://cto-fixture.livekit.cloud",

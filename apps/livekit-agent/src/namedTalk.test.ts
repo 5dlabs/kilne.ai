@@ -1,6 +1,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeTls from "node:tls";
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
@@ -34,6 +35,28 @@ afterEach(async () => {
 });
 
 describe("Named Dev Talk Gemini Live worker config and dynamic session binding", () => {
+  it("rejects cross-project jobs before opening a cluster connection", async () => {
+    const correlationId = NodeCrypto.randomUUID();
+    await expect(
+      connectNamedTalkWorker(
+        {
+          protocol: NAMED_TALK_PROTOCOL,
+          environmentId: "dev-env-1",
+          threadId: "another",
+          correlationId,
+        },
+        "t3-talk-" + correlationId,
+        {
+          ...BASE_NAMED_ENV,
+          T3_CLUSTER_VOICE_HOST: "omarchy.internal",
+          T3_CLUSTER_VOICE_THREAD_ID: "correct",
+          T3_GOOGLE_SPEECH_API_KEY: "AIza" + "a".repeat(35),
+          LIVEKIT_AGENT_NAME: "kilne-cluster-dev-env-1",
+        },
+      ),
+    ).rejects.toThrow("provisioned project");
+  });
+
   it("allows gemini-live on a named Dev Talk worker without a fixed T3_AUTHORIZED_THREAD_IDS pilot pin", () => {
     expect(isNamedDevTalkEnv(BASE_NAMED_ENV)).toBe(true);
     const speech = resolveSpeechProviderConfig({
@@ -57,6 +80,20 @@ describe("Named Dev Talk Gemini Live worker config and dynamic session binding",
     expect(startup.geminiKeySource).toBe("t3-settings-grant");
     expect(startup.config.speech.provider).toBe("gemini-live");
 
+    const cluster = {
+      ...startupEnv,
+      T3_CLUSTER_VOICE_HOST: "omarchy.internal",
+      T3_CLUSTER_VOICE_THREAD_ID: "superbot:project:test",
+      LIVEKIT_AGENT_NAME: "kilne-cluster-dev-env-1",
+      T3_GOOGLE_SPEECH_API_KEY: "AIza" + "a".repeat(35),
+    };
+    expect(validateWorkerStartup(cluster).geminiKeySource).toBe("env");
+    expect(() => validateWorkerStartup({ ...cluster, LIVEKIT_AGENT_NAME: "another" })).toThrow(
+      "environment-specific",
+    );
+    expect(() => validateWorkerStartup({ ...cluster, T3_GOOGLE_SPEECH_API_KEY: "" })).toThrow(
+      "approved Gemini",
+    );
     // Verify in a clean subprocess with PATH stripped so `op` is completely unavailable.
     const cliUrl = new URL("./cli.ts", import.meta.url).href;
     const nodeBinDir = NodePath.dirname(process.execPath);
@@ -207,12 +244,13 @@ describe("Named Dev Talk Gemini Live worker config and dynamic session binding",
       model: string,
       otherThreadId: string,
       geminiApiKey: string,
+      remote = false,
     ) => {
       const correlationId = NodeCrypto.randomUUID();
       const room = `t3-talk-${correlationId}`;
       const socketPath = NodePath.join(dir, correlationId);
       const receivedReady = Promise.withResolvers<Record<string, unknown>>();
-      const server = NodeNet.createServer((socket) => {
+      const accept = (socket: NodeNet.Socket) => {
         let buffer = "";
         socket.setEncoding("utf8").on("data", (chunk: string) => {
           buffer += chunk;
@@ -236,7 +274,7 @@ describe("Named Dev Talk Gemini Live worker config and dynamic session binding",
                     instanceId: ProviderInstanceId.make("provider-a"),
                     model,
                   },
-                  geminiApiKey,
+                  ...(!remote ? { geminiApiKey } : {}),
                 }) + "\n",
               );
             } else if (frame.type === "ready") {
@@ -244,8 +282,47 @@ describe("Named Dev Talk Gemini Live worker config and dynamic session binding",
             }
           }
         });
+      };
+      const fixture = (name: string) =>
+        NodeFSP.readFile(
+          new URL("../../server/src/peer/fixtures/localhost-" + name + ".pem", import.meta.url),
+        );
+      const server = remote
+        ? NodeTls.createServer(
+            {
+              ca: await fixture("cert"),
+              cert: await fixture("cert"),
+              key: await fixture("key"),
+              requestCert: true,
+              rejectUnauthorized: true,
+              minVersion: "TLSv1.3",
+            },
+            accept,
+          )
+        : NodeNet.createServer(accept);
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        if (remote) server.listen(0, "127.0.0.1", resolve);
+        else server.listen(socketPath, resolve);
       });
-      await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+      const address = server.address();
+      const jobEnv = { ...env };
+      if (remote && address && typeof address !== "string") {
+        for (const name of ["ca.crt", "tls.crt", "tls.key"]) {
+          await NodeFSP.writeFile(
+            NodePath.join(dir, name),
+            await fixture(name.endsWith("key") ? "key" : "cert"),
+            { mode: 0o600 },
+          );
+        }
+        Object.assign(jobEnv, {
+          T3_CLUSTER_VOICE_HOST: "localhost",
+          T3_CLUSTER_VOICE_PORT: String(address.port),
+          T3_CLUSTER_VOICE_THREAD_ID: threadId,
+          T3_GOOGLE_SPEECH_API_KEY: geminiApiKey,
+          LIVEKIT_AGENT_NAME: "kilne-cluster-" + environmentId,
+        });
+      }
       let job: Awaited<ReturnType<typeof connectNamedTalkWorker>> | undefined;
       try {
         job = await connectNamedTalkWorker(
@@ -256,7 +333,7 @@ describe("Named Dev Talk Gemini Live worker config and dynamic session binding",
             threadId,
           },
           room,
-          env,
+          jobEnv,
         );
         expect(job.threadId).toBe(threadId);
         expect(job.geminiApiKey).toBe(geminiApiKey);
@@ -291,6 +368,14 @@ describe("Named Dev Talk Gemini Live worker config and dynamic session binding",
       "claude-sonnet-4-6",
       "thread-first-session",
       `AQ.Ab8RN6${"n".repeat(44)}`,
+    );
+
+    await runOneDynamicSession(
+      "superbot:project:fixture",
+      "selected-model",
+      "wrong-thread",
+      "AIza" + "v".repeat(35),
+      true,
     );
 
     // Rejects wrong environmentId and malformed/empty threadId before connecting.

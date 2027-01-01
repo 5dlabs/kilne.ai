@@ -1118,6 +1118,10 @@ export function openRealtimeVoiceConversation(input: RealtimeVoiceConversationOp
     sendControl({
       type: "start",
       threadId: input.threadId,
+      ...(input.requireLiveKit || input.requireNamedAgent
+        ? { requiredTransport: "livekit" as const }
+        : {}),
+      ...(input.requireNamedAgent ? { requireNamedAgent: true } : {}),
       ...(startAttemptId ? { attemptId: startAttemptId } : {}),
       ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
       ...(input.resumeTalkSessionId ? { resumeTalkSessionId: input.resumeTalkSessionId } : {}),
@@ -1383,6 +1387,7 @@ export function openRealtimeVoiceConversation(input: RealtimeVoiceConversationOp
         return;
       }
       if (namedAgent && event.event.type !== "session.created") {
+        if (event.event.type === "t3.named-handoff") return finish("local-stop");
         if (event.event.type === "t3.named-interrupted") {
           pendingNamedInterrupts = Math.max(0, pendingNamedInterrupts - 1);
           input.onNamedTurnSettled?.();

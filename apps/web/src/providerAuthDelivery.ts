@@ -16,7 +16,9 @@ type ProviderAuthDelivery = NonNullable<ReturnType<typeof readCodexAuthDelivery>
  * will. Hosted web receives only the one-time code; the selected environment verifies and
  * stores tokens.
  */
-export function startProviderAuthDelivery(): void {
+let pendingDelivery: ProviderAuthDelivery | null = null;
+
+export function captureProviderAuthDelivery(): void {
   if (!window.location.hash.startsWith("#codex-auth=")) return;
   const delivery = readCodexAuthDelivery(window.location.href);
   window.history.replaceState(
@@ -24,7 +26,12 @@ export function startProviderAuthDelivery(): void {
     "",
     delivery?.returnUrl ?? `${window.location.pathname}${window.location.search}`,
   );
-  if (!delivery) return;
+  pendingDelivery = delivery ?? null;
+}
+
+export function startProviderAuthDelivery(): () => void {
+  const delivery = pendingDelivery;
+  if (!delivery) return () => {};
 
   const presentationAtom = environmentPresentations.presentationAtom(delivery.environmentId);
   const unreachableAtom = environmentUnreachableAtom(delivery.environmentId);
@@ -34,14 +41,16 @@ export function startProviderAuthDelivery(): void {
   });
   const deliver = (destination: "connected" | "unavailable" | "pending"): boolean => {
     if (destination === "pending") return false;
+    pendingDelivery = null;
     if (destination === "connected") void completeProviderAuth(delivery);
     else void reportUnavailableEnvironment();
     return true;
   };
-  if (deliver(appAtomRegistry.get(destinationAtom))) return;
+  if (deliver(appAtomRegistry.get(destinationAtom))) return () => {};
   const unsubscribe = appAtomRegistry.subscribe(destinationAtom, (destination) => {
     if (deliver(destination)) unsubscribe();
   });
+  return unsubscribe;
 }
 
 async function reportUnavailableEnvironment(): Promise<void> {

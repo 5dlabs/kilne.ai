@@ -44,6 +44,7 @@ import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts
 import { requestUrl } from "../requestUrl.ts";
 import {
   authorizeCloudConnectNamedTalkRequest,
+  readNamedTalkWorker,
   authorizeDevNamedTalkRequest,
   authorizePairedDeviceNamedTalkRequest,
   createSingleUseTicketGuard,
@@ -226,22 +227,17 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
         const rawWsTicket = rawWsTickets[0]?.trim() ?? "";
         const hasDpopProof =
           (request.headers.dpop?.trim() ?? "") !== "" || (rawDpopParams[0]?.trim() ?? "") !== "";
-        const namedTalkDirectory = (yield* Config.String("T3_DEV_NAMED_TALK_SOCKET_DIR").pipe(
-          Config.withDefault(""),
+        const {
+          clusterBind,
+          clusterThread,
+          directory: namedTalkDirectory,
+          workerKey: namedTalkWorkerKey,
+          speechMode: namedTalkSpeechModeRaw,
+          configured: namedTalk,
+          standaloneEnvironmentId,
+        } = yield* readNamedTalkWorker.pipe(
           Effect.provideService(ConfigProvider.ConfigProvider, configProvider),
-        )).trim();
-        const namedTalkWorkerKeyOption = yield* Config.Redacted(
-          "T3_DEV_NAMED_TALK_WORKER_KEY",
-        ).pipe(Config.option, Effect.provideService(ConfigProvider.ConfigProvider, configProvider));
-        const namedTalkWorkerKey = Option.isSome(namedTalkWorkerKeyOption)
-          ? Redacted.value(namedTalkWorkerKeyOption.value).trim()
-          : "";
-        const namedTalkSpeechModeRaw = (yield* Config.String("T3_DEV_NAMED_TALK_SPEECH_MODE").pipe(
-          Config.withDefault(""),
-          Effect.provideService(ConfigProvider.ConfigProvider, configProvider),
-        )).trim();
-        const namedTalk =
-          namedTalkDirectory !== "" || namedTalkWorkerKey !== "" || namedTalkSpeechModeRaw !== "";
+        );
         const requestedTicketUse =
           namedTalk && rawWsTicket !== "" && hasDpopProof
             ? ("voice-named-talk" as const)
@@ -256,6 +252,7 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
           )
         )
           return HttpServerResponse.empty({ status: 403 });
+        let sharedOwnerId: string | undefined;
         if (namedTalk) {
           if (Option.isNone(config)) {
             return HttpServerResponse.empty({ status: 403 });
@@ -286,6 +283,7 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
               managedEndpointRuntime,
             );
             const cloudAdmission = authorizeCloudConnectNamedTalkRequest({
+              standaloneEnvironmentId,
               config: config.value,
               environmentId: localEnvironmentId,
               ingress,
@@ -293,6 +291,13 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
               request: admissionRequest,
             });
             if (cloudAdmission.allowed) {
+              if (
+                clusterBind &&
+                config.value.mode === "web" &&
+                config.value.devUrl === undefined &&
+                standaloneEnvironmentId === localEnvironmentId
+              )
+                sharedOwnerId = ingress.linkedOwnerId;
               yield* Effect.logInfo("Named LiveKit Talk CloudLink owner upgrade admitted", {
                 environmentId: localEnvironmentId,
                 subject: session.success.subject,
@@ -341,6 +346,7 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
             }
           }
         }
+        if (clusterBind && !sharedOwnerId) return HttpServerResponse.empty({ status: 403 });
         if (rawWsTicket !== "") {
           const nowMs = yield* Clock.currentTimeMillis;
           if (!consumedWsTickets.consume(rawWsTicket, nowMs)) {
@@ -447,8 +453,8 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
             let namedSession: Awaited<ReturnType<typeof openNamedTalk>> | undefined;
             let lastObservedGeminiVoice: string | undefined;
             let activeAttemptId = `va-${NodeCrypto.randomUUID().slice(0, 12)}`;
-            let selectedTransport: VoiceRealtimeTransport = "direct-elevenlabs";
-            let effectiveTransport: VoiceRealtimeTransport = "direct-elevenlabs";
+            let selectedTransport: VoiceRealtimeTransport = "livekit";
+            let effectiveTransport: VoiceRealtimeTransport = "livekit";
 
             const start = Effect.fn("VoiceRealtime.start")(function* (
               command: VoiceRealtimeCommand,
@@ -480,14 +486,6 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
                 superbotThreadIdsByProject,
                 voiceRouterThreadId,
               } = yield* settings.getSettings;
-              if (!namedTalk && (elevenLabs.apiKey === "" || !elevenLabs.voiceId))
-                return yield* new VoiceSessionError({ reason: "not-configured" });
-              if (
-                !namedTalk &&
-                (elevenLabs.zeroRetention || elevenLabs.serverLocation !== "global")
-              )
-                return yield* new VoiceSessionError({ reason: "zero-retention-unavailable" });
-
               const liveKitFlag = (yield* liveKitOverrideConfig.pipe(
                 Effect.provideService(ConfigProvider.ConfigProvider, configProvider),
                 Effect.orElseSucceed(() => ""),
@@ -506,20 +504,54 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
                 hasLiveKitValue(liveKitVoice.projectUrl) &&
                 hasLiveKitValue(liveKitVoice.apiKey) &&
                 hasLiveKitValue(liveKitVoice.apiSecret);
-              // LiveKit + ElevenLabs is the default Realtime voice path once configured.
-              // Unconfigured environments stay on direct ElevenLabs unless T3_VOICE_LIVEKIT=1
-              // forces LiveKit; configured or partial environments fail closed unless explicitly
-              // disabled in settings or T3_VOICE_LIVEKIT=0.
               const useLiveKit =
                 namedTalk ||
-                (!liveKitDisabled &&
-                  (liveKitForced ||
-                    (liveKitVoice.enabled && (liveKitConfigured || hasAnyLiveKitConfig))));
+                command.requireNamedAgent ||
+                !elevenLabs.enabled ||
+                command.requiredTransport === "livekit" ||
+                (command.requiredTransport !== "direct-elevenlabs" &&
+                  !liveKitDisabled &&
+                  (liveKitForced || (liveKitVoice.enabled && hasAnyLiveKitConfig)));
               selectedTransport = useLiveKit ? "livekit" : "direct-elevenlabs";
               effectiveTransport = selectedTransport;
               yield* Effect.annotateCurrentSpan({
                 "voice.transport": selectedTransport,
               });
+
+              if (command.requiredTransport && command.requiredTransport !== selectedTransport) {
+                return yield* Effect.fail(
+                  new VoiceRealtimeControlError({
+                    stage: "config",
+                    category: "not-configured",
+                    reason: "transport-unavailable",
+                    message: "The requested voice transport is unavailable on this environment.",
+                  }),
+                );
+              }
+              if (!namedTalk && (command.requireNamedAgent || !elevenLabs.enabled)) {
+                return yield* Effect.fail(
+                  new VoiceRealtimeControlError({
+                    stage: "named-dispatch",
+                    category: "livekit-unavailable",
+                    reason: "named-talk-unavailable",
+                    message: "Gemini Live requires a Named Talk worker on this environment.",
+                  }),
+                );
+              }
+              if (
+                useLiveKit &&
+                !namedTalk &&
+                (liveKitDisabled || (!liveKitForced && !liveKitVoice.enabled))
+              ) {
+                return yield* new VoiceSessionError({ reason: "livekit-not-configured" });
+              }
+              if (!namedTalk && (elevenLabs.apiKey === "" || !elevenLabs.voiceId))
+                return yield* new VoiceSessionError({ reason: "not-configured" });
+              if (
+                !namedTalk &&
+                (elevenLabs.zeroRetention || elevenLabs.serverLocation !== "global")
+              )
+                return yield* new VoiceSessionError({ reason: "zero-retention-unavailable" });
 
               if (!useLiveKit) {
                 const key = yield* requireSettingsSecret(resolver, elevenLabs.apiKey).pipe(
@@ -565,7 +597,7 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
               if (!liveKitConfigured) {
                 return yield* new VoiceSessionError({ reason: "livekit-not-configured" });
               }
-              if (namedTalk && !hasLiveKitValue(liveKitVoice.geminiApiKey)) {
+              if (namedTalk && !clusterBind && !hasLiveKitValue(liveKitVoice.geminiApiKey)) {
                 return yield* Effect.fail(
                   new VoiceRealtimeControlError({
                     stage: "config",
@@ -601,7 +633,7 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
                 liveKitSecretRefIndex = refs.length;
                 refs.push(liveKitVoice.apiSecret);
               }
-              if (namedTalk && isSecretReference(liveKitVoice.geminiApiKey)) {
+              if (namedTalk && !clusterBind && isSecretReference(liveKitVoice.geminiApiKey)) {
                 geminiRefIndex = refs.length;
                 refs.push(liveKitVoice.geminiApiKey);
               }
@@ -669,11 +701,15 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
               }
 
               if (namedTalk) {
-                const rawGeminiApiKey =
-                  geminiRefIndex === undefined
+                const rawGeminiApiKey = clusterBind
+                  ? undefined
+                  : geminiRefIndex === undefined
                     ? (liveKitVoice.geminiApiKey as string)
                     : resolved[geminiRefIndex];
-                if (rawGeminiApiKey === undefined || rawGeminiApiKey.trim() === "") {
+                if (
+                  !clusterBind &&
+                  (rawGeminiApiKey === undefined || rawGeminiApiKey.trim() === "")
+                ) {
                   return yield* Effect.fail(
                     new VoiceRealtimeControlError({
                       stage: "secret-read",
@@ -684,8 +720,8 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
                     }),
                   );
                 }
-                const geminiApiKey = rawGeminiApiKey.trim();
-                if (!isValidGeminiLiveApiKey(geminiApiKey)) {
+                const geminiApiKey = rawGeminiApiKey?.trim() ?? "";
+                if (!clusterBind && !isValidGeminiLiveApiKey(geminiApiKey)) {
                   return yield* Effect.fail(
                     new VoiceRealtimeControlError({
                       stage: "config",
@@ -702,6 +738,21 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
                 const environmentId = yield* environment.value.getEnvironmentId;
                 const projectSuperbotThreadId =
                   superbotThreadIdsByProject?.[selected.target.projectId] ?? null;
+                if (
+                  clusterBind &&
+                  (clusterThread !== selected.target.threadId ||
+                    projectSuperbotThreadId !== selected.target.threadId)
+                ) {
+                  return yield* Effect.fail(
+                    new VoiceRealtimeControlError({
+                      stage: "thread-resolution",
+                      category: "invalid-argument",
+                      reason: "cluster-project-superbot",
+                      message:
+                        "Cluster voice requires the selected project's configured Superbot thread.",
+                    }),
+                  );
+                }
                 const configuredSuperbotCandidates = [
                   projectSuperbotThreadId,
                   superbotThreadId,
@@ -803,6 +854,13 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
                 namedSession = yield* Effect.tryPromise({
                   try: (signal) =>
                     openNamedTalk({
+                      clusterBind,
+                      sharedOwnerId,
+                      onHandoff: () => {
+                        void run(
+                          send({ type: "provider-event", event: { type: "t3.named-handoff" } }),
+                        ).then(ended, ended);
+                      },
                       directory: namedTalkDirectory,
                       workerKey: namedTalkWorkerKey,
                       environmentId,

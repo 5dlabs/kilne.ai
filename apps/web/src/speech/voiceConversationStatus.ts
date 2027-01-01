@@ -53,12 +53,15 @@ export function voiceConversationStatus(
 /** Why a conversation cannot start yet, in the order the user would fix things. */
 export function voiceConversationBlocker(input: {
   readonly connected: boolean;
+  readonly elevenLabsEnabled: boolean;
   readonly keySaved: boolean;
   readonly voiceId: string;
   readonly voiceThreadId: ThreadId | null;
   readonly consented: boolean;
 }): string | undefined {
   if (!input.connected) return m(msg("This environment is not connected."));
+  if (!input.elevenLabsEnabled)
+    return m(msg("Gemini Live requires a Named Talk worker on this environment."));
   if (!input.keySaved) return m(msg("Add an ElevenLabs API key."));
   if (!input.voiceId) return m(msg("Enter an ElevenLabs voice."));
   if (input.voiceThreadId === null) return m(msg("Choose the thread that answers."));
@@ -76,6 +79,7 @@ export function realtimeChatVoiceBlocker(input: {
   readonly namedTalk?: boolean;
   readonly connected: boolean;
   readonly canRead: boolean;
+  readonly elevenLabsEnabled: boolean;
   readonly keySaved: boolean;
   readonly voiceId: string;
   readonly zeroRetention: boolean;
@@ -87,6 +91,8 @@ export function realtimeChatVoiceBlocker(input: {
   if (!input.connected) return m(msg("This environment is not connected."));
   if (!input.canRead) return m(msg("Reading this chat is not allowed on this connection."));
   if (!input.namedTalk) {
+    if (!input.elevenLabsEnabled)
+      return m(msg("Gemini Live requires a Named Talk worker on this environment."));
     if (!input.keySaved) return m(msg("Add an ElevenLabs API key."));
     if (!input.voiceId) return m(msg("Enter an ElevenLabs voice."));
     if (input.zeroRetention)

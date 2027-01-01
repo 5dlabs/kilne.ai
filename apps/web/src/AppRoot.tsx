@@ -2,7 +2,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { isElectron } from "./env";
 import { startDesktopUpdateLaunchNotice } from "./components/sidebar/updateEverythingRun";
 import { useGT, useMessages } from "gt-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { startBackgroundThreadAnnouncements } from "./components/BackgroundThreadAnnouncer";
 import { startHostFreezeToasts } from "./components/HostFreezeToastCoordinator";
@@ -14,7 +14,11 @@ import { installCommandPaletteCommands } from "./shortcuts/commandPaletteCommand
 import { useStableCallback } from "./hooks/useStableCallback";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 
+import { startAuthenticatedAppServices } from "./appInit";
 import { ElectronBrowserHost } from "./browser/ElectronBrowserHost";
+import { connectCliAuthRoutesEnabled } from "./cloud/connectCliAuth";
+import { AppAccountSignInGate } from "./components/clerk/AppAccountSignInGate";
+import { ConnectCliAuthorizeSurface } from "./components/cloud/ConnectCliAuthSurface";
 import { QuitHoldOverlay } from "./components/QuitHoldOverlay";
 import { Alert, AlertTitle } from "./components/ui/alert";
 import { Kbd } from "./components/ui/kbd";
@@ -22,6 +26,18 @@ import { isMacPlatform } from "./lib/utils";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
 import type { AppRouter } from "./router";
+
+function Workspace({ router }: { readonly router: AppRouter }) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scope external listeners to the active account session
+  useEffect(() => startAuthenticatedAppServices(router), [router]);
+  return (
+    <>
+      <AppNotifications router={router} />
+      <RouterProvider router={router} />
+      <ElectronBrowserHost />
+    </>
+  );
+}
 
 function AppNotifications({ router }: { readonly router: AppRouter }) {
   const m = useStableCallback(useMessages());
@@ -91,12 +107,24 @@ function FullscreenExitHint() {
 
 // Keep webviews outside the router but inside its atom registry so route changes preserve them.
 export function AppRoot({ router }: { readonly router: AppRouter }) {
+  // The CLI handoff opens Clerk itself. Never expose the workspace router to an anonymous handoff.
+  const isHandoff = useSyncExternalStore(
+    router.history.subscribe,
+    () =>
+      !isElectron &&
+      /^\/connect\/?$/u.test(router.history.location.pathname) &&
+      connectCliAuthRoutesEnabled(),
+  );
   return (
     <I18nProvider>
       <AppAtomRegistryProvider>
-        <AppNotifications router={router} />
-        <RouterProvider router={router} />
-        <ElectronBrowserHost />
+        {isHandoff ? (
+          <ConnectCliAuthorizeSurface />
+        ) : (
+          <AppAccountSignInGate>
+            <Workspace router={router} />
+          </AppAccountSignInGate>
+        )}
         <QuitHoldOverlay />
         {isElectron && !isMacPlatform(navigator.platform) ? <FullscreenExitHint /> : null}
       </AppAtomRegistryProvider>

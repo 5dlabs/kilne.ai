@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kilne-voice-worker
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: kilne-voice-worker
+  template:
+    metadata:
+      labels:
+        app: kilne-voice-worker
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agent
+          image: registry.invalid/kilne/livekit-agent:replace-with-reviewed-digest
+          workingDir: /app/apps/livekit-agent
+          command: ["node", "src/cli.ts", "start"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          envFrom:
+            - configMapRef:
+                name: kilne-voice-target
+            - secretRef:
+                name: kilne-voice-provider
+          env:
+            - name: LIVEKIT_AGENT_NAME
+              value: "kilne-cluster-$(T3_DEV_NAMED_TALK_ENVIRONMENT_ID)"
+            - name: T3_DEV_NAMED_TALK_SOCKET_DIR
+              value: /run/kilne-voice
+            - name: T3_SPEECH_PROVIDER
+              value: gemini-live
+            - name: SUPERBOT_ALLOW_METERED_SPEECH
+              value: "1"
+            - name: SUPERBOT_DIAGNOSTICS_STDOUT
+              value: "0"
+          volumeMounts:
+            - name: identity
+              mountPath: /run/kilne-voice
+              readOnly: true
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+      volumes:
+        - name: identity
+          secret:
+            secretName: kilne-voice-worker-tls
+            defaultMode: 288

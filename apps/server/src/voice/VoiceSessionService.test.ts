@@ -53,7 +53,7 @@ const setup = Effect.fn("test.voiceService.setup")(function* (
       VoiceSessionService.layer.pipe(
         Layer.provide(
           ServerSettings.ServerSettingsService.layerTest({
-            elevenLabs: { apiKey: reference, voiceId: "VoiceFixture01" },
+            elevenLabs: { enabled: true, apiKey: reference, voiceId: "VoiceFixture01" },
             voiceRouterThreadId: router,
             voiceWatchdogThreadId: watchdog,
             ...settings,
@@ -199,8 +199,9 @@ it.effect("no audio leaves this machine until the key is read, and the key is ne
 });
 
 it.effect.each([
-  [{ elevenLabs: { apiKey: "" } }, {}, "not-configured"],
-  [{ elevenLabs: { voiceId: "" } }, {}, "not-configured"],
+  [{ elevenLabs: { apiKey: reference, voiceId: "VoiceFixture01" } }, {}, "voice-provider-disabled"],
+  [{ elevenLabs: { enabled: true, apiKey: "" } }, {}, "not-configured"],
+  [{ elevenLabs: { enabled: true, voiceId: "" } }, {}, "not-configured"],
   [{ voiceRouterThreadId: null }, {}, "no-router"],
   [{}, { archived: true }, "no-router"],
 ] as const)("refuses to start with %o %o", ([settings, options, reason]) =>

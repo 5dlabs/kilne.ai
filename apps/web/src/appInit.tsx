@@ -67,8 +67,8 @@ import {
   syncDocumentElectronPlatformClasses,
   syncDocumentWindowControlsOverlayClass,
 } from "./lib/windowControlsOverlay";
+import { captureProviderAuthDelivery, startProviderAuthDelivery } from "./providerAuthDelivery";
 import { isLocalEnvironmentDisabled } from "./localEnvironment";
-import { startProviderAuthDelivery } from "./providerAuthDelivery";
 import { getRouter, type AppRouter } from "./router";
 import { isThreadPoppedOut, useThreadPopoutStore } from "./threadPopoutStore";
 import { appAtomRegistry } from "./rpc/atomRegistry";
@@ -178,7 +178,7 @@ function readMountedThreadRef(router: AppRouter): ScopedThreadRef | null {
  * Names the open thread and its project in the window title, or the app when none is open.
  * Screen readers read it on Alt+Tab, so it can lead with the thread and what it's doing.
  */
-function startDocumentTitle(router: AppRouter): void {
+function startDocumentTitle(router: AppRouter): () => void {
   const readOnGuestPage = () => router.state.matches.some((match) => match.routeId === "/guest");
   let openThreadRef = readOpenThreadRef(router);
   let onGuestPage = readOnGuestPage();
@@ -250,13 +250,26 @@ function startDocumentTitle(router: AppRouter): void {
     write();
   };
   watchOpenThread();
-  appAtomRegistry.subscribe(primaryServerConfigAtom, write, { immediate: true });
-  appAtomRegistry.subscribe(environmentProjects.projectsAtom, write);
-  subscribeClientSettings(write);
-  subscribeClientSettingsHydration(write);
-  onLocaleChange(write);
-  router.subscribe("onResolved", updateOpenThread);
-  useComposerDraftStore.subscribe(updateOpenThread);
+  const unsubscribeConfig = appAtomRegistry.subscribe(primaryServerConfigAtom, write, {
+    immediate: true,
+  });
+  const unsubscribeProjects = appAtomRegistry.subscribe(environmentProjects.projectsAtom, write);
+  const unsubscribeSettings = subscribeClientSettings(write);
+  const unsubscribeRouter = router.subscribe("onResolved", updateOpenThread);
+  const unsubscribeHydration = subscribeClientSettingsHydration(write);
+  const unsubscribeLocale = onLocaleChange(write);
+  const unsubscribeDraft = useComposerDraftStore.subscribe(updateOpenThread);
+  return () => {
+    unsubscribeOpenThread();
+    unsubscribeConfig();
+    unsubscribeProjects();
+    unsubscribeSettings();
+    unsubscribeRouter();
+    unsubscribeDraft();
+    unsubscribeHydration();
+    unsubscribeLocale();
+    document.title = APP_DISPLAY_NAME;
+  };
 }
 
 /**
@@ -274,7 +287,7 @@ function startBrowserChromeThemeSync(router: AppRouter): void {
  * Chat overlays belong to the thread they were opened in, so they drop when its view goes: the
  * route leaves the thread, or its pop-out closes.
  */
-function startThreadOverlayRetention(router: AppRouter): void {
+function startThreadOverlayRetention(router: AppRouter): () => void {
   const retain = () => {
     const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
     const draftSession =
@@ -289,24 +302,27 @@ function startThreadOverlayRetention(router: AppRouter): void {
           : null;
     retainThreadOverlaysForThread(threadRef ? scopedThreadKey(threadRef) : null);
   };
-  router.subscribe("onResolved", retain);
-  useThreadPopoutStore.subscribe((next, previous) => {
+  const stopRouter = router.subscribe("onResolved", retain);
+  const stopPopouts = useThreadPopoutStore.subscribe((next, previous) => {
     if (next.popouts.length >= previous.popouts.length) return;
     for (const popout of previous.popouts) {
       if (!next.popouts.includes(popout)) dismissChatOverlays(popout.key);
     }
     retain();
   });
+  return () => {
+    stopRouter();
+    stopPopouts();
+  };
 }
 
 /**
- * Starts every app-lifetime service once, before the first render, and returns the router.
- * They run for the life of the page, so their disposers are dropped here.
+ * Starts only the minimal pre-auth shell bootstrap (router creation, window chrome,
+ * appearance, and i18n) so no workspace services, notifications, shortcuts, or
+ * provider-auth listeners run before Kiln app-account sign-in.
  */
 export function startAppServices(): AppRouter {
-  // Ahead of the history: the provider auth code must leave the address before anything reads it.
-  startProviderAuthDelivery();
-
+  captureProviderAuthDelivery();
   // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
   const router = getRouter(
     skipEmbeddedPages(isElectron ? createHashHistory() : createBrowserHistory()),
@@ -337,56 +353,73 @@ export function startAppServices(): AppRouter {
     void writeConnectionLabel();
     void ensureClientSettingsHydrated().then(writeConnectionLabel, () => undefined);
   }
-  void whenLocaleReady().then(() => startDocumentTitle(router));
-  startKeybindingsUpdateToasts(router);
-  startThreadNotifications(appAtomRegistry, router);
-  startHostEnvironmentLookup();
-  appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
-    immediate: true,
-  });
-  startTelemetry();
-  startClientErrorReporting();
-  startEnvironmentThemeRepaint();
-  startThemeBackground();
   startBrowserChromeThemeSync(router);
-  startDefaultThemeAdoption();
-  startModelPreferencesMigration();
-  startFollowingWorkspaceDefaults();
-  startGitHubStarPromptSync();
-  startAgentOpenedPreviews((host) => {
-    if (router.state.status !== "idle" || isThreadPoppedOut(host)) return false;
-    const mounted = readMountedThreadRef(router);
-    return mounted === null || scopedThreadKey(mounted) !== scopedThreadKey(host);
-  });
-  if (isElectron) startElectronBrowserHost();
-  startPreviewTitleRecording();
-  startBrowserProfileReporting();
-  registerOpenFavoriteEditorCommand();
-  startThreadOverlayRetention(router);
-  // Drafts promote as their server threads arrive, wherever the user is.
-  subscribeDraftThreadPromotion({
-    registry: appAtomRegistry,
-    threadShellAtom: environmentThreadShells.quietThreadShellAtom,
-    threadRefsAtom: environmentThreadShells.threadRefsAtom,
-  });
-  subscribeComposerDraftModelReconciliation({
-    registry: appAtomRegistry,
-    threadShellAtom: environmentThreadShells.threadShellAtom,
-    threadRefsAtom: environmentThreadShells.threadRefsAtom,
-    shellStateAtom: environmentShell.stateAtom,
-    pendingThreadIdsAtom: threadEnvironment.pendingThreadIdsAtom,
-  });
-  subscribeMovedComposerDrafts({
-    registry: appAtomRegistry,
-    threadShellAtom: environmentThreadShells.quietThreadShellAtom,
-    threadRefsAtom: environmentThreadShells.threadRefsAtom,
-    catalogValueAtom: environmentCatalog.catalogValueAtom,
-  });
-  installIdleThreadPages();
-  startMainAppLocationTracking(router);
-  startWorkspaceFocus(router);
-  startThreadVisitedMigration(appAtomRegistry);
-  startSshPasswordPromptQueue();
 
   return router;
+}
+
+/**
+ * Starts workspace services while an authenticated Kiln app-account session is active,
+ * returning a disposer that tears down every listener on sign-out or session expiry.
+ */
+export function startAuthenticatedAppServices(router: AppRouter): () => void {
+  const disposers: Array<(() => void) | undefined> = [
+    startProviderAuthDelivery(),
+    appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
+      immediate: true,
+    }),
+    startTelemetry(),
+    startClientErrorReporting(),
+    startThemeBackground(),
+    startFollowingWorkspaceDefaults(),
+    startGitHubStarPromptSync(),
+    startDocumentTitle(router),
+    startEnvironmentThemeRepaint(),
+    startDefaultThemeAdoption(),
+    startModelPreferencesMigration(),
+    startAgentOpenedPreviews((host) => {
+      if (router.state.status !== "idle" || isThreadPoppedOut(host)) return false;
+      const mounted = readMountedThreadRef(router);
+      return mounted === null || scopedThreadKey(mounted) !== scopedThreadKey(host);
+    }),
+    ...(isElectron ? [startElectronBrowserHost()] : []),
+    startPreviewTitleRecording(),
+    startBrowserProfileReporting(),
+    registerOpenFavoriteEditorCommand(),
+    startThreadOverlayRetention(router),
+    // Drafts promote as their server threads arrive, wherever the user is.
+    subscribeDraftThreadPromotion({
+      registry: appAtomRegistry,
+      threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+      threadRefsAtom: environmentThreadShells.threadRefsAtom,
+    }),
+    subscribeComposerDraftModelReconciliation({
+      registry: appAtomRegistry,
+      threadShellAtom: environmentThreadShells.threadShellAtom,
+      threadRefsAtom: environmentThreadShells.threadRefsAtom,
+      shellStateAtom: environmentShell.stateAtom,
+      pendingThreadIdsAtom: threadEnvironment.pendingThreadIdsAtom,
+    }),
+    subscribeMovedComposerDrafts({
+      registry: appAtomRegistry,
+      threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+      threadRefsAtom: environmentThreadShells.threadRefsAtom,
+      catalogValueAtom: environmentCatalog.catalogValueAtom,
+    }),
+    installIdleThreadPages(),
+    startMainAppLocationTracking(router),
+    startWorkspaceFocus(router),
+    startThreadVisitedMigration(appAtomRegistry),
+    startSshPasswordPromptQueue(),
+    startKeybindingsUpdateToasts(router),
+    startThreadNotifications(appAtomRegistry, router),
+  ];
+
+  startHostEnvironmentLookup();
+
+  return () => {
+    for (let index = disposers.length - 1; index >= 0; index -= 1) {
+      disposers[index]?.();
+    }
+  };
 }

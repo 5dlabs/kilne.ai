@@ -75,6 +75,7 @@ const reactTests = [
   "src/features/superbot/talk/SuperbotTalkControl.test.tsx",
   "src/features/threads/ThreadComposer.superbotOneTap.test.tsx",
   "src/features/threads/ThreadComposer.transcriptParity.test.tsx",
+  "src/features/cloud/MobileAccountSignInGate.test.tsx",
   "src/widgets/SubscriptionUsageCoordinator.test.tsx",
 ];
 

@@ -41,6 +41,10 @@ export function LiveKitVoiceSettings({
   readonly runtimeSupported?: boolean;
   readonly namedTalkSupported?: boolean;
 }) {
+  const elevenLabsEnabled = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.elevenLabs.enabled === true,
+  );
   const config = useEnvironmentSettings(environmentId, (settings) => settings.liveKitVoice);
   const update = useUpdateEnvironmentSettings(environmentId);
   const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
@@ -92,7 +96,7 @@ export function LiveKitVoiceSettings({
           ? gt`Connected`
           : liveKitConnecting
             ? gt`Connecting`
-            : config.enabled && configured
+            : config.enabled && configured && (namedTalkSupported || elevenLabsEnabled)
               ? gt`Ready`
               : gt`Idle`;
 
@@ -100,25 +104,27 @@ export function LiveKitVoiceSettings({
     ? gt`Relaunch Kilne Dev to load the settings server before saving.`
     : !runtimeSupported
       ? gt`Relaunch Kilne Dev to load the LiveKit Realtime runtime.`
-      : liveKitError
-        ? liveKitError.message
-        : namedGeminiConnected
-          ? gt`Connected to t3-superbot-local (Gemini Live) over LiveKit.`
-          : liveKitConnected
-            ? gt`Realtime voice is routed through LiveKit on this environment.`
-            : namedTalkSupported && config.enabled && liveKitCredsConfigured && !geminiApiKeySaved
-              ? gt`Named LiveKit Talk requires a Gemini Live API key in Settings → Voice. Fallback to ElevenLabs, Chirp, or fixtures is disabled.`
-              : namedTalkSupported && config.enabled && configured
-                ? gt`Named LiveKit Talk (t3-superbot-local · Gemini Live) is enabled for this Dev environment. Fallback to ElevenLabs, Chirp, or fixtures is disabled.`
-                : config.enabled && configured
-                  ? gt`LiveKit + ElevenLabs is the default Realtime voice path. Start Realtime in any chat to connect.`
-                  : config.enabled && hasAnyConfig
-                    ? gt`LiveKit is selected, but required settings are missing. Direct fallback is disabled.`
-                    : config.enabled
-                      ? gt`Add your project URL, API key, and API secret to route Realtime voice through LiveKit by default.`
-                      : configured
-                        ? gt`LiveKit routing is off. Turn it back on to route Realtime voice through LiveKit.`
-                        : gt`LiveKit routing is off. Add credentials and turn it on to route Realtime voice through LiveKit.`;
+      : !namedTalkSupported && !elevenLabsEnabled
+        ? gt`Gemini Live requires a Named Talk worker on this environment.`
+        : liveKitError
+          ? liveKitError.message
+          : namedGeminiConnected
+            ? gt`Connected to t3-superbot-local (Gemini Live) over LiveKit.`
+            : liveKitConnected
+              ? gt`Realtime voice is routed through LiveKit on this environment.`
+              : namedTalkSupported && config.enabled && liveKitCredsConfigured && !geminiApiKeySaved
+                ? gt`Named LiveKit Talk requires a Gemini Live API key in Settings → Voice. Fallback to ElevenLabs, Chirp, or fixtures is disabled.`
+                : namedTalkSupported && config.enabled && configured
+                  ? gt`Named LiveKit Talk (t3-superbot-local · Gemini Live) is enabled for this Dev environment. Fallback to ElevenLabs, Chirp, or fixtures is disabled.`
+                  : config.enabled && configured
+                    ? gt`LiveKit is configured for the selected ElevenLabs provider.`
+                    : config.enabled && hasAnyConfig
+                      ? gt`LiveKit is selected, but required settings are missing. Direct fallback is disabled.`
+                      : config.enabled
+                        ? gt`Add your project URL, API key, and API secret to route Realtime voice through LiveKit by default.`
+                        : configured
+                          ? gt`LiveKit routing is off. Turn it back on to route Realtime voice through LiveKit.`
+                          : gt`LiveKit routing is off. Add credentials and turn it on to route Realtime voice through LiveKit.`;
 
   const geminiKeyDescription = geminiApiKeyIsRef
     ? gt`Linked to a secret source in Settings → Secrets. Remove or switch to Value to store directly in Kilne secure storage.`
@@ -133,7 +139,7 @@ export function LiveKitVoiceSettings({
         description={
           namedTalkSupported
             ? gt`Routes Talk over LiveKit to t3-superbot-local (Gemini Live) for any authorized Dev chat. Fallback to ElevenLabs, Chirp, or fixtures is disabled.`
-            : gt`Default Realtime voice transport once configured. Routes voice audio through your hosted LiveKit Cloud project with ElevenLabs; turn off to use direct ElevenLabs instead.`
+            : gt`Routes voice through your LiveKit project. Gemini Live requires a Named Talk worker.`
         }
         control={
           <div className="flex flex-col items-end gap-2 text-right text-sm">

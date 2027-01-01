@@ -87,6 +87,22 @@ describe("createRecentThreadShortcuts", () => {
     expect(publish).toHaveBeenLastCalledWith([thread("new"), thread("old")]);
     expect(save).toHaveBeenLastCalledWith([thread("new"), thread("old")]);
   });
+
+  it("cannot republish thread titles after sign-out while loading recents", async () => {
+    const { publish, recents } = setup(() => Promise.resolve([thread("private")]));
+    recents.dispose();
+    await recents.loaded;
+    expect(publish).toHaveBeenCalledExactlyOnceWith([]);
+  });
+
+  it("does not persist the empty fallback after a failed load", async () => {
+    using _warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { save, publish, recents } = setup(() => Promise.reject(new Error("read failed")));
+    await recents.loaded;
+    await recents.saved();
+    expect(publish).toHaveBeenLastCalledWith([]);
+    expect(save).not.toHaveBeenCalled();
+  });
 });
 
 describe("installAppShortcuts", () => {

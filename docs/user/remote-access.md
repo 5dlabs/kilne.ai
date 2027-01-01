@@ -2,6 +2,10 @@
 
 On the host, [install and sign in to an agent](./install.md#providers) and keep the computer awake. Install the [mobile app](./install.md#mobile-app), use [app.t3.codes](https://app.t3.codes) or open Kilne on another desktop.
 
+Sign in with your Kilne account before opening a workspace, including **This device**.
+When you open a pairing link, sign in first and then finish pairing. Signing out
+locks the app. To revoke a paired device’s access, remove it on the host.
+
 ## Kilne Connect
 
 1. On the host, sign in under **Settings → Sharing & access** and enable **Kilne Connect**. On a server run `t3 up` as your normal user, choose Kilne Connect and follow the printed sign-in link on any device. Verify with `t3 status`.

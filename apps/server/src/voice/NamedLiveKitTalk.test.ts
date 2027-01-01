@@ -377,10 +377,24 @@ describe("NamedLiveKitTalk runtime dependency and config regression", () => {
       }),
     ).toEqual({ allowed: true });
 
-    // Negative: production environment stays closed.
+    for (const standaloneEnvironmentId of [undefined, "another-environment"]) {
+      expect(
+        authorizeCloudConnectNamedTalkRequest({
+          config: { ...devDesktopConfig, mode: "web", devUrl: undefined },
+          standaloneEnvironmentId,
+          environmentId,
+          ingress: activeIngress,
+          session: ownerSession,
+          request: validRequest,
+        }),
+      ).toEqual({ allowed: false, reason: "environment-not-allowed" });
+    }
+
+    // A production desktop cannot opt into the standalone route.
     expect(
       authorizeCloudConnectNamedTalkRequest({
         config: { ...devDesktopConfig, devUrl: undefined },
+        standaloneEnvironmentId: environmentId,
         environmentId,
         ingress: activeIngress,
         session: ownerSession,
@@ -928,6 +942,7 @@ describe("NamedLiveKitTalk bounded session lifecycle (Gate 2) and bounded per-tu
         isBusy?: () => Promise<boolean> | boolean;
         onTranscript?: Parameters<typeof open>[0]["onTranscript"];
         resumeTalkSessionId?: string;
+        sharedOwnerId?: string;
         interruptTask?: Parameters<typeof open>[0]["interruptTask"];
         onLocalTurn?: Parameters<typeof open>[0]["onLocalTurn"];
       } = {},
@@ -936,6 +951,7 @@ describe("NamedLiveKitTalk bounded session lifecycle (Gate 2) and bounded per-tu
         directory,
         workerKey,
         environmentId: "env-lifecycle",
+        sharedOwnerId: options.sharedOwnerId,
         threadId,
         modelSelection,
         title: "Superbot",
@@ -973,6 +989,42 @@ describe("NamedLiveKitTalk bounded session lifecycle (Gate 2) and bounded per-tu
       audits,
     };
   }
+
+  it("hands the same room and microphone to the next owner device while fencing stale controls", async () => {
+    const directory = await NodeFSP.mkdtemp("/tmp/t3-share-");
+    const harness = createHarness(directory);
+    const ended = vi.fn();
+    const first = await harness.openSession({ sharedOwnerId: "owner", ended });
+    try {
+      await expect(
+        harness.openSession({ sharedOwnerId: "other", resumeTalkSessionId: first.talkSessionId! }),
+      ).rejects.toMatchObject({ reason: "concurrent-session" });
+      const second = await harness.openSession({ sharedOwnerId: "owner" });
+      try {
+        expect(ended).toHaveBeenCalledOnce();
+        expect(second.talkSessionId).not.toBe(first.talkSessionId);
+        const claims = (token: string) =>
+          JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString());
+        expect(claims(second.token).sub).toBe(claims(first.token).sub);
+        expect(claims(second.token).video.room).toBe(claims(first.token).video.room);
+        await first.stop();
+        await expect(
+          harness.openSession({
+            sharedOwnerId: "owner",
+            resumeTalkSessionId: first.talkSessionId!,
+          }),
+        ).rejects.toMatchObject({ reason: "concurrent-session" });
+        expect(harness.createdRooms).toHaveLength(1);
+        expect(harness.deletedRooms).toHaveLength(0);
+      } finally {
+        await second.stop();
+      }
+      expect(harness.deletedRooms).toEqual(harness.createdRooms);
+    } finally {
+      await first.stop();
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  });
 
   it("enforces bounded idle timeout (180s default), pauses idle countdown during an active >35s turn, deletes the room cleanly, and allows immediate reuse", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });

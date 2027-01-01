@@ -1,3 +1,31 @@
+import {
+  getPairingTokenFromUrl,
+  setPairingTokenOnUrl,
+  stripPairingTokenFromUrl,
+} from "@t3tools/shared/remote";
+
+type RedirectStorage = Pick<Storage, "getItem" | "removeItem" | "setItem">;
+
+// A Clerk redirect can leave this origin. Keep the one-time pairing grant in this tab.
+export function prepareAccountRedirect(href: string, storage: RedirectStorage): string {
+  const url = new URL(href);
+  const token = getPairingTokenFromUrl(url);
+  if (!token) return href;
+  const target = stripPairingTokenFromUrl(url);
+  target.hash = "kilne-pair=" + crypto.getRandomValues(new Uint32Array(4)).join("-");
+  storage.setItem(target.href, token);
+  return target.href;
+}
+
+export function takeAccountRedirect(href: string, storage: RedirectStorage): string | null {
+  const target = new URL(href);
+  if (!target.hash.startsWith("#kilne-pair=")) return null;
+  const token = storage.getItem(target.href);
+  if (!token) return null;
+  storage.removeItem(target.href);
+  return setPairingTokenOnUrl(target, token).href;
+}
+
 export interface ClerkSignInProps {
   forceRedirectUrl?: string;
   signUpForceRedirectUrl?: string;

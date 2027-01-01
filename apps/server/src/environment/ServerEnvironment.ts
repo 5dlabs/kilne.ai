@@ -30,6 +30,11 @@ import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { isSpeechPlatformSupported } from "../speech/platform.ts";
+import {
+  isDevNamedTalkEnvironment,
+  isStandaloneNamedTalkEnvironment,
+  readNamedTalkWorker,
+} from "../voice/NamedLiveKitTalk.ts";
 import { opensWindowsDrivePaths } from "../workspace/hostDrivePath.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
@@ -218,6 +223,11 @@ export const make = Effect.gen(function* () {
     serverConfig.desktopAppUpdate === true &&
     serverConfig.desktopTelemetryControlFd !== undefined;
 
+  const worker = yield* readNamedTalkWorker;
+  const voiceNamedTalk =
+    (worker.configured && isDevNamedTalkEnvironment(serverConfig)) ||
+    isStandaloneNamedTalkEnvironment(serverConfig, environmentId, worker.standaloneEnvironmentId);
+
   const databaseMigration = databaseMigrationHead(serverConfig.dbPath);
   const windowsDrivePaths = yield* opensWindowsDrivePaths();
   const baseDescriptor: Omit<ExecutionEnvironmentDescriptor, "label" | "platform"> = {
@@ -313,6 +323,11 @@ export const make = Effect.gen(function* () {
       npmReleaseLookup: true,
       voiceTranscription: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),
       cloudVoiceTranscription: true,
+      voiceConversation: true,
+      voiceRealtime: true,
+      ...(voiceNamedTalk ? { voiceNamedTalk: true } : {}),
+      liveKitVoiceSettings: true,
+      liveKitVoiceRuntime: true,
       voicePcm16: true,
       voiceM4a: (yield* findVoiceDecoder) ? "decode" : "passthrough",
       ...(serverSelfUpdate === null ? {} : { serverSelfUpdate }),

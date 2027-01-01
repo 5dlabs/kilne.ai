@@ -32,6 +32,7 @@ import { subscribeMovedThreadDrafts } from "@t3tools/client-runtime/state/peerLi
 import { environmentCatalog } from "./connection/catalog";
 import { AccountSheetHost } from "./features/layout/account-presentation";
 import { CloudAuthProvider } from "./features/cloud/CloudAuthProvider";
+import { MobileAccountSignInGate } from "./features/cloud/MobileAccountSignInGate";
 import { prepareNativeShowcaseCapture } from "./features/showcase/nativeShowcaseScene";
 import { installShowcaseCapture } from "./features/showcase/ShowcaseCaptureCoordinator";
 import {
@@ -44,6 +45,7 @@ import {
   setAgentNotificationPathname,
 } from "./features/agent-awareness/notificationNavigation";
 import {
+  clearAppShortcutTitles,
   installAppShortcuts,
   republishAppShortcuts,
   recordAppShortcutNavigationState,
@@ -152,6 +154,7 @@ if (process.env.EXPO_PUBLIC_SHOWCASE === "1") {
   prepareNativeShowcaseCapture();
 }
 
+clearAppShortcutTitles();
 void hydrateWorkspaceSelections();
 
 const linkingConfig = {
@@ -277,38 +280,50 @@ function installForegroundReturns(): () => void {
 const appServiceDisposers = [
   installUiRuntimeMemoryWarningGc(),
   installForegroundReturns(),
-  subscribeComposerDraftModelReconciliation({
-    registry: appAtomRegistry,
-    threadShellAtom: environmentThreadShells.threadShellAtom,
-    threadRefsAtom: environmentThreadShells.threadRefsAtom,
-    shellStateAtom: environmentShell.stateAtom,
-    pendingThreadIdsAtom: threadEnvironment.pendingThreadIdsAtom,
-  }),
-  subscribeMovedThreadDrafts({
-    registry: appAtomRegistry,
-    draftKeysAtom: unsentComposerDraftKeysAtom,
-    threadShellAtom: environmentThreadShells.quietThreadShellAtom,
-    threadRefsAtom: environmentThreadShells.threadRefsAtom,
-    catalogValueAtom: environmentCatalog.catalogValueAtom,
-    move: (from, to) => moveComposerDraftContent(scopedThreadKey(from), scopedThreadKey(to)),
-  }),
   installAppearanceRuntime(),
-  installAgentThreadRowLayout(),
-  installSubscriptionUsageRefresh(),
-  installPermissionUpdateNotice(),
-  installThreadOutboxDelivery(),
-  installIdleThreadPages(),
-  installComposerAttachmentUploads(),
-  startIncomingShareInbox(),
-  installAgentNotificationNavigation(linkToAppPath),
-  installAppShortcuts(linkToAppPath),
   installAppUpdateChecks(),
   installStoreUpdateChecks(),
-  installShowcaseCapture(rootPathnameFromState),
 ];
 disposeOnFoundationReplace(typeof module === "undefined" ? undefined : module.hot, () => {
   for (const dispose of appServiceDisposers) dispose();
 });
+
+function AuthenticatedMobileServices() {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- installs authenticated workspace services only while signed in and disposes them on sign-out/expiry
+  useEffect(() => {
+    const disposers = [
+      subscribeComposerDraftModelReconciliation({
+        registry: appAtomRegistry,
+        threadShellAtom: environmentThreadShells.threadShellAtom,
+        threadRefsAtom: environmentThreadShells.threadRefsAtom,
+        shellStateAtom: environmentShell.stateAtom,
+        pendingThreadIdsAtom: threadEnvironment.pendingThreadIdsAtom,
+      }),
+      subscribeMovedThreadDrafts({
+        registry: appAtomRegistry,
+        draftKeysAtom: unsentComposerDraftKeysAtom,
+        threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+        threadRefsAtom: environmentThreadShells.threadRefsAtom,
+        catalogValueAtom: environmentCatalog.catalogValueAtom,
+        move: (from, to) => moveComposerDraftContent(scopedThreadKey(from), scopedThreadKey(to)),
+      }),
+      installAgentThreadRowLayout(),
+      installSubscriptionUsageRefresh(),
+      installPermissionUpdateNotice(),
+      installThreadOutboxDelivery(),
+      installIdleThreadPages(),
+      installComposerAttachmentUploads(),
+      startIncomingShareInbox(),
+      installAgentNotificationNavigation(linkToAppPath),
+      installAppShortcuts(linkToAppPath),
+      installShowcaseCapture(rootPathnameFromState),
+    ];
+    return () => {
+      for (const dispose of disposers) dispose();
+    };
+  }, []);
+  return null;
+}
 
 // Cached shells are local reads that end in a fraction of this time; the limit keeps a failed
 // read, or a list that does not lay out, from holding the splash screen.
@@ -446,9 +461,6 @@ function AppContent() {
   return (
     <>
       {hasCloudPublicConfig() ? <ConnectLaunch /> : <SplashScreenCoordinator />}
-      <QuickActionsLanguage />
-      <SubscriptionUsageCoordinator />
-      <ConnectDeviceApprovalCoordinator />
       <GestureHandlerRootView
         className="flex-1"
         style={
@@ -463,24 +475,30 @@ function AppContent() {
         <KeyboardProvider statusBarTranslucent navigationBarTranslucent>
           <SafeAreaProvider>
             <StatusBar barStyle={themeAppearance === "dark" ? "light-content" : "dark-content"} />
-            {/* native-stack needs the theme's dark flag to select dark native headers. */}
-            <GlobalVoiceInputControl>
-              <NativeLayoutMetricsProvider>
-                <Navigation
-                  ref={attachRootNavigation}
-                  linking={appLinking}
-                  onReady={handleNavigationReady}
-                  theme={navigationTheme}
-                  onStateChange={handleNavigationStateChange}
-                />
-                <Dialog.Host />
-                <ThreadArrangementHost />
-                <AccountSheetHost />
-                <ProjectChipIconRasterizer />
-              </NativeLayoutMetricsProvider>
-            </GlobalVoiceInputControl>
-            <OverlayPortalHost />
-            {hasCloudPublicConfig() ? <WelcomeAfterSignOut /> : null}
+            <MobileAccountSignInGate>
+              <AuthenticatedMobileServices />
+              <QuickActionsLanguage />
+              <SubscriptionUsageCoordinator />
+              <ConnectDeviceApprovalCoordinator />
+              {/* native-stack needs the theme's dark flag to select dark native headers. */}
+              <GlobalVoiceInputControl>
+                <NativeLayoutMetricsProvider>
+                  <Navigation
+                    ref={attachRootNavigation}
+                    linking={appLinking}
+                    onReady={handleNavigationReady}
+                    theme={navigationTheme}
+                    onStateChange={handleNavigationStateChange}
+                  />
+                  <Dialog.Host />
+                  <ThreadArrangementHost />
+                  <AccountSheetHost />
+                  <ProjectChipIconRasterizer />
+                </NativeLayoutMetricsProvider>
+              </GlobalVoiceInputControl>
+              <OverlayPortalHost />
+              {hasCloudPublicConfig() ? <WelcomeAfterSignOut /> : null}
+            </MobileAccountSignInGate>
           </SafeAreaProvider>
         </KeyboardProvider>
       </GestureHandlerRootView>
