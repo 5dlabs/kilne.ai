@@ -318,6 +318,7 @@ function TargetComposer({ thread }: { thread: EnvironmentThreadShell }) {
     namedTalk: namedTalkSupported,
     connected: prepared !== null && canSend,
     canRead,
+    elevenLabsEnabled: elevenLabs.enabled === true,
     keySaved: elevenLabs.apiKey !== "",
     voiceId: elevenLabs.voiceId,
     zeroRetention: elevenLabs.zeroRetention,

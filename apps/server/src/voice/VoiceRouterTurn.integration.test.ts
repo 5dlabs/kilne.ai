@@ -92,7 +92,7 @@ const replayVoiceTask = (mode: "standard" | "realtime") =>
         CodexOrchestratorReplayHarness,
       );
       const layerSettings = ServerSettings.layerTest({
-        elevenLabs: { apiKey: "fixture-not-a-key", voiceId: "VoiceFixture01" },
+        elevenLabs: { enabled: true, apiKey: "fixture-not-a-key", voiceId: "VoiceFixture01" },
         voiceRouterThreadId: threadId,
       });
       const layerThreads = ThreadManagementService.layer.pipe(

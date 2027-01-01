@@ -27,6 +27,7 @@ const DEFAULT_ELEVENLABS_SPEECH_TO_TEXT_MODEL = "scribe_v2_realtime";
 const DEFAULT_ELEVENLABS_TEXT_TO_SPEECH_MODEL = "eleven_flash_v2_5";
 
 export const ElevenLabsSettings = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
   apiKey: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   voiceId: Schema.Union([Schema.Literal(""), ElevenLabsVoiceId]).pipe(
     Schema.withDecodingDefault(Effect.succeed("")),
@@ -46,6 +47,7 @@ export const ElevenLabsSettings = Schema.Struct({
 export type ElevenLabsSettings = typeof ElevenLabsSettings.Type;
 
 export const ElevenLabsSettingsPatch = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
   apiKey: Schema.optionalKey(SettingsSecretValue),
   voiceId: Schema.optionalKey(Schema.Union([Schema.Literal(""), ElevenLabsVoiceId])),
   speechToTextModel: Schema.optionalKey(ElevenLabsModelId),
@@ -153,7 +155,7 @@ export function isValidGeminiLiveVoice(value: string): value is GeminiLiveVoice 
 }
 
 export const LiveKitVoiceSettings = Schema.Struct({
-  /** Default on once configured: route Realtime voice through hosted LiveKit + ElevenLabs unless explicitly turned off. */
+  /** Controls LiveKit transport, independently of the speech provider. */
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   projectUrl: LiveKitProjectUrlSetting.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   apiKey: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
@@ -226,6 +228,7 @@ export const VoiceLocalCommand = Schema.Literals([
 export type VoiceLocalCommand = typeof VoiceLocalCommand.Type;
 
 export const VoiceSessionErrorReason = Schema.Literals([
+  "voice-provider-disabled",
   "not-configured",
   "unreadable-key",
   "rejected-key",
@@ -248,6 +251,8 @@ export class VoiceSessionError extends Schema.TaggedError<VoiceSessionError>()(
 ) {
   override get message() {
     switch (this.reason) {
+      case "voice-provider-disabled":
+        return "Select a voice provider in Settings → Voice.";
       case "not-configured":
         return "Add your ElevenLabs API key and a voice in Settings → Voice.";
       case "unreadable-key":

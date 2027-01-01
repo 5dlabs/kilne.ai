@@ -34,6 +34,7 @@ import { bindVoiceThreadWork } from "./VoiceThreadWork.ts";
 const isApiKey = Schema.is(CloudSpeechApiKey);
 const MAX_HEALTH_ENTRIES = 50;
 const SETUP_REASONS: ReadonlySet<string> = new Set([
+  "voice-provider-disabled",
   "not-configured",
   "no-router",
   "already-active",
@@ -194,6 +195,7 @@ const make = Effect.gen(function* () {
 
   const start = Effect.fn("VoiceSessionService.start")(function* (io: VoiceSessionIo) {
     const { elevenLabs, voiceRouterThreadId } = yield* readSettings;
+    if (!elevenLabs.enabled) return yield* fail("voice-provider-disabled");
     if (voiceRouterThreadId === null) return yield* fail("no-router");
     const shell = yield* threads
       .getThreadShell(voiceRouterThreadId)

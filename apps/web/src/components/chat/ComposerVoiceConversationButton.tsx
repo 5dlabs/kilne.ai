@@ -104,6 +104,7 @@ export function ComposerVoiceConversationButton(props: {
         namedTalk: namedTalkSupported,
         connected: prepared !== null && canTalk,
         canRead,
+        elevenLabsEnabled: elevenLabs.enabled === true,
         keySaved: elevenLabs.apiKey !== "",
         voiceId: elevenLabs.voiceId,
         zeroRetention: elevenLabs.zeroRetention,
@@ -112,6 +113,7 @@ export function ComposerVoiceConversationButton(props: {
       })
     : voiceConversationBlocker({
         connected: prepared !== null && canTalk,
+        elevenLabsEnabled: elevenLabs.enabled === true,
         keySaved: elevenLabs.apiKey !== "",
         voiceId: elevenLabs.voiceId,
         voiceThreadId,

@@ -365,6 +365,7 @@ export function useSuperbotThread(input: {
             namedTalk: namedTalkSupported,
             connected: prepared !== null && canOperate,
             canRead,
+            elevenLabsEnabled: elevenLabs?.enabled === true,
             keySaved: (elevenLabs?.apiKey ?? "") !== "",
             voiceId: elevenLabs?.voiceId ?? "",
             zeroRetention: elevenLabs?.zeroRetention ?? false,
@@ -373,6 +374,7 @@ export function useSuperbotThread(input: {
           })
         : voiceConversationBlocker({
             connected: prepared !== null && canOperate,
+            elevenLabsEnabled: elevenLabs?.enabled === true,
             keySaved: (elevenLabs?.apiKey ?? "") !== "",
             voiceId: elevenLabs?.voiceId ?? "",
             voiceThreadId: serverSettings?.voiceRouterThreadId ?? null,

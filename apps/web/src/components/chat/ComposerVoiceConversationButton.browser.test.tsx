@@ -45,7 +45,12 @@ const environmentId = EnvironmentId.make("voice-env");
 const superbotThreadId = ThreadId.make("thread:superbot-durable");
 const ready = {
   ...DEFAULT_SERVER_SETTINGS,
-  elevenLabs: { ...DEFAULT_SERVER_SETTINGS.elevenLabs, apiKey: "saved", voiceId: "VoiceFixture01" },
+  elevenLabs: {
+    ...DEFAULT_SERVER_SETTINGS.elevenLabs,
+    enabled: true,
+    apiKey: "saved",
+    voiceId: "VoiceFixture01",
+  },
   superbotThreadId,
   voiceRouterThreadId: ThreadId.make("voice-router"),
 };

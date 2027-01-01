@@ -447,8 +447,8 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
             let namedSession: Awaited<ReturnType<typeof openNamedTalk>> | undefined;
             let lastObservedGeminiVoice: string | undefined;
             let activeAttemptId = `va-${NodeCrypto.randomUUID().slice(0, 12)}`;
-            let selectedTransport: VoiceRealtimeTransport = "direct-elevenlabs";
-            let effectiveTransport: VoiceRealtimeTransport = "direct-elevenlabs";
+            let selectedTransport: VoiceRealtimeTransport = "livekit";
+            let effectiveTransport: VoiceRealtimeTransport = "livekit";
 
             const start = Effect.fn("VoiceRealtime.start")(function* (
               command: VoiceRealtimeCommand,
@@ -480,14 +480,6 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
                 superbotThreadIdsByProject,
                 voiceRouterThreadId,
               } = yield* settings.getSettings;
-              if (!namedTalk && (elevenLabs.apiKey === "" || !elevenLabs.voiceId))
-                return yield* new VoiceSessionError({ reason: "not-configured" });
-              if (
-                !namedTalk &&
-                (elevenLabs.zeroRetention || elevenLabs.serverLocation !== "global")
-              )
-                return yield* new VoiceSessionError({ reason: "zero-retention-unavailable" });
-
               const liveKitFlag = (yield* liveKitOverrideConfig.pipe(
                 Effect.provideService(ConfigProvider.ConfigProvider, configProvider),
                 Effect.orElseSucceed(() => ""),
@@ -506,20 +498,53 @@ export const voiceRealtimeRouteLayer = Layer.unwrap(
                 hasLiveKitValue(liveKitVoice.projectUrl) &&
                 hasLiveKitValue(liveKitVoice.apiKey) &&
                 hasLiveKitValue(liveKitVoice.apiSecret);
-              // LiveKit + ElevenLabs is the default Realtime voice path once configured.
-              // Unconfigured environments stay on direct ElevenLabs unless T3_VOICE_LIVEKIT=1
-              // forces LiveKit; configured or partial environments fail closed unless explicitly
-              // disabled in settings or T3_VOICE_LIVEKIT=0.
               const useLiveKit =
                 namedTalk ||
-                (!liveKitDisabled &&
-                  (liveKitForced ||
-                    (liveKitVoice.enabled && (liveKitConfigured || hasAnyLiveKitConfig))));
+                !elevenLabs.enabled ||
+                command.requiredTransport === "livekit" ||
+                (command.requiredTransport !== "direct-elevenlabs" &&
+                  !liveKitDisabled &&
+                  (liveKitForced || (liveKitVoice.enabled && hasAnyLiveKitConfig)));
               selectedTransport = useLiveKit ? "livekit" : "direct-elevenlabs";
               effectiveTransport = selectedTransport;
               yield* Effect.annotateCurrentSpan({
                 "voice.transport": selectedTransport,
               });
+
+              if (command.requiredTransport && command.requiredTransport !== selectedTransport) {
+                return yield* Effect.fail(
+                  new VoiceRealtimeControlError({
+                    stage: "config",
+                    category: "not-configured",
+                    reason: "transport-unavailable",
+                    message: "The requested voice transport is unavailable on this environment.",
+                  }),
+                );
+              }
+              if (!namedTalk && !elevenLabs.enabled) {
+                return yield* Effect.fail(
+                  new VoiceRealtimeControlError({
+                    stage: "named-dispatch",
+                    category: "livekit-unavailable",
+                    reason: "named-talk-unavailable",
+                    message: "Gemini Live requires a Named Talk worker on this environment.",
+                  }),
+                );
+              }
+              if (
+                useLiveKit &&
+                !namedTalk &&
+                (liveKitDisabled || (!liveKitForced && !liveKitVoice.enabled))
+              ) {
+                return yield* new VoiceSessionError({ reason: "livekit-not-configured" });
+              }
+              if (!namedTalk && (elevenLabs.apiKey === "" || !elevenLabs.voiceId))
+                return yield* new VoiceSessionError({ reason: "not-configured" });
+              if (
+                !namedTalk &&
+                (elevenLabs.zeroRetention || elevenLabs.serverLocation !== "global")
+              )
+                return yield* new VoiceSessionError({ reason: "zero-retention-unavailable" });
 
               if (!useLiveKit) {
                 const key = yield* requireSettingsSecret(resolver, elevenLabs.apiKey).pipe(

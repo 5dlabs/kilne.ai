@@ -116,6 +116,7 @@ function EnvironmentVoiceConversation({
     ? superbot.voiceBlocker
     : voiceConversationBlocker({
         connected: prepared !== null && canTalk,
+        elevenLabsEnabled: elevenLabs.enabled === true,
         keySaved,
         voiceId: elevenLabs.voiceId,
         voiceThreadId,
@@ -149,90 +150,109 @@ function EnvironmentVoiceConversation({
           />
         }
       />
-      <SettingsRow
-        title="ElevenLabs API key"
-        description={`Saved on ${environmentLabel} and never shown again. Anyone who can talk to this environment can bill this key.`}
-        control={
-          <div className="flex min-w-0 max-w-80 items-start gap-1.5">
-            <SecretSourceInput
-              aria-label="ElevenLabs API key"
-              size="sm"
-              value={keyDraft}
-              sources={sources}
-              configured={keySaved && !isSecretReference(elevenLabs.apiKey)}
+      {!namedTalkSupported && (
+        <SettingsRow
+          title="Use ElevenLabs"
+          description="Opt in to ElevenLabs for speech on this environment. Audio and replies are sent to ElevenLabs when you start a conversation."
+          control={
+            <Switch
+              aria-label="Use ElevenLabs"
+              checked={elevenLabs.enabled === true}
               disabled={!canManage}
-              onCommit={(next) => {
-                setKeyDraft("");
-                if (next.trim()) save({ elevenLabs: { apiKey: next.trim() } });
-              }}
-              onSecretChange={(secret) => {
-                setKeyDraft(secret ?? "");
-                save({ elevenLabs: { apiKey: secret ?? "" } });
-              }}
+              onCheckedChange={(enabled) => save({ elevenLabs: { enabled } })}
             />
-            {keySaved ? (
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost-destructive"
+          }
+        />
+      )}
+      {!namedTalkSupported && elevenLabs.enabled && (
+        <>
+          <SettingsRow
+            title="ElevenLabs API key"
+            description={`Saved on ${environmentLabel} and never shown again. Anyone who can talk to this environment can bill this key.`}
+            control={
+              <div className="flex min-w-0 max-w-80 items-start gap-1.5">
+                <SecretSourceInput
+                  aria-label="ElevenLabs API key"
+                  size="sm"
+                  value={keyDraft}
+                  sources={sources}
+                  configured={keySaved && !isSecretReference(elevenLabs.apiKey)}
+                  disabled={!canManage}
+                  onCommit={(next) => {
+                    setKeyDraft("");
+                    if (next.trim()) save({ elevenLabs: { apiKey: next.trim() } });
+                  }}
+                  onSecretChange={(secret) => {
+                    setKeyDraft(secret ?? "");
+                    save({ elevenLabs: { apiKey: secret ?? "" } });
+                  }}
+                />
+                {keySaved ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost-destructive"
+                    disabled={!canManage}
+                    onClick={() => {
+                      setKeyDraft("");
+                      save({ elevenLabs: { apiKey: "" } });
+                    }}
+                  >
+                    Remove
+                  </Button>
+                ) : null}
+              </div>
+            }
+          />
+          <SettingsRow
+            title="Voice"
+            description="The ElevenLabs voice ID the bot speaks with. Copy it from your ElevenLabs voice library."
+            control={
+              <DraftInput
+                aria-label="ElevenLabs voice ID"
+                size="sm"
+                font="mono"
+                className="max-w-64"
+                placeholder="Voice ID"
+                value={elevenLabs.voiceId}
                 disabled={!canManage}
-                onClick={() => {
-                  setKeyDraft("");
-                  save({ elevenLabs: { apiKey: "" } });
+                spellCheck={false}
+                onCommit={(next) => {
+                  const voiceId = next.trim();
+                  if (voiceId === "" || isVoiceId(voiceId)) save({ elevenLabs: { voiceId } });
+                }}
+              />
+            }
+          />
+          <SettingsRow
+            title="Speech model"
+            description="The ElevenLabs model the bot speaks with. Flash is the fastest and cheapest. v4 Turbo sounds more natural and costs more per character; your ElevenLabs plan must include it."
+            control={
+              <Select
+                value={elevenLabs.textToSpeechModel}
+                disabled={!canManage}
+                onValueChange={(value) => {
+                  if (value) save({ elevenLabs: { textToSpeechModel: value } });
                 }}
               >
-                Remove
-              </Button>
-            ) : null}
-          </div>
-        }
-      />
-      <SettingsRow
-        title="Voice"
-        description="The ElevenLabs voice ID the bot speaks with. Copy it from your ElevenLabs voice library."
-        control={
-          <DraftInput
-            aria-label="ElevenLabs voice ID"
-            size="sm"
-            font="mono"
-            className="max-w-64"
-            placeholder="Voice ID"
-            value={elevenLabs.voiceId}
-            disabled={!canManage}
-            spellCheck={false}
-            onCommit={(next) => {
-              const voiceId = next.trim();
-              if (voiceId === "" || isVoiceId(voiceId)) save({ elevenLabs: { voiceId } });
-            }}
+                <SelectTrigger size="sm" aria-label="Speech model" className="max-w-56">
+                  <SelectValue>
+                    {SPEECH_MODEL_LABELS[elevenLabs.textToSpeechModel] ??
+                      elevenLabs.textToSpeechModel}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  {Object.entries(SPEECH_MODEL_LABELS).map(([model, label]) => (
+                    <SelectItem key={model} value={model}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            }
           />
-        }
-      />
-      <SettingsRow
-        title="Speech model"
-        description="The ElevenLabs model the bot speaks with. Flash is the fastest and cheapest. v4 Turbo sounds more natural and costs more per character; your ElevenLabs plan must include it."
-        control={
-          <Select
-            value={elevenLabs.textToSpeechModel}
-            disabled={!canManage}
-            onValueChange={(value) => {
-              if (value) save({ elevenLabs: { textToSpeechModel: value } });
-            }}
-          >
-            <SelectTrigger size="sm" aria-label="Speech model" className="max-w-56">
-              <SelectValue>
-                {SPEECH_MODEL_LABELS[elevenLabs.textToSpeechModel] ?? elevenLabs.textToSpeechModel}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              {Object.entries(SPEECH_MODEL_LABELS).map(([model, label]) => (
-                <SelectItem key={model} value={model}>
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        }
-      />
+        </>
+      )}
       <SettingsRow
         title="Voice thread"
         description="The standard voice conversation answers here. Realtime uses the chat you start it in."
@@ -358,7 +378,7 @@ function EnvironmentVoiceConversation({
       />
       <SettingsRow
         title="Allow on this device"
-        description={`While a conversation is on, this device's microphone is sent through ${environmentLabel} to ElevenLabs, and what the bot says comes back the same way. Turning this off ends a running conversation.`}
+        description={`While a conversation is on, this device's microphone is sent through ${environmentLabel} to the selected voice provider. Turning this off ends a running conversation.`}
         control={
           <Switch
             aria-label="Allow voice conversations on this device"
@@ -369,18 +389,20 @@ function EnvironmentVoiceConversation({
           />
         }
       />
-      <SettingsRow
-        title="Zero retention"
-        description="Ask ElevenLabs not to keep audio or text. Only some ElevenLabs plans allow this; on others the conversation stops instead of continuing with retention on."
-        control={
-          <Switch
-            aria-label="Zero retention"
-            checked={elevenLabs.zeroRetention}
-            disabled={!canManage}
-            onCheckedChange={(zeroRetention) => save({ elevenLabs: { zeroRetention } })}
-          />
-        }
-      />
+      {!namedTalkSupported && elevenLabs.enabled && (
+        <SettingsRow
+          title="Zero retention"
+          description="Ask ElevenLabs not to keep audio or text. Only some ElevenLabs plans allow this; on others the conversation stops instead of continuing with retention on."
+          control={
+            <Switch
+              aria-label="Zero retention"
+              checked={elevenLabs.zeroRetention}
+              disabled={!canManage}
+              onCheckedChange={(zeroRetention) => save({ elevenLabs: { zeroRetention } })}
+            />
+          }
+        />
+      )}
       <SettingsRow
         title="When your turn is heard"
         description="How this device shows that the bot heard you, before it has an answer."

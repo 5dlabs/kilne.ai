@@ -50,6 +50,7 @@ it.each([
 
 const ready = {
   connected: true,
+  elevenLabsEnabled: true,
   keySaved: true,
   voiceId: "VoiceFixture01",
   voiceThreadId: ThreadId.make("voice-router"),
@@ -59,6 +60,7 @@ const ready = {
 // The server refuses each of these too; the client names the first thing to fix before asking.
 it.each([
   [{}, undefined],
+  [{ elevenLabsEnabled: false }, "Gemini Live requires a Named Talk worker on this environment."],
   [{ consented: false }, "Allow voice conversations on this device."],
   [{ voiceThreadId: null, consented: false }, "Choose the thread that answers."],
   [{ keySaved: false, voiceId: "" }, "Add an ElevenLabs API key."],
@@ -71,6 +73,7 @@ const realtimeReady = {
   realtimeSupported: true,
   connected: true,
   canRead: true,
+  elevenLabsEnabled: true,
   keySaved: true,
   voiceId: "VoiceFixture01",
   zeroRetention: false,
@@ -80,6 +83,7 @@ const realtimeReady = {
 
 it.each([
   [{}, undefined],
+  [{ elevenLabsEnabled: false }, "Gemini Live requires a Named Talk worker on this environment."],
   [
     { realtimeSupported: false },
     "Realtime voice for this chat is not supported on this environment.",
@@ -91,6 +95,7 @@ it.each([
   [
     {
       namedTalk: true,
+      elevenLabsEnabled: false,
       keySaved: false,
       voiceId: "",
       zeroRetention: true,
@@ -101,6 +106,7 @@ it.each([
   [
     {
       namedTalk: true,
+      elevenLabsEnabled: false,
       keySaved: false,
       voiceId: "",
       consented: false,

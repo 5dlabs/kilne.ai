@@ -148,7 +148,7 @@ it.live(
           }),
           Layer.mock(SecretResolver.SecretResolver)({}),
           ServerSettings.layerTest({
-            elevenLabs: { apiKey: "fixture-key", voiceId: "VoiceFixture01" },
+            elevenLabs: { enabled: true, apiKey: "fixture-key", voiceId: "VoiceFixture01" },
           }),
           Layer.succeed(
             HttpClient.HttpClient,
@@ -386,6 +386,7 @@ it.live(
           }),
           ServerSettings.layerTest({
             elevenLabs: {
+              enabled: true,
               apiKey: { provider: providerId, reference: "op://Work/Voice/eleven" },
               voiceId: "VoiceFixture01",
             },
@@ -509,16 +510,19 @@ it.live(
 );
 
 it.live(
-  "routes configured LiveKit by default, keeps unconfigured or disabled environments on direct ElevenLabs, supports literal credentials, and fails closed",
+  "requires explicit ElevenLabs opt-in, respects LiveKit transport settings, and rejects unavailable routes without fallback",
   () => {
     const providerId = SecretProviderId.make("op-work");
     const interruptCalls: Array<string> = [];
-    const baseDeps = (liveKitVoice?: {
-      enabled?: boolean;
-      projectUrl?: string;
-      apiKey?: string | { provider: SecretProviderId; reference: string };
-      apiSecret?: string | { provider: SecretProviderId; reference: string };
-    }) =>
+    const baseDeps = (
+      liveKitVoice?: {
+        enabled?: boolean;
+        projectUrl?: string;
+        apiKey?: string | { provider: SecretProviderId; reference: string };
+        apiSecret?: string | { provider: SecretProviderId; reference: string };
+      },
+      optIn = true,
+    ) =>
       Layer.mergeAll(
         Layer.mock(EnvironmentAuth.EnvironmentAuth)({
           authenticateWebSocketUpgrade: () =>
@@ -531,7 +535,11 @@ it.live(
         }),
         Layer.mock(SecretResolver.SecretResolver)({}),
         ServerSettings.layerTest({
-          elevenLabs: { apiKey: "fixture-key", voiceId: "VoiceFixture01" },
+          elevenLabs: {
+            ...(optIn ? { enabled: true } : {}),
+            apiKey: "fixture-key",
+            voiceId: "VoiceFixture01",
+          },
           ...(liveKitVoice ? { liveKitVoice } : {}),
         }),
         Layer.succeed(
@@ -555,6 +563,41 @@ it.live(
       );
 
     return Effect.gen(function* () {
+      const defaultRoutes = voiceRealtimeRouteLayer.pipe(
+        Layer.provide(
+          baseDeps(
+            {
+              projectUrl: "wss://cto-fixture.livekit.cloud",
+              apiKey: "LK_KEY",
+              apiSecret: "LK_SECRET",
+            },
+            false,
+          ),
+        ),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* Layer.build(
+            HttpRouter.serve(defaultRoutes, { disableLogger: true, disableListenLog: true }),
+          );
+          const { port } = (yield* HttpServer.HttpServer).address as NetAddress.InetAddress;
+          yield* Effect.promise(async () => {
+            const live = connection(`ws://127.0.0.1:${port}${VOICE_REALTIME_PATH}`);
+            await live.opened;
+            live.send({ type: "start", threadId: primary, requiredTransport: "livekit" });
+            const event = await live.next();
+            live.socket.close();
+            expect(event).toMatchObject({
+              type: "error",
+              stage: "named-dispatch",
+              category: "livekit-unavailable",
+              selectedTransport: "livekit",
+            });
+            await live.closed;
+          });
+        }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+      );
+
       // Unconfigured environment (default enabled: true, 0 LiveKit fields) stays on direct ElevenLabs.
       const unconfiguredRoutes = voiceRealtimeRouteLayer.pipe(Layer.provide(baseDeps()));
       yield* Effect.scoped(
@@ -805,7 +848,11 @@ it.live(
             }),
         }),
         ServerSettings.layerTest({
-          elevenLabs: { apiKey: "fixture-eleven-literal", voiceId: "VoiceFixture01" },
+          elevenLabs: {
+            enabled: true,
+            apiKey: "fixture-eleven-literal",
+            voiceId: "VoiceFixture01",
+          },
           liveKitVoice,
         }),
         Layer.succeed(
@@ -1040,7 +1087,11 @@ it.live(
           }),
           Layer.mock(SecretResolver.SecretResolver)({}),
           ServerSettings.layerTest({
-            elevenLabs: { apiKey: "sk-secret-fixture-value", voiceId: "VoiceFixture01" },
+            elevenLabs: {
+              enabled: true,
+              apiKey: "sk-secret-fixture-value",
+              voiceId: "VoiceFixture01",
+            },
           }),
           Layer.succeed(
             HttpClient.HttpClient,
@@ -1187,7 +1238,11 @@ it.live(
           }),
           Layer.mock(SecretResolver.SecretResolver)({}),
           ServerSettings.layerTest({
-            elevenLabs: { apiKey: "sk-synthetic-redacted", voiceId: "VoiceFixture01" },
+            elevenLabs: {
+              enabled: true,
+              apiKey: "sk-synthetic-redacted",
+              voiceId: "VoiceFixture01",
+            },
           }),
           Layer.succeed(
             HttpClient.HttpClient,
@@ -1337,7 +1392,7 @@ it.live(
           }),
           Layer.mock(SecretResolver.SecretResolver)({}),
           ServerSettings.layerTest({
-            elevenLabs: { apiKey: "sk-synthetic-unused", voiceId: "VoiceFixture01" },
+            elevenLabs: { enabled: true, apiKey: "sk-synthetic-unused", voiceId: "VoiceFixture01" },
             liveKitVoice: {
               enabled: true,
               projectUrl: "wss://cto-fixture.livekit.cloud",
@@ -1417,7 +1472,7 @@ it.live(
           }),
           Layer.mock(SecretResolver.SecretResolver)({}),
           ServerSettings.layerTest({
-            elevenLabs: { apiKey: "sk-synthetic-lk", voiceId: "VoiceFixture01" },
+            elevenLabs: { enabled: true, apiKey: "sk-synthetic-lk", voiceId: "VoiceFixture01" },
             liveKitVoice: {
               enabled: true,
               projectUrl: "wss://cto-fixture.livekit.cloud",
