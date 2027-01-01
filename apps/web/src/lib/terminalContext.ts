@@ -1,8 +1,11 @@
-import type { ThreadId } from "@t3tools/contracts";
+import { draftPromptPreview } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { msg } from "gt-react";
 import {
   formatComposerContextReference,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
+import type { MessageResolver } from "~/i18n/messages";
 
 export interface TerminalContextSelection {
   terminalId: string;
@@ -18,7 +21,7 @@ export interface TerminalContextDraft extends TerminalContextSelection {
   createdAt: string;
 }
 
-export const INLINE_TERMINAL_CONTEXT_PLACEHOLDER = "\uFFFC";
+const INLINE_TERMINAL_CONTEXT_PLACEHOLDER = "\uFFFC";
 
 export interface TerminalContextReferenceSource {
   id: string;
@@ -65,6 +68,48 @@ export function formatTerminalContextLabel(selection: {
   lineEnd: number;
 }): string {
   return `${selection.terminalLabel} ${formatTerminalContextRange(selection)}`;
+}
+
+export function terminalContextDisplayLabel(
+  {
+    terminalLabel,
+    lineStart,
+    lineEnd,
+  }: Pick<TerminalContextSelection, "terminalLabel" | "lineStart" | "lineEnd">,
+  resolve: MessageResolver,
+): string {
+  return lineStart === lineEnd
+    ? resolve(msg`${{ terminalLabel }} line ${{ lineStart }}`)
+    : resolve(msg`${{ terminalLabel }} lines ${{ lineStart }}-${{ lineEnd }}`);
+}
+
+export function terminalContextDisplayLabels(
+  contexts: ReadonlyArray<TerminalContextReferenceSource>,
+  resolve: MessageResolver,
+): ReadonlyMap<string, string> {
+  return new Map(
+    contexts.map((context) => [
+      toKindScopedComposerContextId("terminal", context.id),
+      terminalContextDisplayLabel(context, resolve),
+    ]),
+  );
+}
+
+/** An unsent draft's row text, its terminal chips named in the user's language. */
+export function composerDraftPreview(
+  draft: {
+    readonly prompt: string;
+    readonly terminalContexts: ReadonlyArray<TerminalContextReferenceSource>;
+  },
+  resolve: MessageResolver,
+): string {
+  const terminalLabels = terminalContextDisplayLabels(draft.terminalContexts, resolve);
+  return draftPromptPreview(
+    draft.prompt,
+    (reference) =>
+      (reference.kind === "terminal" ? terminalLabels.get(reference.contextId) : undefined) ??
+      reference.label,
+  );
 }
 
 export function migrateLegacyTerminalContextPlaceholders(

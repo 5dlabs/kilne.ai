@@ -1,10 +1,14 @@
+import { useGT, useMessages } from "gt-react-native";
 import { Pressable, ScrollView } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import type { ThreadListStatusFilter } from "../../persistence/mobile-preferences";
+import { Chip } from "../../components/ui/Chip";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   THREAD_LIST_STATUS_FILTER_OPTIONS,
+  threadListStatusFilterLabel,
   type HomeListFilterMenuEnvironment,
   type HomeListFilterMenuProject,
 } from "./home-list-filter-menu";
@@ -18,9 +22,14 @@ export function ThreadListFilters(props: {
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
   readonly onProjectChange: (projectKey: string | null) => void;
   readonly onStatusChange: (status: ThreadListStatusFilter | null) => void;
+  readonly selectionActive?: boolean;
+  readonly onToggleSelectionMode?: () => void;
   /** List padding the scroller bleeds through so pills start where row content does. */
   readonly gutter: number;
 }) {
+  const gt = useGT();
+  const m = useMessages();
+  const { themeAppearance } = useAppearancePreferences();
   const selectedEnvironment = props.environments.find(
     (environment) => environment.environmentId === props.selectedEnvironmentId,
   );
@@ -38,18 +47,20 @@ export function ThreadListFilters(props: {
       contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 2, paddingBottom: 10, gap: 8 }}
     >
       <ListFilterMenu
-        label={selectedEnvironment?.label ?? "All environments"}
-        accessibilityLabel="Filter threads by environment"
+        label={selectedEnvironment?.label ?? gt`All environments`}
+        selectionIcon={selectedEnvironment?.icon}
+        accessibilityLabel={gt`Filter threads by environment`}
         active={selectedEnvironment !== undefined}
         actions={[
           {
             id: "all",
-            title: "All environments",
+            title: gt`All environments`,
             state: props.selectedEnvironmentId === null ? "on" : "off",
           },
           ...props.environments.map((environment) => ({
             id: JSON.stringify(environment.environmentId),
             title: environment.label,
+            image: environment.icon,
             state:
               environment.environmentId === props.selectedEnvironmentId
                 ? ("on" as const)
@@ -67,13 +78,13 @@ export function ThreadListFilters(props: {
         }}
       />
       <ListFilterMenu
-        label={selectedProject?.label ?? "All projects"}
-        accessibilityLabel="Filter threads by project"
+        label={selectedProject?.label ?? gt`All projects`}
+        accessibilityLabel={gt`Filter threads by project`}
         active={selectedProject !== undefined}
         actions={[
           {
             id: "all",
-            title: "All projects",
+            title: gt`All projects`,
             state: props.selectedProjectKey === null ? "on" : "off",
           },
           ...props.projects.map((project) => ({
@@ -93,18 +104,20 @@ export function ThreadListFilters(props: {
         }}
       />
       <ListFilterMenu
-        label={selectedStatus?.label ?? "All statuses"}
-        accessibilityLabel="Filter threads by status"
+        label={
+          selectedStatus ? threadListStatusFilterLabel(selectedStatus.value, m) : gt`All statuses`
+        }
+        accessibilityLabel={gt`Filter threads by status`}
         active={selectedStatus !== undefined}
         actions={[
           {
             id: "all",
-            title: "All statuses",
+            title: gt`All statuses`,
             state: props.selectedStatus === null ? "on" : "off",
           },
           ...THREAD_LIST_STATUS_FILTER_OPTIONS.map((status) => ({
             id: status.value,
-            title: status.label,
+            title: threadListStatusFilterLabel(status.value, m),
             state: status.value === props.selectedStatus ? ("on" as const) : ("off" as const),
           })),
         ]}
@@ -123,7 +136,7 @@ export function ThreadListFilters(props: {
       props.selectedStatus !== null ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Reset thread filters"
+          accessibilityLabel={gt`Reset thread filters`}
           className="h-8 w-8 items-center justify-center"
           onPress={() => {
             props.onEnvironmentChange(null);
@@ -133,6 +146,17 @@ export function ThreadListFilters(props: {
         >
           <SymbolView name="xmark.circle.fill" size={18} tintColorClassName="accent-icon-muted" />
         </Pressable>
+      ) : null}
+      {props.onToggleSelectionMode ? (
+        <Chip
+          label={gt({ context: "verb, enters multi-select mode for threads" })`Select`}
+          accessibilityLabel={props.selectionActive ? gt`Cancel selection` : gt`Select threads`}
+          icon="checkmark.circle"
+          selected={props.selectionActive}
+          glass
+          colorScheme={themeAppearance}
+          onPress={props.onToggleSelectionMode}
+        />
       ) : null}
     </ScrollView>
   );

@@ -4,6 +4,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as Console from "effect/Console";
@@ -14,8 +15,10 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Argument, Command } from "effect/cli";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { ScenarioError } from "./shell.ts";
 
@@ -31,41 +34,48 @@ const REAL_PROVIDERS = [
   "codex",
   "claudeAgent",
   "cursor",
-  "grok",
+  "githubCopilot",
   "muse",
   "pi",
   "opencode",
   "antigravity",
 ];
 
-// The server labels its environment with the host's name, probed through these commands.
-// Captures must not depend on, or show, the machine that made them.
-const HOST_LABEL_SHIM = `#!/bin/sh
-case "$*" in
-  "--pretty" | "--get ComputerName") echo "Scenario" ;;
-  *) for real in /usr/bin /usr/sbin /bin; do
-       [ -x "$real/$(basename "$0")" ] && exec "$real/$(basename "$0")" "$@"
-     done
-     exit 127 ;;
-esac
-`;
+/** Captures must not depend on, or show, the machine that made them. */
+/** Where a scenario serves a fake Linear API; nothing listens there unless one does. */
+export const SCENARIO_LINEAR_PORT = 13_997;
+
+export const SCENARIO_MACHINE_ENV = {
+  T3CODE_ENVIRONMENT_LABEL: "Scenario",
+  T3CODE_ENVIRONMENT_MACHINE_KIND: "laptop",
+  T3CODE_LINEAR_API_URL: `http://127.0.0.1:${SCENARIO_LINEAR_PORT}/graphql`,
+};
 
 const encodeSettings = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-const prepareHome = Effect.fn("startApp.prepareHome")(function* (home: string) {
+export const prepareHome = Effect.fn("startApp.prepareHome")(function* (home: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   yield* fs.remove(home, { recursive: true, force: true });
   yield* fs.makeDirectory(path.join(home, "userdata"), { recursive: true });
   yield* fs.makeDirectory(path.join(home, "bin"));
-  for (const command of ["hostnamectl", "scutil"]) {
-    const shim = path.join(home, "bin", command);
-    yield* fs.writeFileString(shim, HOST_LABEL_SHIM);
-    yield* fs.chmod(shim, 0o755);
-  }
-  const noModel = path.join(home, "bin/no-model");
-  yield* fs.writeFileString(noModel, "#!/bin/sh\necho 'scenarios run no model' >&2\nexit 1\n");
-  yield* fs.chmod(noModel, 0o755);
+  // Editor discovery is cached, so the recording shim must exist before the server starts.
+  writeFakeCli({
+    directory: path.join(home, "bin"),
+    name: "cursor",
+    source: [
+      'import { renameSync, writeFileSync } from "node:fs";',
+      "const lines = process.argv.slice(2).map((arg) => `${arg}\\n`);",
+      'const temp = new URL("../editor-args.txt.tmp", import.meta.url);',
+      'writeFileSync(temp, lines.join(""));',
+      'renameSync(temp, new URL("../editor-args.txt", import.meta.url));',
+    ].join("\n"),
+  });
+  const noModel = writeFakeCli({
+    directory: path.join(home, "bin"),
+    name: "no-model",
+    source: 'process.stderr.write("scenarios run no model\\n");\nprocess.exit(1);',
+  });
   yield* fs.writeFileString(
     path.join(home, "userdata/settings.json"),
     yield* encodeSettings({
@@ -84,8 +94,23 @@ const prepareHome = Effect.fn("startApp.prepareHome")(function* (home: string) {
   );
 });
 
+/**
+ * Removes all but `userdata`, kept for looking into a failed run. Scenarios put Git repositories
+ * anywhere in the home, and T3's storage cleanup never deletes a worktree that holds one.
+ */
+const removeDemoProjects = Effect.fn("startApp.removeDemoProjects")(function* (home: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  for (const name of yield* fs.readDirectory(home)) {
+    if (name === "userdata") continue;
+    yield* fs
+      .remove(path.join(home, name), { recursive: true, force: true })
+      .pipe(Effect.ignore({ log: true }));
+  }
+});
+
 /** Starts a process in the caller's scope and hands each line it prints to `onLine`. */
-const start = Effect.fn("startApp.start")(function* (input: {
+export const start = Effect.fn("startApp.start")(function* (input: {
   readonly cwd: string;
   readonly command: string;
   readonly args: ReadonlyArray<string>;
@@ -93,6 +118,22 @@ const start = Effect.fn("startApp.start")(function* (input: {
   readonly onLine: (line: string) => Effect.Effect<void, never, FileSystem.FileSystem>;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  // An interrupted e2e worker exits without waiting for this scope. The child has its own process
+  // group, so it would outlive the worker and still run while the app removes its home.
+  let pid: number | undefined;
+  const killOnExit = () => {
+    if (pid === undefined) return;
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      // Already gone.
+    }
+  };
+  // Registered before the spawn, so it is only lifted once the child has ended.
+  yield* Effect.acquireRelease(
+    Effect.sync(() => process.on("exit", killOnExit)),
+    () => Effect.sync(() => process.off("exit", killOnExit)),
+  );
   const child = yield* spawner.spawn(
     ChildProcess.make(input.command, [...input.args], {
       cwd: input.cwd,
@@ -104,6 +145,7 @@ const start = Effect.fn("startApp.start")(function* (input: {
       forceKillAfter: "5 seconds",
     }),
   );
+  pid = child.pid;
   yield* child.stdout.pipe(
     Stream.decodeText(),
     Stream.splitLines,
@@ -126,10 +168,17 @@ const startApp = Effect.fn("startApp")(function* (input: {
   const checkout = yield* HostProcess.WorkingDirectory;
   const hostEnvironment = yield* HostProcess.Environment;
   yield* prepareHome(input.home);
+  // Registered before the processes start, so it runs once they have ended.
+  yield* Effect.addFinalizer(() =>
+    removeDemoProjects(input.home).pipe(Effect.ignore({ log: true })),
+  );
   const env = {
     ...hostEnvironment,
-    PATH: `${path.join(input.home, "bin")}:${hostEnvironment.PATH ?? ""}`,
+    PATH: [path.join(input.home, "bin"), hostEnvironment.PATH ?? ""].join(
+      (yield* HostProcess.Platform) === "win32" ? ";" : ":",
+    ),
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
+    ...SCENARIO_MACHINE_ENV,
   };
   const devRunner = (mode: string, args: ReadonlyArray<string>) => [
     "scripts/dev-runner.ts",
@@ -147,6 +196,11 @@ const startApp = Effect.fn("startApp")(function* (input: {
     const origin = `http://${host}:${webPort}`;
     const serverPort = String(yield* net.reserveLoopbackPort());
     const token = yield* (yield* SecureRandom.SecureRandom).uuidV4();
+    const credential = `${token}${token}`.replaceAll("-", "");
+    // The fixture can retry this credential even if a session response was lost.
+    yield* fs.writeFileString(path.join(input.home, "browser-dev-token"), credential, {
+      mode: 0o600,
+    });
     const ports = ["--port", serverPort, "--dev-url", origin];
     const webEnv = { ...env, T3CODE_PORT_OFFSET: String(Number(webPort) - BASE_WEB_PORT) };
     const server = yield* start({
@@ -156,18 +210,9 @@ const startApp = Effect.fn("startApp")(function* (input: {
       env: {
         ...webEnv,
         T3CODE_DEV_ALLOWED_ORIGINS: origin,
-        // Makes the startup pairing link reusable, so every test can sign in with it.
-        T3CODE_DEV_AUTH_TOKEN: `${token}${token}`.replaceAll("-", ""),
+        T3CODE_DEV_AUTH_TOKEN: credential,
       },
-      onLine: (line) => {
-        const url = /pairingUrl:\s*(\S+)/.exec(line)?.[1];
-        if (url === undefined) return Console.log(line);
-        // The link is a credential: it goes to a file the tests read, never to the log.
-        const { pathname, search, hash } = new URL(url);
-        return fs
-          .writeFileString(path.join(input.home, "pairing-path"), `${pathname}${search}${hash}`)
-          .pipe(Effect.ignore);
-      },
+      onLine: (line) => (line.includes("pairingUrl:") ? Effect.void : Console.log(line)),
     });
     const web = yield* start({
       cwd: checkout,
@@ -189,6 +234,7 @@ const startApp = Effect.fn("startApp")(function* (input: {
       );
       return 1;
     }).pipe(
+      // oxlint-disable-next-line t3code/no-unbounded-retry -- polls until the web server binds somewhere; raced against the server and web exit codes below
       Effect.retry({
         schedule: Schedule.spaced("1 second"),
         while: (error) => error._tag === "ScenarioError",

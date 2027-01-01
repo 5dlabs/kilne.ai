@@ -18,18 +18,15 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
-import { CodexOrchestratorReplayHarness } from "../orchestration-v2/Adapters/CodexAdapterV2.testkit.ts";
+import { CodexOrchestratorReplayHarness } from "../orchestration-v2/Adapters/CodexAdapter.testkit.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import { provideDeterministicTestRuntime } from "../orchestration-v2/testkit/DeterministicRuntime.ts";
-import {
-  materializeFixtureInput,
-  SIMPLE_PROMPT,
-} from "../orchestration-v2/testkit/fixtures/shared.ts";
-import { findReplayFixture } from "../orchestration-v2/testkit/ProviderReplayFixtures.ts";
-import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
-import { materializeReplayTranscriptRuntimeInstructions } from "../orchestration-v2/testkit/ReplayRuntimeInstructions.ts";
+import { provideDeterministicTestRuntime } from "../../testkit/DeterministicRuntime.ts";
+import { materializeFixtureInput, SIMPLE_PROMPT } from "../../testkit/fixtures/shared.ts";
+import { findReplayFixture } from "../../testkit/ProviderReplayFixtures.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import { materializeReplayTranscriptRuntimeInstructions } from "../../testkit/ReplayRuntimeInstructions.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { withVoiceRouterBrief } from "./routerBrief.ts";
@@ -58,9 +55,11 @@ const replayVoiceTask = (mode: "standard" | "realtime") =>
       const cwd = yield* checkpointWorkspace("voice-router-turn");
       const fs = yield* FileSystem.FileSystem;
       const recorded = yield* fs.readFileString(NodeURL.fileURLToPath(variant.transcriptFile));
-      // The recording was made with the bare prompt; a spoken turn is sent marked as spoken.
+      // The recording was made with the bare prompt and T3 Code clientInfo; align both with Kilne + spoken brief.
       const rewritten = yield* decodeProviderReplayNdjson(
-        recorded.replaceAll(SIMPLE_PROMPT, JSON.stringify(providerTurn(mode)).slice(1, -1)),
+        recorded
+          .replaceAll('"name":"T3 Code","title":"T3 Code"', '"name":"Kilne","title":"Kilne"')
+          .replaceAll(SIMPLE_PROMPT, JSON.stringify(providerTurn(mode)).slice(1, -1)),
       );
       const transcript = yield* CodexOrchestratorReplayHarness.decodeTranscript(
         materializeReplayTranscriptWorkspace(

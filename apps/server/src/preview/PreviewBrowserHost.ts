@@ -8,6 +8,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 export const SETUP_SUBCOMMAND = "browser setup";
 
 export const NO_SANDBOX_SIGNATURE = "No usable sandbox";
+/** What chrome-headless-shell prints itself when started sandboxed as root. */
+const ROOT_SANDBOX_SIGNATURE = "Running as root without --no-sandbox";
 
 export const sandboxDisabled = (env: Readonly<Record<string, string | undefined>>) =>
   env.T3CODE_SERVER_BROWSER_SANDBOX === "0";
@@ -51,9 +53,12 @@ export const DEBIAN_PACKAGES: ReadonlyArray<ReadonlyArray<string>> = [
 
 export class PreviewBrowserSandboxError extends Schema.TaggedError<PreviewBrowserSandboxError>()(
   "PreviewBrowserSandboxError",
-  { setupCommand: Schema.String },
+  { setupCommand: Schema.optionalKey(Schema.String) },
 ) {
   override get message(): string {
+    if (this.setupCommand === undefined) {
+      return `Chrome's sandbox cannot start. Check the host's user namespace policy. In Incus or LXC, check the container's host too. If AppArmor restricts user namespaces, ask the administrator to install T3's profile on that host, then run apparmor_parser -r ${APPARMOR_PROFILE_PATH}.`;
+    }
     return `This host blocks the sandbox T3's browser runs in (AppArmor on Ubuntu 23.10+). Run \`${this.setupCommand}\` on the host once to allow it, then try again.`;
   }
 }
@@ -92,11 +97,11 @@ export const diagnoseLaunchFailure = Effect.fn("PreviewBrowserHost.diagnoseLaunc
     readonly setupCommand: string;
   }) {
     const { setupCommand } = input;
+    if (input.output.includes(ROOT_SANDBOX_SIGNATURE)) return new PreviewBrowserRootError();
     if (input.output.includes(NO_SANDBOX_SIGNATURE)) {
       // Playwright reports Chrome's refusal to sandbox as root as a sandbox failure too.
-      return (yield* HostProcess.UserId) === 0
-        ? new PreviewBrowserRootError()
-        : new PreviewBrowserSandboxError({ setupCommand });
+      if ((yield* HostProcess.UserId) === 0) return new PreviewBrowserRootError();
+      return new PreviewBrowserSandboxError((yield* sandboxBlocked) ? { setupCommand } : {});
     }
     if ((yield* HostProcess.Platform) !== "linux") return undefined;
     const libraries = yield* missingLibraries(input.executable);
@@ -126,13 +131,18 @@ export const missingLibraries = Effect.fn("PreviewBrowserHost.missingLibraries")
   return listed.length > 0 ? listed : [loaderError];
 });
 
-export const sandboxBlocked = Effect.gen(function* () {
+export const usernsRestricted = Effect.gen(function* () {
   if ((yield* HostProcess.Platform) !== "linux") return false;
   const fs = yield* FileSystem.FileSystem;
-  const restricted = yield* fs.readFileString(USERNS_RESTRICTION).pipe(
+  return yield* fs.readFileString(USERNS_RESTRICTION).pipe(
     Effect.map((value) => value.trim() === "1"),
     Effect.orElseSucceed(() => false),
   );
-  if (!restricted) return false;
+}).pipe(Effect.withSpan("PreviewBrowserHost.usernsRestricted"));
+
+/** A profile on disk can still be unloaded; only a failed launch shows that without root. */
+export const sandboxBlocked = Effect.gen(function* () {
+  if (!(yield* usernsRestricted)) return false;
+  const fs = yield* FileSystem.FileSystem;
   return !(yield* fs.exists(APPARMOR_PROFILE_PATH).pipe(Effect.orElseSucceed(() => false)));
 }).pipe(Effect.withSpan("PreviewBrowserHost.sandboxBlocked"));

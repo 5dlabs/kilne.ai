@@ -5,6 +5,8 @@ import {
   type LocalTrackPublication,
   type RemoteAudioTrack,
 } from "livekit-client";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 
 export interface LiveKitRoomConnection {
   readonly disconnect: () => void;
@@ -265,7 +267,7 @@ export function connectLiveKitRoom(input: ConnectLiveKitRoomInput): LiveKitRoomC
     } catch {
       if (closed) return;
       disconnect();
-      input.onError("Could not connect to the LiveKit voice room.");
+      input.onError(m(msg("Could not connect to the LiveKit voice room.")));
     }
   })();
 

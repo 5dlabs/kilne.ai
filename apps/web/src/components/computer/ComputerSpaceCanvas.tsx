@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 
+import { useGT } from "gt-react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 
@@ -60,13 +61,12 @@ function isImageDataSource(source: ComputerSpaceDecodedFrame["source"]): source 
 }
 
 function drawDecodedFrameToCanvas(
-  canvas: HTMLCanvasElement | null,
-  scratchCanvasRef: { current: HTMLCanvasElement | null },
-  hasDrawnFrameRef: { current: boolean },
+  canvas: HTMLCanvasElement,
   frame: ComputerSpaceDecodedFrame,
+  hasDrawnFrameRef: { current: boolean },
+  scratchCanvasRef: { current: HTMLCanvasElement | null },
 ): void {
   try {
-    if (!canvas) return;
     if (canvas.width <= 1 || canvas.height <= 1) {
       const rect = canvas.getBoundingClientRect();
       const ownerWin = canvas.ownerDocument.defaultView;
@@ -201,7 +201,13 @@ export function ComputerSpaceCanvas({
   );
 
   const drawFrame = useStableCallback((frame: ComputerSpaceDecodedFrame) => {
-    drawDecodedFrameToCanvas(canvasRef.current, scratchCanvasRef, hasDrawnFrameRef, frame);
+    const canvas = canvasRef.current;
+    if (!canvas) {
+      // Immediately release VideoFrame / ImageBitmap resources to avoid WebCodecs stalls.
+      frame.close?.();
+      return;
+    }
+    drawDecodedFrameToCanvas(canvas, frame, hasDrawnFrameRef, scratchCanvasRef);
   });
 
   const clear = useStableCallback(() => {
@@ -495,6 +501,7 @@ export function ComputerSpaceCanvas({
           maxHeight: "100%",
         };
 
+  const gt = useGT();
   return (
     <div
       ref={containerRef}
@@ -511,7 +518,7 @@ export function ComputerSpaceCanvas({
         data-focused={focused ? "true" : "false"}
         data-interactive={interactive ? "true" : "false"}
         role="application"
-        aria-label="Computer Space interactive display. Click to capture keyboard and mouse input. Press Ctrl+Shift+Escape or Alt+Escape to release keyboard focus."
+        aria-label={gt`Computer Space interactive display. Click to capture keyboard and mouse input. Press Ctrl+Shift+Escape or Alt+Escape to release keyboard focus.`}
         tabIndex={interactive ? 0 : -1}
         style={fittedStyle}
         onPointerDown={handlePointerDown}

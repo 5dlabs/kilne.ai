@@ -3,66 +3,87 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { createBrowserHistory, createHashHistory } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
+import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
+import { getMessages, msg, onLocaleChange } from "gt-react";
 
 import { applyAppearanceContrast } from "./appearanceContrast";
 import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "./appearanceFonts";
 import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
 import { startPreviewTitleRecording } from "./browserHistoryStore";
-import { retainThreadOverlaysForThread } from "./components/chat/threadOverlayRetention";
+import { setServerRelayTelemetry } from "./cloud/publicConfig";
+import { startClientErrorReporting } from "./lib/clientErrorReporting";
+import { startFollowingWorkspaceDefaults } from "./lib/followWorkspaceDefaults";
+import { startTelemetry } from "./lib/telemetryFleet";
+import {
+  dismissChatOverlays,
+  retainThreadOverlaysForThread,
+} from "./components/chat/threadOverlayRetention";
 import { resolveWindowTitleThreadStatus } from "./components/Sidebar.logic";
-import { startBackgroundThreadAnnouncements } from "./components/BackgroundThreadAnnouncer";
 import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
-import { startHostFreezeToasts } from "./components/HostFreezeToastCoordinator";
 import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
-import { startLegacyThreadMigrationToast } from "./components/LegacyThreadMigrationToast";
-import { startPermissionUpdateNotices } from "./components/PermissionUpdateNotice";
-import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
-import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
-import { startDesktopUpdateLaunchNotice } from "./components/sidebar/updateEverythingRun";
-import { startSlowRpcRequestToasts } from "./components/SlowRpcRequestToastCoordinator";
 import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
-import { startGuideRunNotifications } from "./components/pullRequest/guide/PullRequestGuideRunCoordinator";
+import { startGitHubStarPromptSync } from "./components/GitHubStarPrompt";
+import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
+import {
+  getAppModalReturnThreadTarget,
+  isAppModalPage,
+  startMainAppLocationTracking,
+} from "./components/sidebar/mainAppLocation";
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
 import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
 import { isElectron } from "./env";
+import { navigateHistory, skipEmbeddedPages } from "./navigationHistory";
+import { registerMenuAction } from "./shortcuts/dispatcher";
 import {
   subscribeComposerDraftModelReconciliation,
   subscribeDraftThreadPromotion,
+  subscribeMovedComposerDrafts,
   useComposerDraftStore,
 } from "./composerDraftStore";
+import { environmentCatalog } from "./connection/catalog";
 import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
+import { startThemeBackground } from "./themeBackground";
 import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
+  ensureClientSettingsHydrated,
   getClientSettings,
+  isClientSettingsHydrated,
+  subscribeClientSettingsHydration,
   startModelPreferencesMigration,
   subscribeClientSettings,
 } from "./hooks/useSettings";
 import { syncBrowserChromeTheme } from "./hooks/useTheme";
 import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
 import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
+import { syncDocumentPinchZoomAttribute } from "./lib/pinchZoom";
 import {
   syncDocumentElectronPlatformClasses,
   syncDocumentWindowControlsOverlayClass,
 } from "./lib/windowControlsOverlay";
 import { captureProviderAuthDelivery, startProviderAuthDelivery } from "./providerAuthDelivery";
+import { isLocalEnvironmentDisabled } from "./localEnvironment";
 import { getRouter, type AppRouter } from "./router";
+import { isThreadPoppedOut, useThreadPopoutStore } from "./threadPopoutStore";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentProjects } from "./state/projects";
-import { primaryServerConfigAtom } from "./state/server";
+import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
 import { environmentShell } from "./state/shell";
-import { installChatRouteCommands } from "./shortcuts/chatRouteCommands";
 import { startWorkspaceFocus } from "./lib/workspaceFocus";
-import { startI18n } from "./i18n/runtime";
-import { installCommandPaletteCommands } from "./shortcuts/commandPaletteCommands";
+import { startI18n, whenLocaleReady } from "./i18n/runtime";
+import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
 import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
-import { environmentThreadShells, threadEnvironment } from "./state/threads";
+import {
+  environmentThreadShells,
+  installIdleThreadPages,
+  threadEnvironment,
+} from "./state/threads";
 import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
 
 /** Writes appearance settings onto the document, touching only the groups that changed. */
@@ -87,6 +108,9 @@ function startClientAppearance(): void {
     if (previous?.chatWidth !== settings.chatWidth) {
       root.dataset.chatWidth = settings.chatWidth;
     }
+    if (previous?.htmlPreviewWidth !== settings.htmlPreviewWidth) {
+      root.dataset.htmlPreviewWidth = settings.htmlPreviewWidth;
+    }
     if (previous?.appearanceContrast !== settings.appearanceContrast) {
       applyAppearanceContrast(root, settings.appearanceContrast);
     }
@@ -94,8 +118,10 @@ function startClientAppearance(): void {
       root.style.setProperty("--glass-opacity", `${settings.glassOpacity}%`);
       if (settings.glassOpacity === 100) {
         root.style.setProperty("--glass-blur", "0px");
+        root.style.setProperty("--glass-backdrop-filter", "none");
       } else {
         root.style.removeProperty("--glass-blur");
+        root.style.removeProperty("--glass-backdrop-filter");
       }
     }
     if (
@@ -134,6 +160,20 @@ function readOpenThreadRef(router: AppRouter): ScopedThreadRef | null {
   return resolveActiveThreadRouteRef(target, draft);
 }
 
+/** The thread whose chat is mounted, including an unsent draft and the one under Settings or Usage. */
+function readMountedThreadRef(router: AppRouter): ScopedThreadRef | null {
+  const { matches } = router.state;
+  const target = matches.some((match) => isAppModalPage(match.pathname))
+    ? getAppModalReturnThreadTarget()
+    : resolveThreadRouteTarget(matches.at(-1)?.params ?? {});
+  if (target?.kind !== "draft") return target?.threadRef ?? null;
+  const drafts = useComposerDraftStore.getState();
+  const draft = drafts.getDraftSession(target.draftId);
+  return draft
+    ? scopeThreadRef(draft.environmentId, draft.threadId)
+    : drafts.getPromotedDraftRedirect(target.draftId);
+}
+
 /**
  * Names the open thread and its project in the window title, or the app when none is open.
  * Screen readers read it on Alt+Tab, so it can lead with the thread and what it's doing.
@@ -142,9 +182,14 @@ function startDocumentTitle(router: AppRouter): () => void {
   const readOnGuestPage = () => router.state.matches.some((match) => match.routeId === "/guest");
   let openThreadRef = readOpenThreadRef(router);
   let onGuestPage = readOnGuestPage();
-  const write = () => {
+  const write = async () => {
+    if (!isClientSettingsHydrated() || getClientSettings().broadcastMode) {
+      if (document.title !== APP_DISPLAY_NAME) document.title = APP_DISPLAY_NAME;
+      return;
+    }
+    const m = await getMessages();
     // GuestPage titles the tab after the shared thread.
-    if (onGuestPage) return;
+    if (onGuestPage || getClientSettings().broadcastMode) return;
     const thread =
       openThreadRef === null
         ? null
@@ -165,11 +210,11 @@ function startDocumentTitle(router: AppRouter): () => void {
         primaryServerVersion:
           appAtomRegistry.get(primaryServerConfigAtom)?.environment.serverVersion ?? null,
       }),
-      projectTitle: project?.title ?? null,
+      projectTitle: project ? (scratchProjectDefaultLabel(project, m) ?? project.title) : null,
       threadTitle: thread?.title ?? null,
       ...(getClientSettings().screenReaderWindowTitle && {
         screenReader: {
-          threadStatus: thread === null ? null : resolveWindowTitleThreadStatus(thread),
+          threadStatus: thread === null ? null : resolveWindowTitleThreadStatus(thread, m),
         },
       }),
       desktop: isElectron,
@@ -211,6 +256,8 @@ function startDocumentTitle(router: AppRouter): () => void {
   const unsubscribeProjects = appAtomRegistry.subscribe(environmentProjects.projectsAtom, write);
   const unsubscribeSettings = subscribeClientSettings(write);
   const unsubscribeRouter = router.subscribe("onResolved", updateOpenThread);
+  const unsubscribeHydration = subscribeClientSettingsHydration(write);
+  const unsubscribeLocale = onLocaleChange(write);
   const unsubscribeDraft = useComposerDraftStore.subscribe(updateOpenThread);
   return () => {
     unsubscribeOpenThread();
@@ -219,6 +266,8 @@ function startDocumentTitle(router: AppRouter): () => void {
     unsubscribeSettings();
     unsubscribeRouter();
     unsubscribeDraft();
+    unsubscribeHydration();
+    unsubscribeLocale();
     document.title = APP_DISPLAY_NAME;
   };
 }
@@ -234,9 +283,12 @@ function startBrowserChromeThemeSync(router: AppRouter): void {
   router.subscribe("onResolved", resync);
 }
 
-/** Chat overlays belong to the thread they were opened in, so leaving its route drops them. */
+/**
+ * Chat overlays belong to the thread they were opened in, so they drop when its view goes: the
+ * route leaves the thread, or its pop-out closes.
+ */
 function startThreadOverlayRetention(router: AppRouter): () => void {
-  return router.subscribe("onResolved", () => {
+  const retain = () => {
     const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
     const draftSession =
       target?.kind === "draft"
@@ -249,7 +301,19 @@ function startThreadOverlayRetention(router: AppRouter): () => void {
           ? scopeThreadRef(draftSession.environmentId, draftSession.threadId)
           : null;
     retainThreadOverlaysForThread(threadRef ? scopedThreadKey(threadRef) : null);
+  };
+  const stopRouter = router.subscribe("onResolved", retain);
+  const stopPopouts = useThreadPopoutStore.subscribe((next, previous) => {
+    if (next.popouts.length >= previous.popouts.length) return;
+    for (const popout of previous.popouts) {
+      if (!next.popouts.includes(popout)) dismissChatOverlays(popout.key);
+    }
+    retain();
   });
+  return () => {
+    stopRouter();
+    stopPopouts();
+  };
 }
 
 /**
@@ -260,17 +324,35 @@ function startThreadOverlayRetention(router: AppRouter): () => void {
 export function startAppServices(): AppRouter {
   captureProviderAuthDelivery();
   // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
-  const router = getRouter(isElectron ? createHashHistory() : createBrowserHistory());
+  const router = getRouter(
+    skipEmbeddedPages(isElectron ? createHashHistory() : createBrowserHistory()),
+  );
+  // The desktop app sends these for macOS swipe gestures.
+  registerMenuAction("navigation.back", () => navigateHistory("back"));
+  registerMenuAction("navigation.forward", () => navigateHistory("forward"));
 
   if (isElectron) {
     syncDocumentElectronPlatformClasses(navigator.platform);
     syncDocumentWindowControlsOverlayClass();
   }
 
+  syncDocumentPinchZoomAttribute();
   installDesktopPasteAsText(window.desktopBridge, window);
+  guardDomAgainstPageTranslation();
 
   startClientAppearance();
   startI18n();
+  if (isElectron && !isLocalEnvironmentDisabled()) {
+    const writeConnectionLabel = async () => {
+      await whenLocaleReady();
+      const panel = document.getElementById("boot-shell-progress");
+      if (!panel) return;
+      const m = await getMessages();
+      panel.dataset.connecting = m(msg("Connecting to environment"));
+    };
+    void writeConnectionLabel();
+    void ensureClientSettingsHydrated().then(writeConnectionLabel, () => undefined);
+  }
   startBrowserChromeThemeSync(router);
 
   return router;
@@ -281,18 +363,28 @@ export function startAppServices(): AppRouter {
  * returning a disposer that tears down every listener on sign-out or session expiry.
  */
 export function startAuthenticatedAppServices(router: AppRouter): () => void {
-  const disposers: Array<() => void> = [
+  const disposers: Array<(() => void) | undefined> = [
     startProviderAuthDelivery(),
+    appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
+      immediate: true,
+    }),
+    startTelemetry(),
+    startClientErrorReporting(),
+    startThemeBackground(),
+    startFollowingWorkspaceDefaults(),
+    startGitHubStarPromptSync(),
     startDocumentTitle(router),
     startEnvironmentThemeRepaint(),
     startDefaultThemeAdoption(),
     startModelPreferencesMigration(),
-    startAgentOpenedPreviews(),
+    startAgentOpenedPreviews((host) => {
+      if (router.state.status !== "idle" || isThreadPoppedOut(host)) return false;
+      const mounted = readMountedThreadRef(router);
+      return mounted === null || scopedThreadKey(mounted) !== scopedThreadKey(host);
+    }),
     ...(isElectron ? [startElectronBrowserHost()] : []),
     startPreviewTitleRecording(),
     startBrowserProfileReporting(),
-    installChatRouteCommands(router),
-    installCommandPaletteCommands(router),
     registerOpenFavoriteEditorCommand(),
     startThreadOverlayRetention(router),
     // Drafts promote as their server threads arrive, wherever the user is.
@@ -308,19 +400,19 @@ export function startAuthenticatedAppServices(router: AppRouter): () => void {
       shellStateAtom: environmentShell.stateAtom,
       pendingThreadIdsAtom: threadEnvironment.pendingThreadIdsAtom,
     }),
+    subscribeMovedComposerDrafts({
+      registry: appAtomRegistry,
+      threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+      threadRefsAtom: environmentThreadShells.threadRefsAtom,
+      catalogValueAtom: environmentCatalog.catalogValueAtom,
+    }),
+    installIdleThreadPages(),
     startMainAppLocationTracking(router),
     startWorkspaceFocus(router),
-    startBackgroundThreadAnnouncements(appAtomRegistry, router),
     startThreadVisitedMigration(appAtomRegistry),
     startSshPasswordPromptQueue(),
-    startKeybindingsUpdateToasts(),
-    startSlowRpcRequestToasts(),
-    startHostFreezeToasts(),
-    startLegacyThreadMigrationToast(),
-    startPermissionUpdateNotices(router),
+    startKeybindingsUpdateToasts(router),
     startThreadNotifications(appAtomRegistry, router),
-    startGuideRunNotifications(appAtomRegistry, router),
-    ...(isElectron ? [startDesktopUpdateLaunchNotice()] : []),
   ];
 
   startHostEnvironmentLookup();

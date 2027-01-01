@@ -473,8 +473,9 @@ export function isConfiguredSuperbotThreadId(
 }
 
 /**
- * Resolves the durable Super Thread ID for Superbot: strictly scoped to `projectId` when provided,
- * otherwise preferring global IDs before falling back to live per-project threads.
+ * Resolves the Super Thread ID for Superbot: isolated strictly to `projectId` when set,
+ * or global IDs then `superbotThreadIdsByProject` when omitted. Skips unavailable,
+ * un-listed (`liveThreadIds`), or non-live (`isLiveThread`) candidates.
  */
 export function resolveSuperbotConversationThreadId(input: {
   readonly projectId?: ProjectId | null | undefined;

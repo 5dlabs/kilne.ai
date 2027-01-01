@@ -3,4 +3,5 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
-vpr typecheck
+vp run --filter @t3tools/marketing typecheck
+effect-tsgo vp check --no-fmt --no-lint

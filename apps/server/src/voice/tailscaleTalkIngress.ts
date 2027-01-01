@@ -1,4 +1,4 @@
-/** @effect-diagnostics nodeBuiltinImport:off globalTimers:off */
+// oxlint-disable effecttsgo/node-builtin-import -- Dev loopback Tailscale HTTP/socket proxy with native Node sockets and CLI probes.
 // Dev-only loopback hop behind Tailscale Serve for the three Named Talk paths. It admits only the
 // node owner's tailscaled-forwarded HTTPS requests, drops forwarding headers, and adds the
 // attestation of the server's operator-configured proxy ingress; the server still checks

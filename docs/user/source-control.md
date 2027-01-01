@@ -1,319 +1,64 @@
-# Source control
-
-Kiln integrates with GitHub, GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor
-Origin, and Entire to clone and publish repositories, create pull requests, and review changes.
-
-## Review turn changes
-
-A turn's changed files and diff show only the turn's own work. When a turn pulls, merges, or
-rebases, the files Git brought in are left out. A file stays in the list when the turn edited it,
-committed it, or fixed a conflict in it. Use the branch comparison to review everything that changed
-against your base branch. Restore still returns the complete saved workspace.
-
-On web and desktop, open the Diff pane source picker and choose **Commits** to review one local
-commit at a time. The list shows the newest 100 commits in the branch comparison. A merge commit
-shows its changes against its first parent.
-
-A commit link from a supported code host opens in the Diff pane when the thread's repository has
-that commit locally, on any branch. Otherwise a pull request commit link opens the pull request. Other
-commit links follow your **Open links in** setting; on web, when that opens a new tab, Kiln first
-shows an **Open link** button. Command/Ctrl+Click always opens the link in your browser. Commit links follow the **Open pull requests in Kiln**
-setting in **Settings → Diffs**.
+# Git, diffs and pull requests
 
 ## Connect an account
 
-Install Git and configure authentication on the machine running your Kiln server. For a remote
-environment, do this on the remote machine. After signing in, open **Settings → Source control**
-and choose **Rescan**.
+Install Git and sign in on the machine running your agents. Enable the host in **Settings → Source control & issues** and choose **Rescan**. Git clone, fetch and push need their own SSH or HTTPS credentials.
 
-### GitHub
+| Host            | Sign in                                                                                                                                                          |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub          | [`gh`](https://cli.github.com/) 2.81.0+ → `gh auth login`, a saved token or `GH_TOKEN`. For Enterprise use `--hostname` or `GH_ENTERPRISE_TOKEN` and `GH_HOST`.  |
+| GitLab          | [`glab auth login`](https://gitlab.com/gitlab-org/cli)                                                                                                           |
+| Forgejo / Gitea | `fj --host https://your-server auth add-token` or `gt auth login --host https://your-server` (gt 2.0+, including subpaths). Use full URLs with multiple servers. |
+| Bitbucket       | [Cloud token](#bitbucket-tokens) or [Data Center](#bitbucket-data-center)                                                                                        |
+| Azure DevOps    | `az extension add --name azure-devops` then `az login`                                                                                                           |
+| GitCafe         | Saved token, `CAFE_TOKEN` and `CAFE_HOST`, or `cafe auth login --host https://git.cafe/api`                                                                      |
+| Cursor Origin   | `origin auth login` then `origin auth setup-git` if push prompts                                                                                                 |
+| TanStack Source | Saved token, `SRC_TOKEN` or `src auth login --web`                                                                                                               |
 
-Kiln talks to GitHub's API directly and only needs a token. Any of these works, in this
-order of precedence:
+### Several GitHub accounts
 
-1. A token saved in **Settings → Source control → GitHub**. It is kept in the server's secret
-   store, and works without the GitHub CLI.
-2. `GH_TOKEN` (`GH_ENTERPRISE_TOKEN` with `GH_HOST` for GitHub Enterprise Server) in the
-   server's environment.
-3. [GitHub CLI](https://cli.github.com/) 2.81.0 or newer, signed in with `gh auth login`.
+Update all clients first. On web or desktop select a `gh` account per owner in **Source control & issues → GitHub** or per repository in project **Source control**. Saved tokens and `GH_TOKEN` override these choices. Otherwise T3 tries repository, owner, host, then active `gh` login.
 
-If `gh` is signed in to several accounts or hosts, expand **GitHub** in the same place to pick
-the account each host uses or turn a host off. A saved token or `GH_TOKEN` takes precedence
-over that choice; a host turned off stays off either way.
+Restart agent sessions after switching and verify the account before writing. Explicit provider credentials, external OpenCode, Grok Build, Copilot and Enterprise Server can use different logins. See [Copilot](./providers-copilot.md).
 
-For GitHub Enterprise, sign in with `gh auth login --hostname YOUR_HOST`. Kiln treats a
-custom server name as GitHub once it has a credential for that host.
+### Bitbucket tokens
 
-### Forgejo and Gitea
+In **Source control & issues → Bitbucket Cloud**, prefer a repository, project or workspace access token. Grant repository and PR read/write, pipeline read for logs or write for reruns. Publishing requires a workspace token with `repository:admin`.
 
-Install [Forgejo CLI (`fj`)](https://codeberg.org/forgejo-contrib/forgejo-cli) or
-[Gitea CLI (`tea`)](https://gitea.com/gitea/tea) 0.16 or later on your Kiln server.
-Sign in with `fj --host https://your-server auth add-token` or `tea login add`.
-Repeat for each server you use, including Codeberg.
+For account-wide access, clear **Access token** first and use your Atlassian email and **Create an API token**. Review the preselected permissions and expiry. Server equivalents are `T3CODE_BITBUCKET_ACCESS_TOKEN` or `T3CODE_BITBUCKET_EMAIL` and `T3CODE_BITBUCKET_API_TOKEN`.
 
-Kiln prefers a matching `fj` login and falls back to `tea` when `fj` is unavailable
-or has no login for that server. Once an account is selected, failed actions stay on that
-account. Settings shows the detected CLI. Forgejo and Gitea share one integration entry.
-Servers hosted under a URL subpath, such as `https://example.com/forgejo`, use `tea` because
-fj 0.6 does not preserve the subpath when checking its account.
+### Bitbucket Data Center
 
-When cloning or publishing, use a full repository URL to select a specific server.
-You can use `owner/repo` when only one fj server is configured, or with your default `tea`
-login when fj is unavailable or unconfigured. With multiple fj servers, use the full URL.
-If you have multiple `tea` accounts on one server, select one with
-`tea login default <login-name>`. Git push and clone also need Git credentials or an SSH key
-for that server.
+For version 8+, save the server's web URL including any subpath and a repository-write token from **Manage account → HTTP access tokens**. Use `PROJECT/repository` or `~user/repository`. Creating repositories needs project admin access.
 
-### GitLab
+## Show Git actions
 
-Install [GitLab CLI](https://gitlab.com/gitlab-org/cli), then sign in:
-
-```bash
-glab auth login
-```
-
-### Bitbucket
-
-Open **Settings → Source control**, expand **Bitbucket**, and enter one of:
-
-- **Access token**: a token created for one repository, project, or workspace. It can only reach
-  what it was created for.
-- **Atlassian account email** and **API token**: an Atlassian API token for your account. It can
-  reach every repository you can. Give it read/write access to repositories and pull requests, plus
-  user read access (`read:user:bitbucket`).
-
-A field saves when you leave it, and applies right away. The access token wins when both are saved.
-Credentials are saved on the environment's server, so select a remote environment to configure
-it. Saved tokens can't be viewed again; enter a new one to replace it, or choose **Remove** to clear
-everything saved for Bitbucket.
-
-If no credentials are saved, Kiln falls back to these variables in the server's environment.
-Restart the server after changing them:
-
-```bash
-export T3CODE_BITBUCKET_ACCESS_TOKEN="your-access-token"
-# or
-export T3CODE_BITBUCKET_EMAIL="you@example.com"
-export T3CODE_BITBUCKET_API_TOKEN="your-token"
-```
-
-For a background service, put these `KEY=VALUE` entries in
-[`service.env`](./background-service.md#configure-the-service-environment)
-under T3 home, then run `t3 service restart`. Service installation and updates
-preserve that file.
-
-### Azure DevOps
-
-Install [Azure CLI](https://learn.microsoft.com/en-us/cli/azure/), add the DevOps extension, and sign in:
-
-```bash
-az extension add --name azure-devops
-az login
-```
-
-### GitCafe
-
-Install the GitCafe CLI and sign in:
-
-```bash
-bun install -g @gitcafe/cli
-cafe auth login --host https://git.cafe/api
-```
-
-Alternatively, open **Settings → Source control**, expand **GitCafe**, and enter a token. It is
-kept in the server's secret store, applies right away, and is used before `CAFE_TOKEN` and the
-`cafe` login. Or set `CAFE_TOKEN` in the server's environment and restart it. Both tokens are only
-sent to `git.cafe`; `CAFE_TOKEN` follows `CAFE_HOST` if you set it. Repositories on
-`staging.git.cafe` need their own login with `--host https://staging.git.cafe/api`.
-
-Line comments are not available for GitCafe pull requests yet.
-Merging a stack lands it through GitCafe, and updating a branch restacks the layers above it.
-
-### Cursor Origin
-
-Install the [Origin CLI](https://cursor.com/docs/origin/cli) and sign in. Signing in also sets up Git
-credentials for `origin.cursor.com`:
-
-```bash
-curl -fsSL https://downloads.cursor.com/origin/install.sh | sh
-origin auth login
-```
-
-If cloning or pushing asks for a username, run `origin auth setup-git` to point Git at the CLI's
-credentials again. Origin repositories use HTTPS and are published privately. Repositories mirrored
-from GitHub keep their pull requests on GitHub; open those from the GitHub remote.
-
-### Entire
-
-Install the [Entire CLI](https://docs.entire.io) on your Kiln server and sign in:
-
-```bash
-entire login
-```
-
-Kiln recognizes a repository by its `entire://` remote and calls its change requests trails.
-An Entire trail can span repositories, and each repository's branch on it is a change with its own
-number, review, and merge. Kiln lists and opens one change at a time: the Summary tab shows the
-project trail it belongs to and the trail's other changes, which you can open from there. The
-title and description come from the project trail.
-
-You can comment, reply to and resolve discussions, approve or request changes, close, reopen, and
-merge. Entire merges with a merge commit. Marking a trail ready or draft is offered only where the
-repository has an approval gate, because Entire does not track readiness elsewhere. Line comments,
-reviewer requests, reactions, and editing the title or description are not available yet; use
-entire.com for those. Checking out a trail uses `entire trail checkout`, which needs the
-repository's remote to be named `origin`.
-
-When publishing, name the repository as `project/name`. The project must already exist.
+On web and desktop enable **Settings → Appearance → Thread details → Git actions**. Canceling a push leaves completed commits and any accepted push in place.
 
 ## Start, clone, or publish a project
 
-To start from nothing, choose **New project** in the command palette (`Cmd/Ctrl+K`), or
-**New project** under **Add Project** on any client, and type a name. Kiln makes a Git
-repository in `~/.t3/projects` (the `projects` folder of your Kiln data directory) with a README,
-an icon, and a first commit, then opens a new thread in it. Until the project has a thread, new
-threads work in its folder, even when your default is a new worktree. The folder is named after the project,
-like `pinball-stats` for "Pinball Stats". Turn on **Create private repository on GitHub** to also
-publish it. If Git has no name or email on that machine, the project is created without the
-first commit.
+Choose **Add Project** to select a host or paste a Git URL. **New project** initializes a repository under `~/.t3/projects`. For a local repo without a remote, **Git actions → Publish Repository** adds `origin` and pushes your commits.
 
-Use **Add Project** in the command palette (`Cmd/Ctrl+K`) to clone a repository. Choose a hosting
-provider or paste a Git URL, then choose where to save it. Only GitHub is listed at first. To list
-another provider here and in **Publish Repository**, turn on its switch under
-**Settings → Source control**. A branch or file page copied from GitHub,
-GitLab, GitCafe, Codeberg or Bitbucket also works: Kiln clones that repository's default branch.
-On other hosts, paste the repository's clone URL. The project opens right away while the
-clone runs in the background: you can write your first prompt, and sending waits until the files
-are in place. A toast tracks progress and lets you cancel; if the clone fails, retry it from the
-toast or from the banner above the composer. When the host refuses the machine's SSH key, Kiln
-clones over HTTPS with Git's credentials for that host instead, and the project's remote uses the
-HTTPS URL.
+## Review turn changes
 
-To lay clones out like [ghq](https://github.com/x-motemen/ghq), turn on **Clone into host folders**
-under **Settings → Threads** (or **Source control** on mobile). Clones then default to
-`<host>/<owner>/<repo>` under **Add project starts in**, so set that to `~/ghq` to share ghq's
-folders. You can still change the destination before cloning.
+On web or desktop open **Diff** in the right panel. In the source picker choose **Latest turn** or **Turn** and a number. Select lines and leave comments, then send the collected feedback from the composer. These comments go to the agent.
 
-For a local Git repository without a remote, **Publish Repository** creates a hosted repository,
-adds it as `origin`, and pushes your commits. If there are no commits yet, it creates the remote;
-make your first commit before pushing.
+- **Uncommitted** shows working changes. **Changes** compares against the base branch. **Commits** lists up to 100 recent local commits. Use the repository picker for [multi-repo projects](./multi-repo-projects.md).
+- Search loaded files with `Cmd/Ctrl+F`. Change layout, colors or whitespace handling in **Settings → Diffs & pull requests**.
+- Open workspace files from the diff or chat. Edits save automatically and require `filesystem:write` remotely. Outside files are read-only. Use **Open in panel** to keep a file beside chat.
 
-## Create a pull request
+## Create, review, and merge pull requests
 
-Use a thread's Git actions to commit, push, and create a pull request. Kiln can generate commit
-messages, review titles, and descriptions from your changes. Descriptions also draw on the work in
-the thread, including the checks it ran.
+Use **Git actions** to commit, push and open a PR. In **Pull requests**, draft comments stay local until submitted. **Load new commits** before submitting or merging if the branch changed. On mobile choose **Work on PR** to start a worktree on that branch.
 
-An existing fork PR can appear beside the branch even if you pushed without setting an upstream.
-If its badge is missing because several remotes hold that branch, set the branch's upstream to
-the intended remote with `git branch --set-upstream-to=<remote>/<branch>`.
+- Enable **Settings → Source control & issues → Review guides**, then **Guide → Write guide** for a Claude or Codex walkthrough. Use **Rewrite guide** after pushes.
+- To route PRs through another machine signed into the same account, enable **Settings → Environments → Pull request sharing** (**Pull request routing** on mobile) on both. Grant **Read and act** only to machines you control.
 
-Choose how commit messages and pull request titles and descriptions are written in
-**Settings → Source control → Commits & pull requests**. **Repository conventions** uses the
-project's instructions and recent commit subjects. **Custom instructions** applies your own
-instructions to commits and pull requests.
+## Linked pull requests and watching
 
-## Review and merge
+Manage PRs in **Linked items**. Ask the parent agent to watch a PR or toggle the eye in thread details. Required checks passing, failures, approval requests, reviews, comments, conflicts and merge or closure can wake the agent. Toggle off to stop watching without stopping the thread.
 
-Open **Pull requests** to review changes and comments, request reviewers, check out a branch,
-or merge. You can edit review titles and descriptions and your own comments where the host allows it.
-Where you can edit a description, you can also tick its checkboxes from the Summary tab
-(the Overview tab on mobile).
-GitLab calls these merge requests.
-
-A link to part of a pull request opens that part: a comment or review is marked in the activity, a
-changed-line link opens the file at those lines, a checks link opens the checks, and a commit link
-opens that commit's changes. On web and desktop, hovering a comment or commit link previews it.
-
-On mobile, **Pull requests** lists reviews across your connected environments. Open a review
-to read its description, activity, commits, and changed files. Line comments stay as drafts
-until you submit the review. **Work on PR** opens a chat with the review attached; sending
-the first message prepares a worktree from the review's branch.
-
-Previously loaded lists, review details, guides, and diff pages remain readable on mobile
-without a connection, including after restarting the app. Saved content refreshes when the
-environment reconnects; submitting changes requires a connection.
-
-Enable **Remove agent credits when merging** in Settings → Source control to remove recognized
-agent co-author and generated-by lines from GitHub merge and squash commit messages. Human
-co-authors stay credited. The setting is off by default and projects can override it. It also
-applies to auto-merge, but not merge queues or native stack merges. Original commits keep their
-messages, so merge and rebase can still retain agent credits in those commits.
-
-On web and desktop, hold **Shift** in the GitHub pull request list for quick actions.
-To close several, press **Close**, drag across the rows in the same group, and release.
-Press **Escape** before releasing to cancel. Failed closes stay in the list so you can retry them.
-
-GitHub, GitLab, and Azure DevOps support auto-merge while checks are outstanding. GitHub also
-supports approving waiting fork workflows and opening a revert pull request for a merged change.
-
-Pull request sharing is off by default. In Settings → Environments → Pull request sharing (Pull
-request routing under Environments on mobile), choose **Read PRs** or **Read and act** for each
-environment you trust to share its source control access.
-Enable both the original environment and the environment answering its requests on this client.
-**Read and act** can use broader permissions than the original environment's credential;
-only enable it for environments you control and trust. Changing a saved endpoint or removing an
-environment clears its permission.
-
-Review details, linked PR status, and permitted review actions can then use another connected
-environment signed in to the same account on the same host. Each needs a project on that host.
-A connected local environment is preferred for actions and can answer slow or failed reads.
-Browsers and mobile clients need a paired environment to use its GitHub credentials.
-Credentials stay on their machines. Previously verified credentials remain usable for routing
-for ten minutes during a GitHub outage; new credentials must be verified first. An action with
-an uncertain result is never automatically retried elsewhere. Listings, diffs, and checkout or
-PR creation from Git actions continue to use the project's environment.
-
-For Azure DevOps, use the host website to change comments. Bitbucket does not support reopening a
-declined pull request.
-
-### Review guides
-
-Review guides are in beta. Turn on **Review guides** in Settings → Source control to add the
-**Guide** tab to pull requests on that server. On mobile, move between stops with **Next**
-and the back button; a stale guide offers a rewrite and hides excerpts that no longer match
-the current change.
-
-The **Guide** tab gives you a tour of a pull request without reading it line by line: stops
-through the change in reading order. Each stop points at the lines worth reading, and a stop marked
-**Look closely** has a call only a maintainer can make. Mechanical changes such as renames and
-snapshots are grouped at the end, and every changed file appears somewhere on the tour.
-Conversations already resolved in review are left out. For a pull request in a stack, the guide
-covers that layer only, and may point out what a lower layer introduced or what a higher one uses.
-
-Choose **Write guide** to have the review guide model from Settings → Source control read the
-change in a temporary checkout; without one set, the source control writer model is used. Nothing
-in the checkout is changed, and a large pull request takes a few minutes; you can go elsewhere in
-the app. On web, you are told when the guide is ready; on mobile, return to the guide to check
-its progress. Claude and Codex can write guides. The guide is
-kept for everyone using this server. To write it again, for example after a push or after changing
-the model or instructions, choose **Rewrite guide** from the pull request's **⋯** menu.
-
-On web, while reading a stop, select lines in an excerpt to add a comment to your review or ask an agent
-about them; comments wait with the ones from the **Code** tab until you send the review. Choose a
-suggested question, or **Ask about this stop**, to open a thread that already knows which stop you
-are on. **Finish review** on the last stop opens the review with everything you collected.
-
-Agents can write guides too: ask one to prepare guides for a set of pull requests, and it starts
-them for you. Each is read through the project whose checkout has that repository.
-
-To shape guides to your taste, write **Review guide instructions** in Settings → Source control,
-such as what to show first or what to skip; projects can override them. They change emphasis and
-ordering, not the guide's layout or which files it covers.
-
-### Mark files as viewed
-
-Tick a file off in the **Code** tab once you have read it and it collapses; the toolbar keeps a
-running count. A tick belongs to the pull request rather than to a commit, so scoping the tab to a
-single commit keeps them. A file pushed to after you cleared it comes back marked **Changed**.
-
-On GitHub these are GitHub's own viewed marks, so a review carries between Kiln and github.com
-in either direction. Forgejo, GitLab, Bitbucket, Azure DevOps, and Cursor Origin expose no record
-Kiln can read, so the server you are connected to keeps them instead: they follow you across the
-apps connected to that server, but the host's own site will not show them, and the count reads **viewed in Kiln**.
-
-On mobile, open a changed file and mark it viewed from its header. Viewed files collapse,
-and their marks follow the same rules as on web and desktop.
+Watching also ends on merge, close, Stop, settlement, archive, ten consecutive comment-only wakes or eight consecutive read failures. Unsupported hosts can save links without tracking status.
 
 ## Ankra pipelines and merge train
 
@@ -382,12 +127,16 @@ out from the matching organization and repository.
 
 ## GitHub stacks
 
-The Pull requests page shows each PR's position in its GitHub stack. Open the stack badge in a
-review to navigate its layers. **Merge stack** submits the selected pull request and every unmerged
-layer below it to GitHub together, respecting branch rules and merge queues. The confirmation shows
-the scope and merge strategy. GitHub rebases the remaining stack after merging.
+**Merge stack** includes every open layer below the selected PR. **Rebase stack** rewrites remote branches bottom-up and can restart checks. It leaves your checkout alone.
 
-**Rebase stack** updates remote branches from bottom to top without changing your local checkout.
-It can rewrite history and restart checks. If a layer fails, earlier updates remain; resolve that
-layer before retrying. GitHub may require manual conflict resolution after a lower layer is amended,
-even when its changes look independent. Stack actions require an environment that supports them.
+## Issues
+
+Choose **Open issues** in the command palette and **Link to this thread** to track one. Remote writes require `source-control:write`. In **Settings → Source control & issues** connect:
+
+- **Linear** with an API key and project teams. New issues default to the first team. Full URLs can reach other issues your account can access.
+- **Jira Cloud** with site, email and [API token](https://id.atlassian.com/manage-profile/security/api-tokens), then bind projects. Service Management comments default to **Internal note**. Choose **Reply to customer** for a public reply.
+
+## Troubleshooting
+
+- **Background fetch or start from origin cannot authenticate, but `git fetch` works**: These fetches never prompt, so T3 Code clears `GIT_ASKPASS` for them. For a noninteractive helper, set both `GIT_ASKPASS` to the helper path and `T3CODE_GIT_PRESERVE_ASKPASS=1` on the host, then restart. This preserves only Git’s helper. SSH prompts and interactive Git Credential Manager dialogs stay disabled, including on Windows. See [service.env](./background-service.md#configure-the-service-environment).
+- **Fork PR badge missing**: Set upstream with `git branch --set-upstream-to=<remote>/<branch>`.

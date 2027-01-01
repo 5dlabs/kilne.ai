@@ -1,9 +1,9 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Test Unix socket harness.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Test Unix socket harness.
 import * as NodeCrypto from "node:crypto";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Test Unix socket harness.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Test Unix socket harness.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Test Unix socket path.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Test Unix socket path.
 import * as NodePath from "node:path";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";

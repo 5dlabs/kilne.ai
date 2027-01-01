@@ -1,4 +1,5 @@
-// @effect-diagnostics globalTimers:off globalDate:off - imperative WebSocket and LiveKit callbacks own and clear their connect, response and heartbeat deadlines.
+// oxlint-disable effecttsgo/global-timers, effecttsgo/global-date -- imperative WebSocket and LiveKit callbacks own and clear their connect, response and heartbeat deadlines.
+import { mSource, msg } from "gt-i18n";
 import {
   VoiceRealtimeEvent,
   type GeminiLiveVoiceSetting,
@@ -230,7 +231,9 @@ function classifyDirectProviderError(
       category: "session-idle-timeout",
       ...(providerCode ? { providerCode } : {}),
       recoverable: false,
-      message: "ElevenLabs ended the idle voice session. Start Realtime again in this chat.",
+      message: mSource(
+        msg("ElevenLabs ended the idle voice session. Start Realtime again in this chat."),
+      ),
     };
   }
   if (typeof error === "object" && error !== null) {
@@ -253,7 +256,7 @@ function classifyDirectProviderError(
         category: "provider-rejected",
         ...(providerCode ? { providerCode } : {}),
         recoverable: true,
-        message: "ElevenLabs ignored an out-of-date voice command.",
+        message: mSource(msg("ElevenLabs ignored an out-of-date voice command.")),
       };
     }
     if (code.includes("quota") || code.includes("insufficient_quota")) {
@@ -261,8 +264,11 @@ function classifyDirectProviderError(
         category: "quota-exceeded",
         ...(providerCode ? { providerCode } : {}),
         recoverable: false,
-        message:
-          "ElevenLabs Realtime quota was reached. Check your ElevenLabs billing or try again later.",
+        message: mSource(
+          msg(
+            "ElevenLabs Realtime quota was reached. Check your ElevenLabs billing or try again later.",
+          ),
+        ),
       };
     }
     if (code.includes("rate_limit") || type.includes("rate_limit")) {
@@ -270,7 +276,9 @@ function classifyDirectProviderError(
         category: "rate-limit",
         ...(providerCode ? { providerCode } : {}),
         recoverable: false,
-        message: "ElevenLabs Realtime rate limit reached. Wait a moment and try again.",
+        message: mSource(
+          msg("ElevenLabs Realtime rate limit reached. Wait a moment and try again."),
+        ),
       };
     }
     if (
@@ -282,7 +290,9 @@ function classifyDirectProviderError(
         category: "rejected-key",
         ...(providerCode ? { providerCode } : {}),
         recoverable: false,
-        message: "ElevenLabs rejected the Realtime session key. Check Settings → Voice.",
+        message: mSource(
+          msg("ElevenLabs rejected the Realtime session key. Check Settings → Voice."),
+        ),
       };
     }
     if (code.includes("audio") || code.includes("pcm") || code.includes("sample_rate")) {
@@ -290,7 +300,9 @@ function classifyDirectProviderError(
         category: "invalid-audio-format",
         ...(providerCode ? { providerCode } : {}),
         recoverable: false,
-        message: "ElevenLabs rejected the voice audio stream format. Start Realtime again.",
+        message: mSource(
+          msg("ElevenLabs rejected the voice audio stream format. Start Realtime again."),
+        ),
       };
     }
     if (
@@ -303,8 +315,9 @@ function classifyDirectProviderError(
         category: "invalid-session-config",
         ...(providerCode ? { providerCode } : {}),
         recoverable: false,
-        message:
-          "ElevenLabs rejected the Realtime session configuration. Check your voice settings.",
+        message: mSource(
+          msg("ElevenLabs rejected the Realtime session configuration. Check your voice settings."),
+        ),
       };
     }
     if (type === "invalid_request_error") {
@@ -312,7 +325,9 @@ function classifyDirectProviderError(
         category: "provider-rejected",
         ...(providerCode ? { providerCode } : {}),
         recoverable: false,
-        message: "ElevenLabs rejected a realtime voice request. Start Realtime again.",
+        message: mSource(
+          msg("ElevenLabs rejected a realtime voice request. Start Realtime again."),
+        ),
       };
     }
   }
@@ -320,7 +335,7 @@ function classifyDirectProviderError(
     category: "unknown",
     ...(providerCode ? { providerCode } : {}),
     recoverable: false,
-    message: "ElevenLabs rejected the realtime conversation.",
+    message: mSource(msg("ElevenLabs rejected the realtime conversation.")),
   };
 }
 
@@ -335,67 +350,80 @@ function providerEndDetails(
   if (category === "quota-exceeded") {
     return {
       endingCause: "provider-error",
-      message:
-        "ElevenLabs Realtime quota was reached. Check your ElevenLabs billing or try again later.",
+      message: mSource(
+        msg(
+          "ElevenLabs Realtime quota was reached. Check your ElevenLabs billing or try again later.",
+        ),
+      ),
     };
   }
   if (category === "rate-limit") {
     return {
       endingCause: "provider-error",
-      message: "ElevenLabs Realtime rate limit reached. Wait a moment and try again.",
+      message: mSource(msg("ElevenLabs Realtime rate limit reached. Wait a moment and try again.")),
     };
   }
   if (category === "rejected-key") {
     return {
       endingCause: "provider-rejected",
-      message: "ElevenLabs rejected the Realtime session key. Check Settings → Voice.",
+      message: mSource(
+        msg("ElevenLabs rejected the Realtime session key. Check Settings → Voice."),
+      ),
     };
   }
   if (category === "invalid-session-config") {
     return {
       endingCause: "provider-rejected",
-      message: "ElevenLabs rejected the Realtime session configuration. Check your voice settings.",
+      message: mSource(
+        msg("ElevenLabs rejected the Realtime session configuration. Check your voice settings."),
+      ),
     };
   }
   if (category === "invalid-audio-format") {
     return {
       endingCause: "provider-error",
-      message: "ElevenLabs rejected the voice audio stream format. Start Realtime again.",
+      message: mSource(
+        msg("ElevenLabs rejected the voice audio stream format. Start Realtime again."),
+      ),
     };
   }
   switch (cause) {
     case "provider-idle-timeout":
       return {
         endingCause: "provider-idle-timeout",
-        message: "ElevenLabs ended the idle voice session. Start Realtime again in this chat.",
+        message: mSource(
+          msg("ElevenLabs ended the idle voice session. Start Realtime again in this chat."),
+        ),
       };
     case "provider-error":
       return {
         endingCause: "provider-error",
         message:
           stage === "livekit-bridge"
-            ? "The LiveKit voice bridge encountered an error. Start Realtime again."
-            : "The ElevenLabs realtime connection encountered an error.",
+            ? mSource(msg("The LiveKit voice bridge encountered an error. Start Realtime again."))
+            : mSource(msg("The ElevenLabs realtime connection encountered an error.")),
       };
     case "provider-close":
       return {
         endingCause: "provider-close",
-        message: "The ElevenLabs realtime connection closed.",
+        message: mSource(msg("The ElevenLabs realtime connection closed.")),
       };
     case "invalid-event":
       return {
         endingCause: "invalid-provider-event",
-        message: "Invalid realtime audio or event.",
+        message: mSource(msg("Invalid realtime audio or event.")),
       };
     case "input-backpressure":
       return {
         endingCause: "input-backpressure",
-        message: "Voice input fell behind and the conversation stopped. Start Realtime again.",
+        message: mSource(
+          msg("Voice input fell behind and the conversation stopped. Start Realtime again."),
+        ),
       };
     case "room-closed":
       return {
         endingCause: "room-closed",
-        message: "The LiveKit voice room closed.",
+        message: mSource(msg("The LiveKit voice room closed.")),
       };
   }
 }
@@ -693,6 +721,7 @@ export function openRealtimeVoiceConversation(input: RealtimeVoiceConversationOp
         content: [
           {
             type: "input_text",
+            // oxlint-disable-next-line t3code/no-untranslated-copy -- prompt sent to the voice provider
             text: `Read this aloud exactly, and nothing else: ${JSON.stringify(words)}`,
           },
         ],
@@ -747,7 +776,7 @@ export function openRealtimeVoiceConversation(input: RealtimeVoiceConversationOp
       update({
         error: {
           reason: "connection",
-          message: "Too many spoken turns are still waiting for an answer.",
+          message: mSource(msg("Too many spoken turns are still waiting for an answer.")),
         },
       });
       return;
@@ -836,7 +865,7 @@ export function openRealtimeVoiceConversation(input: RealtimeVoiceConversationOp
         update({
           error: {
             reason: "connection",
-            message: "ElevenLabs could not transcribe that utterance.",
+            message: mSource(msg("ElevenLabs could not transcribe that utterance.")),
           },
         });
         return;
@@ -1290,8 +1319,11 @@ export function openRealtimeVoiceConversation(input: RealtimeVoiceConversationOp
           update({
             error: {
               reason: "connection",
-              message:
-                "Browser blocked voice audio playback. Click the page or audio controls to allow sound.",
+              message: mSource(
+                msg(
+                  "Browser blocked voice audio playback. Click the page or audio controls to allow sound.",
+                ),
+              ),
             },
           });
         },

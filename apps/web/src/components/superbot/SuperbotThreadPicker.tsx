@@ -1,4 +1,5 @@
 import type { ProjectId } from "@t3tools/contracts";
+import { T, useGT, Var } from "gt-react";
 import { AlertCircle, Check, ChevronDown, Loader2, Search, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "./beui/lib/utils";
@@ -41,6 +42,7 @@ export interface SuperbotThreadPickerProps {
  * without changing the active selection or in-flight turn scope.
  */
 export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThreadPickerProps) {
+  const gt = useGT();
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<SuperbotTaskFilter>(DEFAULT_SUPERBOT_TASK_FILTER);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -79,7 +81,7 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
   const statusFilterOptions = deriveSuperbotStatusFilters(state.options, filter.status);
   const filtered = filterSuperbotTaskOptions(state.options, filter, selectedThreadId);
 
-  let triggerTitle = "No thread";
+  let triggerTitle = gt`No thread`;
   let triggerProgress: string | null = null;
   let triggerDotClass = "bg-muted-foreground/45";
   let triggerToneClass = "";
@@ -91,17 +93,17 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
     triggerToneClass = PROGRESS_PILL_CLASS[selection.option.progress.tone];
   } else if (selection.kind === "archived") {
     triggerTitle = selection.title;
-    triggerProgress = "Archived";
+    triggerProgress = gt`Archived`;
     triggerDotClass = "bg-warning";
     triggerToneClass = PROGRESS_PILL_CLASS.attention;
   } else if (selection.kind === "unavailable") {
     triggerTitle = selection.title;
-    triggerProgress = selection.reason === "unauthorized" ? "No access" : "Unavailable";
+    triggerProgress = selection.reason === "unauthorized" ? gt`No access` : gt`Unavailable`;
     triggerDotClass = "bg-warning";
     triggerToneClass = PROGRESS_PILL_CLASS.attention;
   } else if (selection.kind === "loading" || state.status === "loading") {
-    triggerTitle = selection.kind === "loading" ? selection.title : "Threads";
-    triggerProgress = "Loading…";
+    triggerTitle = selection.kind === "loading" ? selection.title : gt`Threads`;
+    triggerProgress = gt`Loading…`;
     triggerDotClass = "bg-muted-foreground/50 animate-pulse";
     triggerToneClass = PROGRESS_PILL_CLASS.idle;
   }
@@ -130,12 +132,12 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
         aria-controls={open ? listboxId : undefined}
         aria-label={
           selection.kind === "selected"
-            ? `Task thread: ${triggerTitle} (${triggerProgress})`
+            ? gt`Task thread: ${{ triggerTitle }} (${{ triggerProgress }})`
             : selection.kind === "archived"
-              ? `Task thread archived: ${triggerTitle}`
+              ? gt`Task thread archived: ${{ triggerTitle }}`
               : selection.kind === "unavailable"
-                ? `Task thread unavailable: ${triggerTitle}`
-                : "Select task thread context"
+                ? gt`Task thread unavailable: ${{ triggerTitle }}`
+                : gt`Select task thread context`
         }
         onClick={() => setOpen((prev) => !prev)}
         className={cn(
@@ -175,14 +177,16 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
         <div
           id={listboxId}
           role="dialog"
-          aria-label="Task thread context"
+          aria-label={gt`Task thread context`}
           data-slot="superbot-thread-picker-menu"
           className="absolute top-[calc(100%+6px)] right-0 z-40 w-[296px] max-w-[calc(100vw-2.5rem)] overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg"
         >
           <div className="border-b border-border/70 px-3 py-2">
-            <p className="text-2xs font-semibold text-foreground">Task thread context</p>
+            <p className="text-2xs font-semibold text-foreground">
+              <T>Task thread context</T>
+            </p>
             <p className="mt-0.5 text-3xs text-muted-foreground">
-              Read-only progress · Kilne chat stays separate
+              <T>Read-only progress · Kilne chat stays separate</T>
             </p>
           </div>
 
@@ -196,21 +200,25 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
                 <AlertCircle aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
                 <p className="leading-snug">
                   <span className="font-medium">{selection.title}</span>{" "}
-                  {selection.kind === "archived"
-                    ? "is archived. No context will be sent."
-                    : selection.reason === "unauthorized"
-                      ? "is not authorized for this session. No context will be sent."
-                      : "is no longer available. No context will be sent."}
+                  {selection.kind === "archived" ? (
+                    <T>is archived. No context will be sent.</T>
+                  ) : selection.reason === "unauthorized" ? (
+                    <T>is not authorized for this session. No context will be sent.</T>
+                  ) : (
+                    <T>is no longer available. No context will be sent.</T>
+                  )}
                 </p>
               </div>
               <button
                 type="button"
-                aria-label="Clear unavailable thread selection"
+                aria-label={gt`Clear unavailable thread selection`}
                 onClick={() => handleChoose(null)}
                 className="inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 font-medium hover:bg-warning/20"
               >
                 <X aria-hidden="true" className="size-3" />
-                <span>Clear</span>
+                <span>
+                  <T>Clear</T>
+                </span>
               </button>
             </div>
           ) : null}
@@ -232,15 +240,15 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
                     const nextQuery = event.target.value;
                     setFilter((prev) => ({ ...prev, query: nextQuery }));
                   }}
-                  placeholder="Search threads…"
-                  aria-label="Search task threads"
+                  placeholder={gt`Search threads…`}
+                  aria-label={gt`Search task threads`}
                   data-slot="superbot-thread-filter-search"
                   className="h-7 w-full rounded-lg border border-border/80 bg-background py-1 pr-6 pl-6.5 text-2xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 />
                 {filtered.hasActiveQuery ? (
                   <button
                     type="button"
-                    aria-label="Clear search"
+                    aria-label={gt`Clear search`}
                     data-slot="superbot-thread-filter-search-clear"
                     onClick={() => setFilter((prev) => ({ ...prev, query: "" }))}
                     className="absolute right-1.5 inline-flex size-4 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -253,7 +261,7 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
               <div className="grid grid-cols-2 gap-1.5">
                 <div className="flex min-w-0 items-center gap-1">
                   <select
-                    aria-label="Filter by status"
+                    aria-label={gt`Filter by status`}
                     data-slot="superbot-thread-filter-status"
                     value={filter.status ?? ""}
                     onChange={(event) => {
@@ -268,7 +276,9 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
                       filtered.hasActiveStatus && "border-primary/60 bg-primary/5 font-medium",
                     )}
                   >
-                    <option value="">Status: All</option>
+                    <option value="">
+                      <T>Status: All</T>
+                    </option>
                     {statusFilterOptions.map((option) => (
                       <option key={option.status} value={option.status}>
                         {option.label}
@@ -278,7 +288,7 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
                   {filtered.hasActiveStatus ? (
                     <button
                       type="button"
-                      aria-label="Clear status filter"
+                      aria-label={gt`Clear status filter`}
                       data-slot="superbot-thread-filter-status-clear"
                       onClick={() => setFilter((prev) => ({ ...prev, status: null }))}
                       className="inline-flex size-5 shrink-0 items-center justify-center rounded-md border border-border/70 bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -290,7 +300,7 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
 
                 <div className="flex min-w-0 items-center gap-1">
                   <select
-                    aria-label="Filter by project"
+                    aria-label={gt`Filter by project`}
                     data-slot="superbot-thread-filter-project"
                     value={filter.projectId ?? ""}
                     onChange={(event) => {
@@ -305,7 +315,9 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
                       filtered.hasActiveProject && "border-primary/60 bg-primary/5 font-medium",
                     )}
                   >
-                    <option value="">Project: All</option>
+                    <option value="">
+                      <T>Project: All</T>
+                    </option>
                     {state.projects.map((project) => (
                       <option key={project.id} value={project.id}>
                         {project.name}
@@ -315,7 +327,7 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
                   {filtered.hasActiveProject ? (
                     <button
                       type="button"
-                      aria-label="Clear project filter"
+                      aria-label={gt`Clear project filter`}
                       data-slot="superbot-thread-filter-project-clear"
                       onClick={() => setFilter((prev) => ({ ...prev, projectId: null }))}
                       className="inline-flex size-5 shrink-0 items-center justify-center rounded-md border border-border/70 bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -331,8 +343,12 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
                   data-slot="superbot-thread-picker-selected-hidden"
                   className="text-3xs text-muted-foreground"
                 >
-                  Active context kept:{" "}
-                  <span className="font-medium text-foreground">{selection.option.title}</span>
+                  <T>
+                    Active context kept:{" "}
+                    <Var>
+                      <span className="font-medium text-foreground">{selection.option.title}</span>
+                    </Var>
+                  </T>
                 </p>
               ) : null}
             </div>
@@ -340,7 +356,7 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
 
           <div
             role="listbox"
-            aria-label="Task threads"
+            aria-label={gt`Task threads`}
             className="max-h-56 overflow-y-auto p-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
           >
             <button
@@ -354,7 +370,9 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
                 selection.kind === "none" && "bg-accent/60 font-medium",
               )}
             >
-              <span className="truncate text-muted-foreground">No thread selected</span>
+              <span className="truncate text-muted-foreground">
+                <T>No thread selected</T>
+              </span>
               {selection.kind === "none" ? (
                 <Check aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
               ) : null}
@@ -366,28 +384,32 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
                 className="flex items-center gap-2 px-2.5 py-3 text-xs text-muted-foreground"
               >
                 <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
-                <span>Loading threads…</span>
+                <span>
+                  <T>Loading threads…</T>
+                </span>
               </div>
             ) : state.status === "unauthorized" ? (
               <div
                 data-slot="superbot-thread-picker-unauthorized"
                 className="px-2.5 py-3 text-xs text-muted-foreground"
               >
-                This session does not have permission to read threads.
+                <T>This session does not have permission to read threads.</T>
               </div>
             ) : state.status === "empty" ? (
               <div
                 data-slot="superbot-thread-picker-empty"
                 className="px-2.5 py-3 text-xs text-muted-foreground"
               >
-                No active task threads available.
+                <T>No active task threads available.</T>
               </div>
             ) : filtered.options.length === 0 ? (
               <div
                 data-slot="superbot-thread-picker-filtered-empty"
                 className="flex flex-col items-start gap-1.5 px-2.5 py-3 text-xs text-muted-foreground"
               >
-                <span>No task threads match the active filters.</span>
+                <span>
+                  <T>No task threads match the active filters.</T>
+                </span>
                 {filtered.hasActiveFilters ? (
                   <button
                     type="button"
@@ -395,7 +417,7 @@ export function SuperbotThreadPicker({ state, onSelect, className }: SuperbotThr
                     onClick={() => setFilter(DEFAULT_SUPERBOT_TASK_FILTER)}
                     className="rounded-md bg-muted px-2 py-0.5 text-3xs font-medium text-foreground hover:bg-accent"
                   >
-                    Clear filters
+                    <T>Clear filters</T>
                   </button>
                 ) : null}
               </div>

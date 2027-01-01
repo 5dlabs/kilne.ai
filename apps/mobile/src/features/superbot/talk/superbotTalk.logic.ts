@@ -1,4 +1,7 @@
 import type { VoiceConversationState } from "@t3tools/client-runtime/voice-conversation";
+import { msg } from "gt-react-native";
+
+import { m } from "../../../i18n/messages";
 
 export type SuperbotTalkPhase =
   | "stopped"
@@ -33,13 +36,13 @@ export function superbotTalkState(engine: VoiceConversationState): SuperbotTalkS
     case "ended":
       return SUPERBOT_TALK_STOPPED;
     case "failed":
-      return { phase: "error", error: engine.error?.message ?? "Voice stopped." };
+      return { phase: "error", error: engine.error?.message ?? m(msg("Voice stopped.")) };
   }
 }
 
 export interface SuperbotTalkPresentation {
   readonly status: string;
-  readonly actionLabel: "Talk" | "Stop";
+  readonly actionLabel: string;
   readonly accessibilityLabel: string;
 }
 
@@ -52,20 +55,20 @@ export function superbotTalkStatusLabel(
 ): string {
   switch (state.phase) {
     case "stopped":
-      return "Talk off";
+      return m(msg("Talk off"));
     case "connecting":
-      return "Connecting…";
+      return m(msg("Connecting…"));
     case "reconnecting":
-      return "Reconnecting…";
+      return m(msg("Reconnecting…"));
     case "listening":
-      if (options?.micMuted && options?.speakerMuted) return "Mic & speaker muted";
-      if (options?.micMuted) return "Mic muted";
-      return "Listening";
+      if (options?.micMuted && options?.speakerMuted) return m(msg("Mic & speaker muted"));
+      if (options?.micMuted) return m(msg("Mic muted"));
+      return m(msg("Listening"));
     case "speaking":
-      if (options?.speakerMuted) return "Speaking · Muted";
-      return "Speaking";
+      if (options?.speakerMuted) return m(msg("Speaking · Muted"));
+      return m(msg("Speaking"));
     case "error":
-      return "Connection issue";
+      return m(msg("Connection issue"));
   }
 }
 
@@ -75,19 +78,19 @@ export function superbotTalkPresentation(
 ): SuperbotTalkPresentation {
   const active = state.phase !== "stopped" && state.phase !== "error";
   const status = {
-    stopped: "Stopped",
-    connecting: "Connecting…",
-    listening: "Listening",
-    speaking: "Speaking",
-    reconnecting: "Reconnecting…",
-    error: `Error: ${state.error ?? "voice stopped"}`,
+    stopped: m(msg("Stopped")),
+    connecting: m(msg("Connecting…")),
+    listening: m(msg("Listening")),
+    speaking: m(msg("Speaking")),
+    reconnecting: m(msg("Reconnecting…")),
+    error: m(msg`Error: ${{ error: state.error ?? m(msg("voice stopped")) }}`),
   }[state.phase];
   return {
     status,
-    actionLabel: active ? "Stop" : "Talk",
+    actionLabel: active ? m(msg("Stop")) : m(msg("Talk")),
     accessibilityLabel: active
-      ? `Stop talking to ${target}. ${status}`
-      : `Talk to ${target}. ${status}`,
+      ? m(msg`Stop talking to ${{ target }}. ${{ status }}`)
+      : m(msg`Talk to ${{ target }}. ${{ status }}`),
   };
 }
 
@@ -109,15 +112,15 @@ export interface SuperbotTalkAvailabilityInput {
 /** Why Talk is off for the selected chat, or null when it can start. Most actionable first. */
 export function superbotTalkBlock(input: SuperbotTalkAvailabilityInput): string | null {
   if (!input.canOperate || !input.canRead)
-    return "This device can't start voice turns on that environment.";
-  if (!input.connected) return "The environment is not connected.";
+    return m(msg("This device can't start voice turns on that environment."));
+  if (!input.connected) return m(msg("The environment is not connected."));
   if (!input.serverRealtime || !input.serverLiveKit)
-    return "This environment doesn't offer hosted LiveKit voice.";
+    return m(msg("This environment doesn't offer hosted LiveKit voice."));
   if (input.hasDedicatedThread === false)
-    return "No dedicated Kilne conversation is configured on this environment.";
-  if (!input.modelAvailable) return "This chat's model isn't available on its environment.";
-  if (!input.nativeLiveKit) return "Install the newer Kilne build to use Talk.";
+    return m(msg("No dedicated Kilne conversation is configured on this environment."));
+  if (!input.modelAvailable) return m(msg("This chat's model isn't available on its environment."));
+  if (!input.nativeLiveKit) return m(msg("Install the newer Kilne build to use Talk."));
   if (!input.liveVerified && !input.devLiveTalkOverride)
-    return "Talk stays off until it's verified on a real iPhone build and voice route.";
+    return m(msg("Talk stays off until it's verified on a real iPhone build and voice route."));
   return null;
 }

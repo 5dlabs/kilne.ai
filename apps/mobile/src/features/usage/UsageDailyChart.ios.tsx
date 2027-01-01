@@ -1,4 +1,5 @@
 import type { ChartDataPoint } from "@expo/ui/swift-ui";
+import { T } from "gt-react-native";
 import { View } from "react-native";
 
 import type { DailyTotals } from "@t3tools/shared/usageMerge";
@@ -26,7 +27,7 @@ export function UsageDailyChart({ days, daily, metric, height }: UsageDailyChart
         className="items-center justify-center rounded-xl bg-subtle px-4"
       >
         <AppText className="text-xs text-foreground-muted">
-          Native usage chart requires the Kilne iOS build.
+          <T>Native usage chart requires the Kilne iOS build.</T>
         </AppText>
       </View>
     );
@@ -44,7 +45,8 @@ export function UsageDailyChart({ days, daily, metric, height }: UsageDailyChart
   const { frame } = swiftUI.modifiers;
 
   return (
-    <Host style={{ height, width: "100%" }}>
+    // SwiftUI would push the fixed-height chart down by any safe area the host overlaps (the header).
+    <Host ignoreSafeArea="all" style={{ height, width: "100%" }}>
       <Chart
         type="bar"
         data={data}

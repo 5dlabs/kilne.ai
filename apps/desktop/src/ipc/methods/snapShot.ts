@@ -6,19 +6,22 @@ import {
   DesktopSnapShotShortcutAvailability,
   DesktopSnapShotState,
   DesktopSnapShotSetupAction,
-  SnapShotShortcut,
   DesktopCaptureConfigRequest,
   DesktopCaptureConfigPreview,
   DesktopCaptureConfigApplied,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
+import { SnapShotShortcut } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-i18n";
 import type * as Electron from "electron";
 
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as DesktopSnapShot from "../../snapShot/DesktopSnapShot.ts";
+import * as DesktopWindow from "../../window/DesktopWindow.ts";
+import { m } from "../../i18n/messages.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 
@@ -58,7 +61,7 @@ function snapShotScreenFrame(
   };
 }
 
-export function snapShotRelativeFrame(
+function snapShotRelativeFrame(
   frame: DesktopSnapShotAnimationDestination["viewportFrame"],
   bounds: Electron.Rectangle,
   zoom: number,
@@ -118,7 +121,7 @@ export const previewSnapShotConfig = DesktopIpc.makeIpcMethod({
         defaultPath: Option.fromUndefinedOr(state.shortcutConfigPath),
         filters: [
           {
-            name: "Desktop config",
+            name: m(msg("Desktop config")),
             extensions: state.linuxBackend === "niri" ? ["kdl"] : ["conf", "lua"],
           },
         ],
@@ -187,8 +190,15 @@ export const setSnapShotAnimationDestination = DesktopIpc.makeIpcMethod({
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.snapShot.setAnimationDestination")(
     function* (destination, event) {
-      const window = yield* ensureTrustedSnapShotSender(event);
+      const main = yield* ensureTrustedSnapShotSender(event);
+      const window =
+        destination.popoutName === undefined
+          ? main
+          : Option.getOrUndefined(
+              yield* (yield* DesktopWindow.DesktopWindow).threadPopout(destination.popoutName),
+            );
       if (
+        window === undefined ||
         destination.viewportFrame.width <= 0 ||
         destination.viewportFrame.height <= 0 ||
         destination.borderWidth < 0 ||

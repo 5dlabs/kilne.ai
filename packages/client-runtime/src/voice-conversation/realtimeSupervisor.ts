@@ -1,4 +1,5 @@
-// @effect-diagnostics globalTimers:off globalDate:off globalRandom:off - the reconnect supervisor owns one imperative backoff timer around imperative WebSocket sessions.
+// oxlint-disable effecttsgo/global-timers -- the reconnect supervisor owns one imperative backoff timer around imperative WebSocket sessions.
+import { mSource, msg } from "gt-i18n";
 import type {
   GeminiLiveVoiceSetting,
   ModelSelection,
@@ -184,7 +185,7 @@ export function openSupervisedRealtimeVoiceConversation(
           if (hard !== null) return giveUp(hard);
           scheduleReconnect({
             cause: "control-error",
-            message: "Couldn't authorize a voice connection to this environment.",
+            message: mSource(msg("Couldn't authorize a voice connection to this environment.")),
             wasLive: false,
           });
         },

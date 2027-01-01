@@ -1,4 +1,5 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { T, useGT, Var } from "gt-react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useVoiceConversation } from "../../speech/voiceConversation";
@@ -14,6 +15,7 @@ export function VoiceLiveTranscript(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId | null;
 }) {
+  const gt = useGT();
   const conversation = useVoiceConversation();
   const surfaceState = useSuperbotSurface();
   const voiceThreadId = useEnvironmentSettings(
@@ -47,21 +49,27 @@ export function VoiceLiveTranscript(props: {
     <div
       role="status"
       aria-live="off"
-      aria-label="Live voice transcript"
+      aria-label={gt`Live voice transcript`}
       className="mb-1.5 flex flex-col gap-1 rounded-md border border-dashed px-3 py-1.5 text-sm"
     >
       {speaking ? (
         <p className="min-w-0 text-secondary-label italic">
           <span className="mr-2 text-xs not-italic text-muted-foreground">
-            {conversation.realtimeTarget ? "Assistant" : "Speaking"}
+            {conversation.realtimeTarget ? (
+              <T>Assistant</T>
+            ) : (
+              <T context="voice conversation live speaking state">Speaking</T>
+            )}
           </span>
           {` ${speaking.text}`}
         </p>
       ) : null}
       {hearing ? (
         <p className="min-w-0 text-secondary-label italic">
-          <span className="mr-2 text-xs not-italic text-muted-foreground">You</span>
-          {` ${conversation.heard}…`}
+          <span className="mr-2 text-xs not-italic text-muted-foreground">
+            <T>You</T>
+          </span>
+          <Var>{` ${conversation.heard}…`}</Var>
         </p>
       ) : null}
     </div>

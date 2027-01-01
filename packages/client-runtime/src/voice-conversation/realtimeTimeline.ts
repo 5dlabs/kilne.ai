@@ -1,4 +1,4 @@
-// @effect-diagnostics globalConsole:off globalDate:off globalRandom:off - realtime voice diagnostics emit structured timeline events with a runtime-safe attempt id fallback.
+// oxlint-disable effecttsgo/global-console, effecttsgo/global-date, effecttsgo/global-random -- realtime voice diagnostics emit structured timeline events with a runtime-safe attempt id fallback.
 
 export type RealtimeVoiceEndingCause =
   | "startup-error"

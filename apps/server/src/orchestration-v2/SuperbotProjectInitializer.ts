@@ -1,12 +1,11 @@
-import {
-  CommandId,
-  ThreadId,
-  type ApplicationProjectCreatedEvent,
-  type ApplicationStoredEvent,
-  type ModelSelection,
-  type ProjectId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { CommandId, ThreadId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ApplicationProjectCreatedEvent,
+  ApplicationStoredEvent,
+} from "@t3tools/contracts/applicationEvent";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -87,14 +86,30 @@ export class SuperbotProjectInitializer extends Context.Service<
   }
 >()("t3/orchestration-v2/SuperbotProjectInitializer") {}
 
-const make = Effect.gen(function* () {
-  const engine = yield* Orchestrator.OrchestratorV2;
-  const eventStore = yield* OrchestrationEventStore.OrchestrationEventStore;
-  const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const settings = yield* ServerSettings.ServerSettingsService;
-  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
-  const sql = yield* SqlClient.SqlClient;
-
+export function makeProjectCreatedHandler({
+  dispatch,
+  getThread,
+  settings,
+  getProviders,
+}: {
+  readonly dispatch: (
+    command: Extract<OrchestrationV2ServerCommand, { type: "thread.create" }>,
+  ) => Effect.Effect<
+    unknown,
+    Effect.Error<ReturnType<Orchestrator.OrchestratorV2Shape["dispatch"]>>
+  >;
+  readonly getThread: (
+    id: ThreadId,
+  ) => Effect.Effect<
+    { readonly deletedAt: DateTime.Utc | null; readonly archivedAt: DateTime.Utc | null } | null,
+    Effect.Error<ReturnType<ProjectionStore.ProjectionStoreV2["Service"]["getThread"]>>
+  >;
+  readonly settings: Pick<
+    ServerSettings.ServerSettingsService["Service"],
+    "getSettings" | "updateSettings"
+  >;
+  readonly getProviders: ProviderRegistry.ProviderRegistry["Service"]["getProviders"];
+}) {
   const ensureForProject = Effect.fn("SuperbotProjectInitializer.ensureForProject")(
     function* (input: {
       readonly projectId: ProjectId;
@@ -104,9 +119,7 @@ const make = Effect.gen(function* () {
       const current = yield* settings.getSettings;
       const existingId = current.superbotThreadIdsByProject[input.projectId] ?? null;
       if (existingId !== null) {
-        const existingThread = yield* projections
-          .getThread(existingId)
-          .pipe(Effect.orElseSucceed(() => null));
+        const existingThread = yield* getThread(existingId).pipe(Effect.orElseSucceed(() => null));
         if (
           existingThread !== null &&
           existingThread.deletedAt === null &&
@@ -116,7 +129,7 @@ const make = Effect.gen(function* () {
         }
       }
 
-      const providers = yield* providerRegistry.getProviders.pipe(Effect.orElseSucceed(() => []));
+      const providers = yield* getProviders.pipe(Effect.orElseSucceed(() => []));
       const modelSelection =
         preferredSuperbotModelSelection(providers) ??
         input.defaultModelSelection ??
@@ -133,7 +146,7 @@ const make = Effect.gen(function* () {
 
       const threadId = projectSuperbotThreadId(input.projectId);
       const commandId = CommandId.make(`superbot:project-init:${input.projectId}`);
-      yield* engine.dispatch({
+      yield* dispatch({
         type: "thread.create",
         commandId,
         threadId,
@@ -172,6 +185,24 @@ const make = Effect.gen(function* () {
         ),
       ),
   );
+
+  return handle;
+}
+
+const make = Effect.gen(function* () {
+  const engine = yield* Orchestrator.OrchestratorV2;
+  const eventStore = yield* OrchestrationEventStore.OrchestrationEventStore;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+  const sql = yield* SqlClient.SqlClient;
+
+  const handle = makeProjectCreatedHandler({
+    dispatch: engine.dispatch,
+    getThread: projections.getThread,
+    settings,
+    getProviders: providerRegistry.getProviders,
+  });
 
   const saveCursor = Effect.fn("SuperbotProjectInitializer.saveCursor")(function* (
     sequence: number,

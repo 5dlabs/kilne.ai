@@ -1,3 +1,6 @@
+import { msg } from "gt-react-native";
+
+import { m } from "../../i18n/messages";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { buildSuperbotTurnPayload } from "@t3tools/shared/superbotTaskPicker";
 import type { EnvironmentId, ModelSelection, ThreadId } from "@t3tools/contracts";
@@ -93,7 +96,7 @@ export async function sendSuperbotDraft(input: {
               projectName: null,
               title: validWatched.title,
               updatedAt: "",
-              progress: { status: "idle", label: "Idle", tone: "idle" },
+              progress: { status: "idle", label: m(msg("Idle")), tone: "idle" },
             },
           }
         : { kind: "none" },

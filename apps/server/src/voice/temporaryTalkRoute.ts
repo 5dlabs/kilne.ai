@@ -1,19 +1,14 @@
-/* oxlint-disable t3code/namespace-node-imports, t3code/no-global-process-runtime -- pre-existing dev-only temporary ingress on main */
-/** @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off globalFetch:off */
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-timers, effecttsgo/global-fetch -- Manages Node HTTP/WebSocket proxy sockets, connector child process, and expiry timers outside Effect.
 // Node owns the actual socket and child handles so expiry can close them even without an active
 // request fiber. The public-side probe never carries credentials.
 // Dev-only temporary ingress. The normal server still authenticates pairing, sessions and Talk.
-import { spawn } from "node:child_process";
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeDnsPromises from "node:dns/promises";
-import {
-  createServer,
-  request as forward,
-  type IncomingMessage,
-  type ServerResponse,
-} from "node:http";
+import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
-import type { Duplex } from "node:stream";
+import type * as NodeStream from "node:stream";
 
 const QUICK_HOST = /^[a-z0-9-]+\.trycloudflare\.com$/;
 const TALK = "/ws/voice-realtime";
@@ -69,7 +64,7 @@ const RESPONSE_HEADERS = [
   "dpop-nonce",
   "retry-after",
 ];
-const digested = (value: string) => createHash("sha256").update(value).digest("hex");
+const digested = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("hex");
 
 export interface TemporaryTalkIngress {
   readonly version: 1;
@@ -115,7 +110,7 @@ export function temporaryTalkAcceptsBootstrap(
       record.grant_type === "urn:ietf:params:oauth:grant-type:token-exchange" &&
       record.subject_token_type === "urn:t3:params:oauth:token-type:environment-bootstrap" &&
       typeof record.subject_token === "string" &&
-      timingSafeEqual(
+      NodeCrypto.timingSafeEqual(
         Buffer.from(digested(record.subject_token), "hex"),
         Buffer.from(credentialDigest, "hex"),
       )
@@ -125,7 +120,7 @@ export function temporaryTalkAcceptsBootstrap(
   }
 }
 
-function reject(res: ServerResponse, status = 404) {
+function reject(res: NodeHttp.ServerResponse, status = 404) {
   res.writeHead(status, { "cache-control": "no-store", connection: "close" });
   res.end();
 }
@@ -334,6 +329,7 @@ export function makeTemporaryTalkRoutes(now = () => Date.now()) {
       readonly durationMinutes: 15 | 30 | 60 | 120 | 240;
       readonly ownerSessionId: string;
       readonly signal: AbortSignal;
+      readonly platform?: NodeJS.Platform;
       readonly verifyOrigin?: (
         origin: string,
         path: string,
@@ -346,15 +342,15 @@ export function makeTemporaryTalkRoutes(now = () => Date.now()) {
         throw new Error("The local Talk route is unavailable.");
       }
 
-      const id = randomUUID();
+      const id = NodeCrypto.randomUUID();
       const expiresAt = now() + input.durationMinutes * 60_000;
-      const probeNonce = randomBytes(32).toString("hex");
-      const probePath = `/.well-known/t3/talk-route/${randomUUID()}`;
-      const attestation = randomBytes(32).toString("hex");
-      const sockets = new Set<Duplex>();
+      const probeNonce = NodeCrypto.randomBytes(32).toString("hex");
+      const probePath = `/.well-known/t3/talk-route/${NodeCrypto.randomUUID()}`;
+      const attestation = NodeCrypto.randomBytes(32).toString("hex");
+      const sockets = new Set<NodeStream.Duplex>();
       const probeController = new AbortController();
       let host: string | undefined;
-      let connector: ReturnType<typeof spawn> | undefined;
+      let connector: ReturnType<typeof NodeChildProcess.spawn> | undefined;
       let expiryTimer: ReturnType<typeof setTimeout> | undefined;
       let killTimer: ReturnType<typeof setTimeout> | undefined;
       let rejectStartup: ((error: Error) => void) | undefined;
@@ -380,9 +376,9 @@ export function makeTemporaryTalkRoutes(now = () => Date.now()) {
         }
       };
       const candidate: Route = { id, ownerSessionId: input.ownerSessionId, expiresAt, close };
-      const acceptsHost = (req: IncomingMessage) =>
+      const acceptsHost = (req: NodeHttp.IncomingMessage) =>
         isLive(candidate) && !closed && host !== undefined && req.headers.host === host;
-      const requestHeaders = (req: IncomingMessage, path: string) => {
+      const requestHeaders = (req: NodeHttp.IncomingMessage, path: string) => {
         const headers: Record<string, string> = {
           host: host!,
           "x-forwarded-host": host!,
@@ -396,7 +392,7 @@ export function makeTemporaryTalkRoutes(now = () => Date.now()) {
           headers[ATTESTATION_HEADER] = attestation;
         return headers;
       };
-      const server = createServer(
+      const server = NodeHttp.createServer(
         { requestTimeout: 12_000, headersTimeout: 8_000, maxHeaderSize: 16_384 },
         (req, res) => {
           const path = req.url ?? "";
@@ -449,7 +445,7 @@ export function makeTemporaryTalkRoutes(now = () => Date.now()) {
             }
             const headers = requestHeaders(req, path);
             if (req.method === "POST") headers["content-length"] = String(body.byteLength);
-            const upstream = forward(
+            const upstream = NodeHttp.request(
               {
                 host: "127.0.0.1",
                 port: input.upstreamPort,
@@ -477,7 +473,7 @@ export function makeTemporaryTalkRoutes(now = () => Date.now()) {
         },
       );
       server.maxConnections = 20;
-      const track = (socket: Duplex) => {
+      const track = (socket: NodeStream.Duplex) => {
         sockets.add(socket);
         socket.once("close", () => sockets.delete(socket));
       };
@@ -505,7 +501,7 @@ export function makeTemporaryTalkRoutes(now = () => Date.now()) {
             : names.some((name) => !RPC_QUERY.has(name)))
         )
           return rejectUpgrade();
-        const upstream = forward({
+        const upstream = NodeHttp.request({
           host: "127.0.0.1",
           port: input.upstreamPort,
           path,
@@ -563,8 +559,9 @@ export function makeTemporaryTalkRoutes(now = () => Date.now()) {
             const address = server.address();
             if (closed || !address || typeof address === "string") return close();
             // A private, empty config avoids importing an operator's unrelated persistent tunnel.
-            const devNull = process.platform === "win32" ? "NUL" : "/dev/null";
-            connector = spawn(
+            const platform = input.platform ?? HostProcess.Platform.defaultValue();
+            const devNull = platform === "win32" ? "NUL" : "/dev/null";
+            connector = NodeChildProcess.spawn(
               input.executable,
               [
                 "tunnel",

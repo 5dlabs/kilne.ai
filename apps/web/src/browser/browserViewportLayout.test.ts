@@ -2,16 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   resizeBrowserViewportFromRail,
-  resolveFittedBrowserViewport,
+  resolveHiddenBrowserViewportFitScale,
+  resolveResponsiveBrowserViewportSize,
 } from "./browserViewportLayout";
 
 describe("resolveBrowserViewportLayout", () => {
-  it("preserves the last logical viewport when fitting a fill-mode surface", () => {
-    expect(
-      resolveFittedBrowserViewport({ _tag: "fill" }, { width: 320, height: 200, scale: 0.25 }),
-    ).toEqual({ _tag: "freeform", width: 1280, height: 800 });
-  });
-
   it("keeps the grabbed rail under the pointer across centered layout boundaries", () => {
     const available = { width: 1120, height: 818 };
     expect(
@@ -41,5 +36,22 @@ describe("resolveBrowserViewportLayout", () => {
         "east",
       ),
     ).toEqual({ width: 460, height: 409 });
+  });
+
+  it.each([
+    { hidden: { width: 1440, height: 900 }, window: { width: 1840, height: 1016 }, scale: 1 },
+    { hidden: { width: 3440, height: 1440 }, window: { width: 1720, height: 1016 }, scale: 0.5 },
+  ])(
+    "fits a $hidden.width x $hidden.height hidden guest in a $window.width x $window.height window",
+    ({ hidden, window, scale }) => {
+      expect(resolveHiddenBrowserViewportFitScale(hidden, window)).toBe(scale);
+    },
+  );
+
+  it.each([
+    ["dimension", { width: 1920, height: 1080 }, { width: 3840, height: 2086 }],
+    ["area", { width: 1280, height: 800 }, { width: 3727, height: 2225 }],
+  ])("keeps the panel's shape at the %s limit when zoomed out", (_limit, container, expected) => {
+    expect(resolveResponsiveBrowserViewportSize(container, 0.25)).toEqual(expected);
   });
 });

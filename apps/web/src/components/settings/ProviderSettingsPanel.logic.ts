@@ -1,28 +1,28 @@
-import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
-import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
-  type ProjectId,
-  type ProjectSettingsOverrides,
-  type ProviderInstanceConfig,
-  type ProviderInstanceId,
-  type ServerProvider,
-  sessionGrantsScope,
-  type ServerSettings,
-  type SessionGrantInput,
-} from "@t3tools/contracts";
-import { readCodexSetupMode } from "./CodexSetupSection.logic";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { readCodexSetupMode } from "@t3tools/client-runtime/provider-instance-settings";
 
 export interface ProviderEnvironmentOptionLike {
   readonly environmentId: EnvironmentId;
   readonly label: string;
+  readonly pinned?: boolean;
 }
 
-export function isProviderSettingsEnvironmentAvailable(input: {
-  readonly connectionPhase: EnvironmentConnectionPhase;
-  readonly hasServerConfig: boolean;
-}): boolean {
-  return input.connectionPhase === "connected" && input.hasServerConfig;
+function compareProviderEnvironmentBaseOrder(
+  left: ProviderEnvironmentOptionLike,
+  right: ProviderEnvironmentOptionLike,
+  primaryEnvironmentId: EnvironmentId | null,
+): number {
+  const leftIsPrimary = left.environmentId === primaryEnvironmentId;
+  const rightIsPrimary = right.environmentId === primaryEnvironmentId;
+  if (leftIsPrimary !== rightIsPrimary) {
+    return leftIsPrimary ? -1 : 1;
+  }
+  return (
+    left.label.localeCompare(right.label) ||
+    String(left.environmentId).localeCompare(String(right.environmentId))
+  );
 }
 
 export function buildProviderEnvironmentOptions<T extends ProviderEnvironmentOptionLike>(
@@ -34,15 +34,12 @@ export function buildProviderEnvironmentOptions<T extends ProviderEnvironmentOpt
   return environments
     .filter((environment) => !allowed || allowed.has(environment.environmentId))
     .toSorted((left, right) => {
-      const leftIsPrimary = left.environmentId === primaryEnvironmentId;
-      const rightIsPrimary = right.environmentId === primaryEnvironmentId;
-      if (leftIsPrimary !== rightIsPrimary) {
-        return leftIsPrimary ? -1 : 1;
+      const leftPinned = left.pinned === true;
+      const rightPinned = right.pinned === true;
+      if (leftPinned !== rightPinned) {
+        return leftPinned ? -1 : 1;
       }
-      return (
-        left.label.localeCompare(right.label) ||
-        String(left.environmentId).localeCompare(String(right.environmentId))
-      );
+      return compareProviderEnvironmentBaseOrder(left, right, primaryEnvironmentId);
     });
 }
 
@@ -63,75 +60,11 @@ export function resolveSelectedProviderEnvironmentId(
   ) {
     return primaryEnvironmentId;
   }
-  return environments[0]?.environmentId ?? null;
-}
-
-export type ProviderEnvironmentAccess =
-  | { readonly kind: "editable" }
-  | { readonly kind: "loading"; readonly reason: "config" | "permissions" }
-  | { readonly kind: "read-only" }
-  | { readonly kind: "unavailable" }
-  | { readonly kind: "error" };
-
-export type ProviderOperateAccess = "granted" | "denied" | "pending";
-
-export function resolveRemoteOperateAccess(input: {
-  readonly session: SessionGrantInput | null;
-  readonly isPending: boolean;
-  readonly hasError: boolean;
-}): ProviderOperateAccess {
-  if (input.hasError) return "denied";
-  if (input.session === null) return input.isPending ? "pending" : "denied";
-  return sessionGrantsScope(input.session, AuthProvidersManageScope) ? "granted" : "denied";
-}
-
-/** Send providerInstances even when empty; omission preserves the stored map for older clients. */
-
-export function buildProviderInstanceOverridePatch(
-  settings: Pick<ServerSettings, "projectSettingsOverrides">,
-  projectIds: readonly ProjectId[],
-  instanceId: ProviderInstanceId,
-  value: boolean | undefined,
-): Record<ProjectId, ProjectSettingsOverrides | null> {
-  const patch: Record<ProjectId, ProjectSettingsOverrides | null> = {};
-  for (const projectId of projectIds) {
-    const current = settings.projectSettingsOverrides[projectId];
-    const instances = { ...current?.providerInstances };
-    const instance = { ...instances[instanceId] };
-    if (value === undefined) delete instance.enabled;
-    else instance.enabled = value;
-    if (Object.keys(instance).length > 0) instances[instanceId] = instance;
-    else delete instances[instanceId];
-
-    const { providerInstances: _omit, ...rest } = current ?? {};
-    const nextEntry: ProjectSettingsOverrides = { ...rest, providerInstances: instances };
-    patch[projectId] =
-      Object.keys(rest).length === 0 && Object.keys(instances).length === 0 ? null : nextEntry;
-  }
-  return patch;
-}
-
-export function classifyProviderEnvironmentAccess(input: {
-  readonly connectionPhase: EnvironmentConnectionPhase;
-  readonly hasServerConfig: boolean;
-  readonly operateAccess: ProviderOperateAccess;
-}): ProviderEnvironmentAccess {
-  if (input.connectionPhase === "error") {
-    return { kind: "error" };
-  }
-  if (input.connectionPhase !== "connected") {
-    return { kind: "unavailable" };
-  }
-  if (!input.hasServerConfig) {
-    return { kind: "loading", reason: "config" };
-  }
-  if (input.operateAccess === "pending") {
-    return { kind: "loading", reason: "permissions" };
-  }
-  if (input.operateAccess === "denied") {
-    return { kind: "read-only" };
-  }
-  return { kind: "editable" };
+  return (
+    environments.toSorted((left, right) =>
+      compareProviderEnvironmentBaseOrder(left, right, primaryEnvironmentId),
+    )[0]?.environmentId ?? null
+  );
 }
 
 function readConfiguredBinaryPath(config: unknown): string {

@@ -214,7 +214,7 @@ export function bindNamedTalkThreadWork(
           ).catch(() => undefined);
         }
         const turnDeadline = new AbortController();
-        // @effect-diagnostics-next-line globalTimers:off -- Plain async turn deadline AbortController.
+        // oxlint-disable-next-line effecttsgo/global-timers -- Plain async turn deadline AbortController.
         const turnTimer = setTimeout(() => turnDeadline.abort(), turnTimeoutMs);
         const waitSignal = AbortSignal.any([signal, turnDeadline.signal]);
         try {

@@ -1,8 +1,10 @@
 // Adapted from opencode (MIT). Copyright (c) 2025 opencode. See LICENSE.opencode.
 import type { BundledFontProvider } from "@betteroffice/docx/layout";
 import {
+  configureFontCdn,
   loadBundledFontBytes,
   resolveBundledFamilyFace,
+  resolveGlyphFallbackFace,
   resolveLastResortFace,
   resolveMetricCompatFace,
   resolveScriptFallbackFace,
@@ -11,6 +13,7 @@ import {
 
 // Every face loads from the app's own files, so no font request leaves the machine. The engines draw only with the
 // faces they are handed, never the system's, so CJK text needs the `@betteroffice/fonts-cjk` faces to show at all.
+configureFontCdn({ baseUrl: false });
 
 /** The faces Word substitutes for a document's fonts: metric-compatible ones first, then Word's own fallbacks. */
 export function wordFonts(): BundledFontProvider {
@@ -19,8 +22,10 @@ export function wordFonts(): BundledFontProvider {
   return {
     resolve: (family, bold, italic) => loader(resolveMetricCompatFace(family, bold, italic)),
     resolveFamily: (family, bold, italic) => loader(resolveBundledFamilyFace(family, bold, italic)),
-    resolveScriptFallback: (script, bold, italic) =>
-      loader(resolveScriptFallbackFace(script, bold, italic)),
+    resolveScriptFallback: (script, bold, italic, family) =>
+      loader(resolveScriptFallbackFace(script, bold, italic, family)),
+    resolveGlyphFallback: (family, bold, italic) =>
+      loader(resolveGlyphFallbackFace(family, bold, italic, "word")),
     resolveLastResort: (family, bold, italic) => () =>
       loadFace(resolveLastResortFace(family, bold, italic, "word")),
   };

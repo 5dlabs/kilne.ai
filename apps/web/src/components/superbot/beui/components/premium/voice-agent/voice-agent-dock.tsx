@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useId } from "react";
 import { HIDDEN_SCROLLBAR_CLASS } from "../../../../useFollowLatestScroll";
 import { cn } from "../../../lib/utils";
@@ -13,7 +14,7 @@ import {
 
 /** beUI Pro Voice Dock using Halo Orb inside the T3 workspace. */
 export function VoiceAgentDock({
-  title = "Kilne",
+  title: requestedTitle,
   subtitle,
   transport,
   status,
@@ -35,8 +36,11 @@ export function VoiceAgentDock({
   primaryActionRef,
   className,
 }: VoiceAgentProps) {
+  const gt = useGT();
+  const title = requestedTitle ?? gt`Kilne`;
   const titleId = useId();
-  const message = status === "error" ? error || "Connection failed. Please try again." : transcript;
+  const message =
+    status === "error" ? error || gt`Connection failed. Please try again.` : transcript;
 
   return (
     <section

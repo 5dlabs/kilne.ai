@@ -1,391 +1,11 @@
-import type { ReactNode } from "react";
-import { act, createRef, useLayoutEffect, useRef } from "react";
+import { composerInputs, connectComposerEnvironment } from "./ThreadComposer.testkit";
+
+import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-const { Children, keyboardDismiss, navigate, voiceStart, voiceCancel, voiceStop } = vi.hoisted(
-  () => {
-    (globalThis as { __DEV__?: boolean }).__DEV__ = false;
-    return {
-      Children: ({ children }: { children?: ReactNode }) => <>{children}</>,
-      keyboardDismiss: vi.fn(),
-      navigate: vi.fn(),
-      voiceStart: vi.fn(),
-      voiceCancel: vi.fn(),
-      voiceStop: vi.fn(),
-    };
-  },
-);
+const { voiceStart, keyboardDismiss } = composerInputs;
 
-vi.mock("expo", () => ({}));
-vi.mock("expo-crypto", () => ({
-  randomUUID: () => "uuid-1",
-  getRandomBytes: (size: number) => new Uint8Array(size),
-  digest: vi.fn(async () => new ArrayBuffer(32)),
-  CryptoDigestAlgorithm: { SHA256: "SHA-256" },
-}));
-vi.mock("expo-constants", () => ({ default: { expoConfig: {} } }));
-vi.mock("expo-modules-core", () => ({
-  requireOptionalNativeModule: () => null,
-  requireNativeModule: () => ({}),
-  EventEmitter: vi.fn(),
-}));
-vi.mock("../../state/composer-attachment-uploads", async () => {
-  const { Atom } = await import("effect/reactivity");
-  return {
-    composerAttachmentUploadBlockReason: () => null,
-    composerAttachmentsStillUploading: () => false,
-    composerAttachmentUploadsAtom: Atom.make({}),
-  };
-});
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(async () => null),
-  setItemAsync: vi.fn(async () => {}),
-  deleteItemAsync: vi.fn(async () => {}),
-}));
-vi.mock("expo-file-system", () => ({
-  File: class {
-    exists = false;
-    text = async () => "";
-    write = async () => undefined;
-    delete = () => undefined;
-  },
-  Directory: class {
-    exists = true;
-    create = () => undefined;
-  },
-  Paths: { cache: "", document: "" },
-}));
-vi.mock("expo-clipboard", () => ({
-  getStringAsync: vi.fn(async () => ""),
-  setStringAsync: vi.fn(async () => {}),
-}));
-vi.mock("expo-haptics", () => ({
-  impactAsync: vi.fn(async () => {}),
-  selectionAsync: vi.fn(async () => {}),
-  ImpactFeedbackStyle: { Light: "light", Medium: "medium" },
-}));
-vi.mock("react-native-svg", () => ({
-  default: ({
-    children,
-    viewBox,
-    testID,
-  }: {
-    children?: ReactNode;
-    viewBox?: string;
-    testID?: string;
-  }) => (
-    <svg data-testid={testID} viewBox={viewBox}>
-      {children}
-    </svg>
-  ),
-  Circle: () => <circle />,
-  Defs: ({ children }: { children?: ReactNode }) => <defs>{children}</defs>,
-  Ellipse: () => <ellipse />,
-  Line: () => <line />,
-  Path: ({ d }: { d?: string }) => <path d={d} />,
-  RadialGradient: ({ children }: { children?: ReactNode }) => (
-    <radialGradient>{children}</radialGradient>
-  ),
-  Rect: () => <rect />,
-  Stop: () => <stop />,
-}));
-vi.mock("uniwind", () => ({
-  withUniwind: <T,>(Component: T) => Component,
-}));
-vi.mock("react-native", () => ({
-  Platform: { OS: "ios", select: (obj: Record<string, unknown>) => obj.ios ?? obj.default },
-  I18nManager: { isRTL: false },
-  Keyboard: { dismiss: keyboardDismiss },
-  KeyboardAvoidingView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  Modal: ({
-    children,
-    visible,
-    onDismiss,
-  }: {
-    children?: ReactNode;
-    visible: boolean;
-    onDismiss?: () => void;
-  }) => {
-    const wasVisible = useRef(false);
-    useLayoutEffect(() => {
-      if (wasVisible.current && !visible) onDismiss?.();
-      wasVisible.current = visible;
-    }, [visible, onDismiss]);
-    return visible ? <div role="dialog">{children}</div> : null;
-  },
-  View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  TextInput: (props: {
-    accessibilityLabel?: string;
-    value?: string;
-    placeholder?: string;
-    editable?: boolean;
-    onChangeText?: (text: string) => void;
-  }) => (
-    <input
-      aria-label={props.accessibilityLabel}
-      disabled={props.editable === false}
-      placeholder={props.placeholder}
-      value={props.value ?? ""}
-      onChange={(event) => props.onChangeText?.(event.target.value)}
-    />
-  ),
-  Pressable: (props: {
-    children?: ReactNode;
-    accessibilityLabel?: string;
-    accessibilityHint?: string;
-    accessibilityState?: { busy?: boolean; disabled?: boolean; selected?: boolean };
-    disabled?: boolean;
-    onPress?: () => void;
-  }) => (
-    <button
-      aria-busy={props.accessibilityState?.busy ? "true" : undefined}
-      aria-description={props.accessibilityHint}
-      aria-label={props.accessibilityLabel}
-      aria-pressed={props.accessibilityState?.selected ? "true" : undefined}
-      disabled={props.disabled}
-      onClick={props.onPress}
-    >
-      {props.children}
-    </button>
-  ),
-  StyleSheet: {
-    create: <T,>(styles: T) => styles,
-    hairlineWidth: 1,
-  },
-}));
-vi.mock("react-native-reanimated", () => {
-  const animBuilder = () => {
-    const api = {
-      delay: () => api,
-      duration: () => api,
-      reduceMotion: () => api,
-    };
-    return api;
-  };
-  return {
-    default: {
-      View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-      createAnimatedComponent: <T,>(Component: T) => Component,
-    },
-    Easing: {
-      cubic: (t: number) => t,
-      linear: (t: number) => t,
-      ease: (t: number) => t,
-      out: (fn: (t: number) => number) => fn,
-      inOut: (fn: (t: number) => number) => fn,
-      bezier: () => (t: number) => t,
-    },
-    FadeIn: animBuilder(),
-    FadeOut: animBuilder(),
-    ReduceMotion: { System: "system" },
-    cancelAnimation: () => undefined,
-    interpolate: (value: number) => value,
-    useAnimatedStyle: () => ({}),
-    useDerivedValue: (fn: () => unknown) => ({ value: fn() }),
-    useReducedMotion: () => false,
-    useSharedValue: <T,>(value: T) => {
-      const shared = {
-        value,
-        set(next: T) {
-          shared.value = next;
-        },
-      };
-      return shared;
-    },
-    withRepeat: <T,>(value: T) => value,
-    withSequence: <T,>(value: T) => value,
-    withTiming: <T,>(value: T) => value,
-  };
-});
-vi.mock("react-native-safe-area-context", () => ({
-  SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-}));
-vi.mock("@react-navigation/native", () => ({
-  useNavigation: () => ({
-    dispatch: navigate,
-    navigate,
-    addListener: () => () => undefined,
-  }),
-  useFocusEffect: () => undefined,
-  StackActions: { push: (name: string, params: unknown) => ({ name, params }) },
-}));
-vi.mock("../layout/workspace/useSystemWorkspaceTabBar", () => ({
-  useSidebarWorkspaceTabs: () => "tabs",
-}));
-vi.mock("../layout/AdaptiveWorkspaceLayout", () => ({
-  useAdaptiveWorkspaceLayout: () => ({ usesSplitView: false, isCompact: true }),
-}));
-vi.mock("../../native/native-layout-metrics", () => ({
-  useDeviceType: () => "phone",
-}));
-vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
-  useAppearancePreferences: () => ({
-    fontScale: 1,
-    themeVariables: { "--color-composer-panel": "#1b1b1e" },
-  }),
-  useAndroidFloatingTabs: () => false,
-}));
-vi.mock("../settings/appearance/useScaledTextRole", () => ({
-  useScaledTextRole: () => ({ fontSize: 16, lineHeight: 22 }),
-}));
-vi.mock("../../lib/useUniwindTheme", () => ({
-  useUniwindTheme: () => ({
-    "--color-foreground": "#f3efe6",
-    "--color-background": "#111113",
-    "--color-border": "#333338",
-  }),
-}));
-vi.mock("../../lib/mobileTheme", () => ({
-  themeColorWithAlpha: (color: string) => color,
-}));
-vi.mock("../../lib/composerImageGallery", () => ({ composerImageGallery: {} }));
-vi.mock("../../lib/filePreviewGallery", () => ({ filePreviewGallery: {} }));
-vi.mock("../../components/ui/FilePreviewModal", () => ({ FilePreviewModal: () => null }));
-vi.mock("../../components/ui/VideoPreviewModal", () => ({ VideoPreviewModal: () => null }));
-vi.mock("../../components/ui/GlassSurface", () => ({ GlassSurface: Children }));
-vi.mock("../../components/ui/Menu", () => ({ Menu: Children }));
-vi.mock("../../components/ui/Button", () => ({
-  Button: ({
-    label,
-    accessibilityLabel,
-    onPress,
-  }: {
-    label: string;
-    accessibilityLabel?: string;
-    onPress?: () => void;
-  }) => (
-    <button aria-label={accessibilityLabel} onClick={onPress}>
-      {label}
-    </button>
-  ),
-}));
-vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
-vi.mock("../../components/ui/AppText", () => ({
-  AppText: ({
-    children,
-    accessibilityLiveRegion,
-    accessibilityRole,
-  }: {
-    children?: ReactNode;
-    accessibilityLiveRegion?: string;
-    accessibilityRole?: string;
-  }) => (
-    <p role={accessibilityRole ?? (accessibilityLiveRegion ? "status" : undefined)}>{children}</p>
-  ),
-}));
-vi.mock("../../components/ui/AppSymbol", () => ({
-  SymbolView: ({ name }: { name: string }) => <span data-icon={name} />,
-}));
-vi.mock("../../components/ui/AppActivityIndicator", () => ({
-  AppActivityIndicator: () => <span data-testid="activity-indicator" />,
-}));
-vi.mock("../../components/ui/useAndroidControlSizing", () => ({
-  useAndroidControlSizing: () => ({ scale: 1 }),
-}));
-vi.mock("../../components/ComposerEditor", () => ({
-  ComposerEditor: () => <textarea aria-label="Composer draft" readOnly />,
-}));
-vi.mock("../../components/ComposerAttachmentStrip", () => ({
-  ComposerAttachmentStrip: () => null,
-  ComposerAttachmentThumbnail: () => null,
-}));
-vi.mock("./ComposerAttachmentButton", () => ({ ComposerAttachmentButton: () => null }));
-vi.mock("../../components/ComposerToolbar", () => ({
-  ComposerActionButton: ({
-    accessibilityLabel,
-    onPress,
-  }: {
-    accessibilityLabel?: string;
-    onPress?: () => void;
-  }) => <button aria-label={accessibilityLabel} onClick={onPress} />,
-  ComposerToolbarRow: Children,
-}));
-vi.mock("../../components/ComposerModelControl", () => ({ ComposerModelControl: () => null }));
-vi.mock("./ComposerCommandPopover", () => ({ ComposerCommandPopover: () => null }));
-vi.mock("./ComposerPopoverAnchor", () => ({ ComposerPopoverAnchor: Children }));
-vi.mock("./ComposerQueuedEdit", () => ({ ComposerQueuedEditAttachments: () => null }));
-vi.mock("./use-composer-command-menu", () => ({
-  useComposerCommandMenu: () => ({
-    open: false,
-    items: [],
-    activeIndex: 0,
-    query: "",
-    onSelect: vi.fn(),
-    onDismiss: vi.fn(),
-  }),
-}));
-vi.mock("./use-thread-settings-sheet-presentation", () => ({
-  useThreadSettingsSheetPresentation: () => ({
-    openSettings: vi.fn(),
-    isOpen: false,
-    dispose: vi.fn(),
-    onStackTransitionsFinished: vi.fn(),
-    onEditorFocusChange: vi.fn(),
-  }),
-}));
-vi.mock("../agent-awareness/remoteRegistration", () => ({
-  armAgentAwarenessLiveActivityForLocalWork: vi.fn(),
-}));
-vi.mock("../keyboard/useSoftKeyboardShowing", () => ({ useSoftKeyboardShowing: () => false }));
-vi.mock("../superbot/SuperbotTaskPickerSection", () => ({ SuperbotTaskPickerSection: () => null }));
-vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: () => null }));
-vi.mock("../../state/threads", () => ({
-  useEnvironmentThread: vi.fn(() => ({
-    status: "live",
-    error: Option.none(),
-    data: Option.none(),
-  })),
-}));
-vi.mock("../../state/server", () => ({ serverEnvironment: {} }));
-vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => 1 }));
-vi.mock("../../state/entities", () => ({
-  useProject: () => null,
-  useVisibleThreadShells: () => [],
-  useServerConfigs: vi.fn(),
-  useThreadShells: vi.fn(),
-  useThreadShell: () => null,
-  useEnvironmentServerConfig: vi.fn(),
-  useProjects: vi.fn(() => []),
-}));
-vi.mock("../../state/environments", () => ({
-  useMentionableEnvironments: () => [],
-  useEnvironments: () => ({
-    presentationById: new Map([
-      ["env-mini", { connection: { phase: "connected", error: null, traceId: null } }],
-    ]),
-  }),
-}));
-vi.mock("../../state/use-composer-attachment-actions", () => ({
-  useComposerAttachmentActions: () => ({
-    onPickDraftMedia: vi.fn(async () => undefined),
-    onPickDraftFiles: vi.fn(async () => undefined),
-  }),
-}));
-vi.mock("../../state/thread-model-selection", () => ({
-  selectThreadModel: vi.fn(),
-}));
-vi.mock("../../state/peerLinks", () => ({ useLinkedEnvironments: () => [] }));
-vi.mock("../../state/session", () => ({
-  useEnvironmentScope: vi.fn(),
-  usePreparedConnection: vi.fn(),
-}));
-vi.mock("../voice-input/useVoiceInputController", () => ({
-  useVoiceInputController: () => ({
-    state: { phase: "idle", error: null, errorAction: null },
-    isAvailable: true,
-    isBusy: false,
-    audioLevels: [],
-    elapsedSeconds: 0,
-    start: voiceStart,
-    stop: voiceStop,
-    cancel: voiceCancel,
-  }),
-}));
-vi.mock("../superbot/SuperbotRouteScreen", () => ({ LIVE_TALK_VERIFIED: true }));
-vi.mock("../superbot/talk/liveKitTalkRoom", () => ({ liveKitTalkAvailable: () => true }));
-vi.mock("../superbot/talk/superbotTalkPorts", () => ({ createSuperbotTalkPorts: vi.fn() }));
 vi.mock("../superbot/talk/voiceModeVendor", () => ({
   hasVoiceModeVendor: () => true,
   VoiceModeComposerVendor: () => null,
@@ -411,18 +31,11 @@ import {
   openRealtimeConversationRecord,
   type RealtimeVoiceSocket,
 } from "@t3tools/client-runtime/voice-conversation";
-import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  EnvironmentId,
-  MessageId,
-  type ModelSelection,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  type ServerConfig,
-  ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ServerConfig } from "@t3tools/contracts/server";
 import * as Option from "effect/Option";
 
 import { RegistryContext } from "@effect/atom-react";
@@ -444,7 +57,7 @@ import { createSuperbotTalkPorts } from "../superbot/talk/superbotTalkPorts";
 import type { SuperbotTalkPorts } from "../superbot/talk/superbotTalkConversation";
 import { ThreadComposer } from "./ThreadComposer";
 
-const ENV = EnvironmentId.make("env-mini");
+const ENV = connectComposerEnvironment("env-mini");
 const PROJECT = ProjectId.make("proj-1");
 const SUPERBOT_THREAD = ThreadId.make("superbot-thread");
 const DRAFT_THREAD = ThreadId.make("draft-thread");
@@ -515,13 +128,14 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     keyboardDismiss.mockClear();
     voiceStart.mockClear();
-    vi.mocked(Dialog.alert).mockClear();
+    using _alert = vi.spyOn(Dialog, "alert");
 
     const serverConfig = {
       environment: { capabilities: { voiceRealtime: true, liveKitVoiceRuntime: true } },
       providers: [
         {
           instanceId: MODEL_SELECTION.instanceId,
+          driver: "codex",
           enabled: true,
           status: "ready",
           models: [{ slug: MODEL_SELECTION.model, name: "GPT 6.2", isDefault: true }],
@@ -616,6 +230,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             serverConfig={serverConfig}
             queueCount={0}
             activeThreadBusy={false}
+            redirectsApproval={false}
             canStopThread={false}
             environmentId={ENV}
             projectCwd="/workspace/app"
@@ -625,8 +240,8 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             onChangeDraftMessage={vi.fn()}
             onPickDraftMedia={vi.fn(async () => undefined)}
             onPickDraftFiles={vi.fn(async () => undefined)}
-            onNativePasteImages={vi.fn(async () => undefined)}
-            onNativePasteText={vi.fn(async () => undefined)}
+            onNativePasteImages={vi.fn(async () => true)}
+            onNativePasteText={vi.fn(async () => true)}
             onRemoveDraftImage={vi.fn()}
             onStopThread={vi.fn()}
             onResumeQueue={null}
@@ -1024,6 +639,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             serverConfig={serverConfig}
             queueCount={0}
             activeThreadBusy={false}
+            redirectsApproval={false}
             canStopThread={false}
             environmentId={ENV}
             projectCwd="/workspace/synth-app"
@@ -1033,8 +649,8 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             onChangeDraftMessage={vi.fn()}
             onPickDraftMedia={vi.fn(async () => undefined)}
             onPickDraftFiles={vi.fn(async () => undefined)}
-            onNativePasteImages={vi.fn(async () => undefined)}
-            onNativePasteText={vi.fn(async () => undefined)}
+            onNativePasteImages={vi.fn(async () => true)}
+            onNativePasteText={vi.fn(async () => true)}
             onRemoveDraftImage={vi.fn()}
             onStopThread={vi.fn()}
             onResumeQueue={null}
@@ -1296,6 +912,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             serverConfig={serverConfig}
             queueCount={0}
             activeThreadBusy={false}
+            redirectsApproval={false}
             canStopThread={false}
             environmentId={ENV}
             projectCwd="/workspace/alpha"
@@ -1305,8 +922,8 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             onChangeDraftMessage={vi.fn()}
             onPickDraftMedia={vi.fn(async () => undefined)}
             onPickDraftFiles={vi.fn(async () => undefined)}
-            onNativePasteImages={vi.fn(async () => undefined)}
-            onNativePasteText={vi.fn(async () => undefined)}
+            onNativePasteImages={vi.fn(async () => true)}
+            onNativePasteText={vi.fn(async () => true)}
             onRemoveDraftImage={vi.fn()}
             onStopThread={vi.fn()}
             onResumeQueue={null}
@@ -1362,6 +979,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
 
   it("resolves per-project superbotThreadIdsByProject on an existing thread when legacy global IDs are unset", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    using _alert = vi.spyOn(Dialog, "alert");
     const EXISTING_THREAD = ThreadId.make("thread-existing-work");
     const SUPERBOT_ALPHA = ThreadId.make("thread-superbot-alpha");
     const talkFixture = createMockTalkPorts(undefined, SUPERBOT_ALPHA);
@@ -1480,6 +1098,7 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             serverConfig={serverConfig}
             queueCount={0}
             activeThreadBusy={false}
+            redirectsApproval={false}
             canStopThread={false}
             environmentId={ENV}
             projectCwd="/workspace/alpha"
@@ -1489,8 +1108,8 @@ describe("ThreadComposer actual iOS New Thread/New Chat app entry", () => {
             onChangeDraftMessage={vi.fn()}
             onPickDraftMedia={vi.fn(async () => undefined)}
             onPickDraftFiles={vi.fn(async () => undefined)}
-            onNativePasteImages={vi.fn(async () => undefined)}
-            onNativePasteText={vi.fn(async () => undefined)}
+            onNativePasteImages={vi.fn(async () => true)}
+            onNativePasteText={vi.fn(async () => true)}
             onRemoveDraftImage={vi.fn()}
             onStopThread={vi.fn()}
             onResumeQueue={null}

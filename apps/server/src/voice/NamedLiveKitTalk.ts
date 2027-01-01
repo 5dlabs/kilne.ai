@@ -1,10 +1,10 @@
 import * as NodeTls from "node:tls";
 import * as NodeNet from "node:net";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Unix socket directory permissions.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Unix socket directory permissions.
 import * as NodeFSP from "node:fs/promises";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Unix socket path.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Unix socket path.
 import * as NodePath from "node:path";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Worker proof and room correlation.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Worker proof and room correlation.
 import * as NodeCrypto from "node:crypto";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -1473,7 +1473,7 @@ export function makeNamedTalkOpener(
     const armIdleTimer = () => {
       disarmIdleTimer();
       if (stopped || !ready || turn || idleTimeoutMs === 0) return;
-      // @effect-diagnostics-next-line globalTimers:off -- Plain async Node net server session idle timer.
+      // oxlint-disable-next-line effecttsgo/global-timers -- Plain async Node net server session idle timer.
       idleTimer = setTimeout(() => {
         idleTimer = undefined;
         if (stopped || turn) return;
@@ -1503,7 +1503,7 @@ export function makeNamedTalkOpener(
     };
     const armMaxLifetimeTimer = () => {
       if (maxLifetimeTimer !== undefined || stopped || maxLifetimeMs === 0) return;
-      // @effect-diagnostics-next-line globalTimers:off -- Plain async Node net server session max-lifetime timer.
+      // oxlint-disable-next-line effecttsgo/global-timers -- Plain async Node net server session max-lifetime timer.
       maxLifetimeTimer = setTimeout(() => {
         maxLifetimeTimer = undefined;
         if (stopped) return;

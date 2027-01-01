@@ -68,29 +68,59 @@ function niriCaptureNode(node: KdlNode, appId: string) {
   );
 }
 
+const HYPRLAND_MODIFIER_ALIASES = new Map([
+  ["mod1", "alt"],
+  ["mod4", "meta"],
+  ["win", "meta"],
+  ["logo", "meta"],
+]);
+
+// Hyprland also accepts `_` between modifiers, but key names such as Super_L contain it.
+function normalizeHyprlandKeys(mods: string, key?: string) {
+  const parts = key === undefined ? mods.trim().split(/[\s+]+/) : [mods, key];
+  const keyToken = (parts.pop() ?? "").trim();
+  const tokens = parts
+    .join(" ")
+    .split(/[\s+_]+/)
+    .filter(Boolean)
+    .map((token) => HYPRLAND_MODIFIER_ALIASES.get(token.toLowerCase()) ?? token);
+  return [...tokens, keyToken].join("+");
+}
+
 function hyprlandBinds(source: string, lua: boolean) {
   const bindings: { start: number; end: number; keys: string; action: string }[] = [];
   let start = 0;
   for (const line of source.split(/(?<=\n)/)) {
     const legacy =
-      !lua &&
-      /^\s*bind[a-z]*\s*=\s*([^,]*),\s*([^,]*),\s*([^,]*),\s*(.*?)\s*(?:#.*)?$/.exec(
-        line.trimEnd(),
-      );
-    const modern =
-      lua &&
-      /^\s*hl\.bind\(\s*(["'])(.*?)\1\s*,\s*hl\.dsp\.global\(\s*(["'])(.*?)\3\s*\)\s*\)\s*;?\s*(?:--.*)?$/.exec(
-        line.trimEnd(),
-      );
-    if (legacy)
+      !lua && /^\s*bind([a-z]*)\s*=\s*([^,]*),\s*([^,]*),\s*(.*?)\s*(?:#.*)?$/.exec(line.trimEnd());
+    const modern = lua && /^\s*hl\.bind\(\s*(["'])(.*?)\1\s*,(.*)$/.exec(line.trimEnd());
+    const global =
+      modern &&
+      /^\s*hl\.dsp\.global\(\s*(["'])(.*?)\1\s*\)\s*\)\s*;?\s*(?:--.*)?$/.exec(modern[3]!);
+    if (legacy) {
+      // The d flag inserts a description field before the dispatcher.
+      const fields = legacy[4]!.split(",");
+      const dispatcher = legacy[1]!.includes("d") ? 1 : 0;
       bindings.push({
         start,
         end: start + line.length,
-        keys: `${legacy[1]!.trim().replace(/\s+/g, "+")}+${legacy[2]!.trim()}`,
-        action: legacy[3]!.trim() === "global" ? legacy[4]!.trim() : "",
+        keys: normalizeHyprlandKeys(legacy[2]!, legacy[3]!),
+        action:
+          fields[dispatcher]?.trim() === "global"
+            ? fields
+                .slice(dispatcher + 1)
+                .join(",")
+                .trim()
+            : "",
       });
+    }
     if (modern)
-      bindings.push({ start, end: start + line.length, keys: modern[2]!, action: modern[4]! });
+      bindings.push({
+        start,
+        end: start + line.length,
+        keys: normalizeHyprlandKeys(modern[2]!),
+        action: global ? global[2]! : "",
+      });
     start += line.length;
   }
   return bindings;
@@ -122,19 +152,35 @@ export function niriConfigConflict(source: string, appId: string, keys: string) 
   );
 }
 
-function removeNodes(source: string, ranges: { start: number; end: number }[]) {
+function removeNodes(source: string, ranges: { start: number; end: number; kept?: string }[]) {
   let result = source;
   for (const range of [...ranges].sort((a, b) => b.start - a.start)) {
     const lineStart = source.lastIndexOf("\n", range.start - 1) + 1;
     const nextLine = source.indexOf("\n", range.end);
     const lineEnd = nextLine < 0 ? source.length : nextLine;
     const wholeLine =
-      !source.slice(lineStart, range.start).trim() && !source.slice(range.end, lineEnd).trim();
+      !range.kept &&
+      !source.slice(lineStart, range.start).trim() &&
+      !source.slice(range.end, lineEnd).trim();
     result =
       result.slice(0, wholeLine ? lineStart : range.start) +
+      (range.kept ?? "") +
       result.slice(wholeLine ? Math.min(lineEnd + 1, source.length) : range.end);
   }
   return result;
+}
+
+// A top-level return must end the chunk, so appending a binding after it would break the config.
+// Block depth, not indentation, decides scope. Long brackets are rejected before this runs.
+function luaTopLevelReturn(source: string) {
+  const code = source.replace(/--[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, " ");
+  let depth = 0;
+  for (const [word] of code.matchAll(/\b(?:function|if|do|repeat|end|until|return)\b/g)) {
+    if (word === "return" && depth === 0) return true;
+    if (word === "end" || word === "until") depth--;
+    else if (word !== "return") depth++;
+  }
+  return false;
 }
 
 export function editCaptureConfig(
@@ -144,7 +190,7 @@ export function editCaptureConfig(
   operation: "install" | "remove",
   requestedKeys?: string,
 ) {
-  if (format === "hyprland-lua" && (/^\s*return\b/m.test(source) || /\[=*\[/.test(source)))
+  if (format === "hyprland-lua" && (/\[=*\[/.test(source) || luaTopLevelReturn(source)))
     throw new Error(
       "This Lua config needs a manual edit. Choose your bindings file or use manual setup in Advanced.",
     );
@@ -163,7 +209,7 @@ export function editCaptureConfig(
   if (operation === "remove") return { after, shortcut: keys };
   const conflict = niri
     ? niriConfigConflict(after, appId, keys)
-    : hyprlandBinds(after, false).some((bind) => sameKeys(bind.keys, keys));
+    : hyprlandBinds(after, format === "hyprland-lua").some((bind) => sameKeys(bind.keys, keys));
   if (conflict) throw new Error(`${keys} is already used in this config. Choose another shortcut.`);
   const newline = source.includes("\r\n") ? "\r\n" : "\n";
   const binding = captureConfigBinding(format, appId, keys);

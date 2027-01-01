@@ -1,20 +1,65 @@
-import { ASSISTANT_CITATION_CONTEXT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 
-import { mathWrapperOf } from "../markdown-clipboard";
+import type { readHtmlRenderSelection } from "@t3tools/shared/htmlRender";
+import { MARKDOWN_CHROME_SELECTOR, mathWrapperOf } from "@t3tools/shared/markdownClipboard";
+import type { MouseEvent } from "react";
 
-export type AssistantTextSelector = {
-  readonly text: string;
-  readonly start: number;
-  readonly end: number;
-  readonly prefix: string;
-  readonly suffix: string;
-};
+export {
+  createAssistantTextSelector,
+  findAssistantCitationText,
+} from "@t3tools/shared/assistantCitations";
+import {
+  createAssistantTextSelector,
+  findAssistantCitationText,
+  splitsSurrogatePair,
+  type AssistantTextSelector,
+} from "@t3tools/shared/assistantCitations";
+export type { AssistantTextSelector } from "@t3tools/shared/assistantCitations";
+
+/** A quote in a sandboxed frame, whose text this page can place but not reach. */
+type FrameQuote = { frame: HTMLIFrameElement; getBoundingClientRect: () => DOMRect };
 
 export type AssistantCitationSourceAnchor = {
   source: HTMLElement;
-  range: Range;
+  range: Range | FrameQuote;
   viewport: HTMLElement;
+  /** Where Cite was clicked, relative to `source`. */
+  clickedAt?: { x: number; y: number };
 };
+
+/** Undefined for the full-screen preview, which is outside the timeline and closes on Cite. */
+export function frameCitationSourceAnchor(
+  frame: HTMLIFrameElement,
+  selection: NonNullable<ReturnType<typeof readHtmlRenderSelection>>,
+): AssistantCitationSourceAnchor | undefined {
+  const source = frame.closest<HTMLElement>("[data-assistant-citation-source]");
+  const viewport = source?.closest<HTMLElement>("[data-assistant-citation-viewport]");
+  if (!source || !viewport) return undefined;
+  const { left, right, top, bottom } = selection;
+  const getBoundingClientRect = () => {
+    const box = frame.getBoundingClientRect();
+    return new DOMRect(box.left + left, box.top + top, (right ?? box.width) - left, bottom - top);
+  };
+  return { source, viewport, range: { frame, getBoundingClientRect } };
+}
+
+/** Keyboard activation reports detail 0. Keep the editor clear of a tapping finger. */
+export function withCiteClick(
+  anchor: AssistantCitationSourceAnchor,
+  event: MouseEvent<HTMLButtonElement>,
+): AssistantCitationSourceAnchor {
+  if (
+    event.detail === 0 ||
+    ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch")
+  ) {
+    return anchor;
+  }
+  const source = anchor.source.getBoundingClientRect();
+  return {
+    ...anchor,
+    clickedAt: { x: event.clientX - source.left, y: event.clientY - source.top },
+  };
+}
 
 export function findAssistantCitationSourceAnchor(
   document: Document,
@@ -35,90 +80,9 @@ export function findAssistantCitationSourceAnchor(
 }
 
 const CONTROL_SELECTOR = "button, input, textarea, select, [role=button], [contenteditable]";
-const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg`;
+const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, ${MARKDOWN_CHROME_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg`;
 const BLOCK_SELECTOR =
   "address, article, aside, blockquote, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, td, th, tr, ul";
-
-function normalizeWhitespace(text: string): string {
-  return text.replace(/\s+/g, " ");
-}
-
-function splitsSurrogatePair(text: string, offset: number): boolean {
-  const before = text.charCodeAt(offset - 1);
-  const after = text.charCodeAt(offset);
-  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
-}
-
-export function createAssistantTextSelector(
-  text: string,
-  rawStart: number,
-  rawEnd: number,
-): AssistantTextSelector | null {
-  const quote = text.slice(rawStart, rawEnd);
-  if (quote.trim().length === 0) return null;
-
-  const normalized = normalizeWhitespace(text);
-  let start = normalizeWhitespace(text.slice(0, rawStart)).length;
-  if (rawStart > 0 && /\s/.test(text[rawStart - 1]!) && /\s/.test(text[rawStart]!)) {
-    start -= 1;
-  }
-  const end = normalizeWhitespace(text.slice(0, rawEnd)).length;
-  let prefixStart = Math.max(0, start - ASSISTANT_CITATION_CONTEXT_LENGTH);
-  let suffixEnd = Math.min(normalized.length, end + ASSISTANT_CITATION_CONTEXT_LENGTH);
-  // A split pair becomes a replacement character when the context enters a URL.
-  if (splitsSurrogatePair(normalized, prefixStart)) prefixStart += 1;
-  if (splitsSurrogatePair(normalized, suffixEnd)) suffixEnd -= 1;
-  return {
-    text: quote,
-    start,
-    end,
-    prefix: normalized.slice(prefixStart, start),
-    suffix: normalized.slice(end, suffixEnd),
-  };
-}
-
-/** Offsets use normalized UTF-16 units. Saved offsets may drift, so they cannot break context ties. */
-export function findAssistantCitationText(
-  text: string,
-  selector: AssistantTextSelector,
-): { start: number; end: number } | null {
-  const normalized = normalizeWhitespace(text);
-  const quote = normalizeWhitespace(selector.text);
-  if (quote.trim().length === 0) return null;
-
-  const prefix = normalizeWhitespace(selector.prefix);
-  const suffix = normalizeWhitespace(selector.suffix);
-  const matchesContext = (start: number, end: number) =>
-    normalized.slice(Math.max(0, start - prefix.length), start) === prefix &&
-    normalized.slice(end, end + suffix.length) === suffix;
-
-  let match =
-    Number.isSafeInteger(selector.start) &&
-    Number.isSafeInteger(selector.end) &&
-    selector.start >= 0 &&
-    selector.end - selector.start === quote.length &&
-    normalized.slice(selector.start, selector.end) === quote &&
-    matchesContext(selector.start, selector.end)
-      ? { start: selector.start, end: selector.end }
-      : null;
-  let onlyQuote: { start: number; end: number } | null = null;
-  let quoteCount = 0;
-
-  for (
-    let start = normalized.indexOf(quote);
-    start !== -1;
-    start = normalized.indexOf(quote, start + 1)
-  ) {
-    const end = start + quote.length;
-    quoteCount += 1;
-    onlyQuote = { start, end };
-    if (!matchesContext(start, end)) continue;
-    if (match !== null && match.start !== start) return null;
-    match = { start, end };
-  }
-
-  return match ?? (quoteCount === 1 ? onlyQuote : null);
-}
 
 /** A text node, or a whole rendered formula standing for its TeX. */
 type TextChunk = { node: Text | Element; start: number; end: number };
@@ -185,6 +149,7 @@ function isUsableRange(root: HTMLElement, range: Range): boolean {
 
 function isUnselectable(text: Text): boolean {
   const element = mathWrapperOf(text.parentElement) ?? text.parentElement;
+  if (element?.closest(MARKDOWN_CHROME_SELECTOR)) return true;
   const view = element?.ownerDocument?.defaultView;
   return !!element && !!view && view.getComputedStyle(element).userSelect === "none";
 }

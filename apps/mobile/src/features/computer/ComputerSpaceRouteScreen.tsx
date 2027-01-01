@@ -1,5 +1,6 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId } from "@t3tools/contracts";
+import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StatusBar, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -69,6 +70,7 @@ function ComputerSpaceScreen({
   readonly returnToSuperbot: boolean;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -130,11 +132,11 @@ function ComputerSpaceScreen({
           {error === null ? <AppActivityIndicator colorClassName="accent-icon" /> : null}
           <Text className="text-center text-sm text-foreground-muted">
             {error === null
-              ? "Connecting to Computer Space…"
-              : "Could not authorize Computer Space on this environment."}
+              ? gt`Connecting to Computer Space…`
+              : gt`Could not authorize Computer Space on this environment.`}
           </Text>
           {error !== null ? (
-            <Button label="Retry" size="compact" tone="secondary" onPress={refresh} />
+            <Button label={gt`Retry`} size="compact" tone="secondary" onPress={refresh} />
           ) : null}
         </View>
       )}
@@ -159,7 +161,7 @@ function ComputerSpaceScreen({
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={returnToSuperbot ? "Back to Superbot" : "Close computer"}
+              accessibilityLabel={returnToSuperbot ? gt`Back to Superbot` : gt`Close computer`}
               onPress={onClose}
               hitSlop={8}
               className="size-7 items-center justify-center rounded-full active:opacity-70"
@@ -189,7 +191,7 @@ function ComputerSpaceScreen({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={
-                  talk.micMuted ? "Unmute Superbot microphone" : "Mute Superbot microphone"
+                  talk.micMuted ? gt`Unmute Superbot microphone` : gt`Mute Superbot microphone`
                 }
                 onPress={() => setMobileTalkMicMuted(!talk.micMuted)}
                 className="min-h-[32px] flex-row items-center gap-1 rounded-full px-2.5 py-1 active:opacity-75"
@@ -210,7 +212,7 @@ function ComputerSpaceScreen({
                   style={{ color: talk.micMuted ? SUPERBOT_PALETTE.coralRose : "#FFFFFF" }}
                   className="font-t3-medium"
                 >
-                  {talk.micMuted ? "Muted" : "Live"}
+                  {talk.micMuted ? gt`Muted` : gt`Live`}
                 </Text>
               </Pressable>
             ) : null}
@@ -219,8 +221,8 @@ function ComputerSpaceScreen({
               accessibilityRole="button"
               accessibilityLabel={
                 orientationPreference === "landscape"
-                  ? "Allow automatic rotation"
-                  : "Lock landscape orientation"
+                  ? gt`Allow automatic rotation`
+                  : gt`Lock landscape orientation`
               }
               onPress={toggleOrientationPreference}
               className="min-h-[32px] flex-row items-center gap-1 rounded-full px-2.5 py-1 active:opacity-75"
@@ -233,16 +235,16 @@ function ComputerSpaceScreen({
             >
               <Text textRole="caption" style={{ color: "#FFFFFF" }} className="font-t3-medium">
                 {orientationPreference === "landscape"
-                  ? "Landscape"
+                  ? gt`Landscape`
                   : isLandscape
-                    ? "Wide"
-                    : "Auto"}
+                    ? gt`Wide`
+                    : gt`Auto`}
               </Text>
             </Pressable>
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Show keyboard"
+              accessibilityLabel={gt`Show keyboard`}
               onPress={() => webViewRef.current?.focusKeyboard()}
               hitSlop={6}
               className="size-8 items-center justify-center rounded-full active:opacity-70"
@@ -252,7 +254,7 @@ function ComputerSpaceScreen({
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Refresh frame"
+              accessibilityLabel={gt`Refresh frame`}
               onPress={() => webViewRef.current?.requestKeyframe()}
               hitSlop={6}
               className="size-8 items-center justify-center rounded-full active:opacity-70"
@@ -262,7 +264,7 @@ function ComputerSpaceScreen({
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Hide controls"
+              accessibilityLabel={gt`Hide controls`}
               onPress={() => setControlsVisible(false)}
               hitSlop={6}
               className="size-8 items-center justify-center rounded-full active:opacity-70"
@@ -274,7 +276,7 @@ function ComputerSpaceScreen({
       ) : (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Show computer controls"
+          accessibilityLabel={gt`Show computer controls`}
           onPress={() => setControlsVisible(true)}
           style={{
             position: "absolute",

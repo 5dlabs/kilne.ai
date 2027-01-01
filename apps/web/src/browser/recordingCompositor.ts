@@ -1,4 +1,4 @@
-import type { DesktopPreviewRecordingInput } from "@t3tools/contracts";
+import type { DesktopPreviewRecordingInput } from "@t3tools/contracts/ipc";
 
 import { readPreviewAnnotationTheme } from "./annotationTheme";
 
@@ -8,7 +8,7 @@ interface RecordingDecorationOptions {
   readonly frameRate: number;
 }
 
-export async function createRecordingCompositor(
+export function createRecordingCompositor(
   source: MediaStream,
   options: RecordingDecorationOptions,
   subscribe: (listener: (input: DesktopPreviewRecordingInput) => void) => () => void,
@@ -55,8 +55,9 @@ export async function createRecordingCompositor(
     decorations.draw(context, width, height, now);
     context.restore();
     window.clearTimeout(timer);
-    const next = decorations.nextRedraw(now);
-    if (next !== null) timer = window.setTimeout(draw, next);
+    // captureStream only emits on a draw; repainting an idle frame lets the encoder sharpen it.
+    const idle = 1000 / options.frameRate;
+    timer = window.setTimeout(draw, Math.min(decorations.nextRedraw(now) ?? idle, idle));
   };
   const frame = () => {
     if (disposed) return;
@@ -81,9 +82,7 @@ export async function createRecordingCompositor(
       draw();
     });
     frameId = video.requestVideoFrameCallback(frame);
-    await video.play();
-    draw();
-    return { stream: output, dispose };
+    return { stream: output, ready: video.play().then(draw), dispose };
   } catch (error) {
     dispose();
     throw error;

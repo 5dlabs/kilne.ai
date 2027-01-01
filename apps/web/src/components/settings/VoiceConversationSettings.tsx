@@ -12,6 +12,7 @@ import {
 import { XIcon } from "lucide-react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import {
@@ -32,7 +33,7 @@ import {
   type VoiceAcknowledgement,
   useVoiceConversationGrant,
 } from "../../speech/voiceConversationConsent";
-import { useThreadShells } from "../../state/entities";
+import { useVisibleThreadShells } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { Button } from "../ui/button";
@@ -43,7 +44,7 @@ import { LiveKitVoiceSettings } from "./LiveKitVoiceSettings";
 import { MemorySettings } from "./MemorySettings";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { useSearchableSetting } from "./settingsSearch";
 import { voiceConversationBlocker } from "../../speech/voiceConversationStatus";
 import { useSuperbotThread } from "../superbot/useSuperbotThread";
 import { VoiceConversationPanel } from "./VoiceConversationPanel";
@@ -52,13 +53,13 @@ const NO_THREAD = "none";
 const isVoiceId = Schema.is(ElevenLabsVoiceId);
 // Model ids as ElevenLabs publishes them. Flash stays the default until v4 Turbo has been heard.
 const SPEECH_MODEL_LABELS: Readonly<Record<string, string>> = {
-  eleven_flash_v2_5: "Flash v2.5",
-  eleven_v4_turbo: "v4 Turbo",
+  eleven_flash_v2_5: msg("Flash v2.5"),
+  eleven_v4_turbo: msg("v4 Turbo"),
 };
 const ACKNOWLEDGEMENT_LABELS: Record<VoiceAcknowledgement, string> = {
-  sound: "Short tone",
-  visual: "On screen only",
-  off: "None",
+  sound: msg("Short tone"),
+  visual: msg("On screen only"),
+  off: msg("None"),
 };
 
 function EnvironmentVoiceConversation({
@@ -74,6 +75,9 @@ function EnvironmentVoiceConversation({
   readonly liveKitRuntimeSupported: boolean;
   readonly namedTalkSupported: boolean;
 }) {
+  const gt = useGT();
+  const m = useMessages();
+  const searchableSetting = useSearchableSetting();
   const elevenLabs = useEnvironmentSettings(environmentId, (settings) => settings.elevenLabs);
   const voiceThreadId = useEnvironmentSettings(
     environmentId,
@@ -85,7 +89,9 @@ function EnvironmentVoiceConversation({
   const canTalk = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const prepared = Option.getOrNull(usePreparedConnection(environmentId));
   const sources = useSecretSources(environmentId);
-  const threads = useThreadShells().filter((thread) => thread.environmentId === environmentId);
+  const threads = useVisibleThreadShells().filter(
+    (thread) => thread.environmentId === environmentId,
+  );
   const grant = useVoiceConversationGrant();
   const consented = grant?.destination.environmentId === environmentId;
   const acknowledgement = useVoiceAcknowledgement();
@@ -116,19 +122,24 @@ function EnvironmentVoiceConversation({
     ? superbot.voiceBlocker
     : voiceConversationBlocker({
         connected: prepared !== null && canTalk,
-        elevenLabsEnabled: elevenLabs.enabled === true,
         keySaved,
+        elevenLabsEnabled: elevenLabs.enabled === true,
         voiceId: elevenLabs.voiceId,
         voiceThreadId,
         consented,
       });
 
+  const speechModelLabel = (model: string): string => {
+    const label = SPEECH_MODEL_LABELS[model];
+    return label ? m(label) : model;
+  };
+
   return (
     <>
       <SettingsRow
         {...searchableSetting("voice-conversation")}
-        title="Voice conversation"
-        description={`Talk with one thread on ${environmentLabel} and hear it answer. You can interrupt it at any time, and it can speak when work finishes.`}
+        title={gt`Voice conversation`}
+        description={gt`Talk with one thread on ${{ environmentLabel }} and hear it answer. You can interrupt it at any time, and it can speak when work finishes.`}
         control={
           <VoiceConversationPanel
             snapshot={snapshot?.environmentId === environmentId ? snapshot : null}
@@ -152,11 +163,11 @@ function EnvironmentVoiceConversation({
       />
       {!namedTalkSupported && (
         <SettingsRow
-          title="Use ElevenLabs"
-          description="Opt in to ElevenLabs for speech on this environment. Audio and replies are sent to ElevenLabs when you start a conversation."
+          title={gt`Use ElevenLabs`}
+          description={gt`Opt in to ElevenLabs for speech on this environment. Audio and replies are sent to ElevenLabs when you start a conversation.`}
           control={
             <Switch
-              aria-label="Use ElevenLabs"
+              aria-label={gt`Use ElevenLabs`}
               checked={elevenLabs.enabled === true}
               disabled={!canManage}
               onCheckedChange={(enabled) => save({ elevenLabs: { enabled } })}
@@ -167,12 +178,12 @@ function EnvironmentVoiceConversation({
       {!namedTalkSupported && elevenLabs.enabled && (
         <>
           <SettingsRow
-            title="ElevenLabs API key"
-            description={`Saved on ${environmentLabel} and never shown again. Anyone who can talk to this environment can bill this key.`}
+            title={gt`ElevenLabs API key`}
+            description={gt`Saved on ${{ environmentLabel }} and never shown again. Anyone who can talk to this environment can bill this key.`}
             control={
               <div className="flex min-w-0 max-w-80 items-start gap-1.5">
                 <SecretSourceInput
-                  aria-label="ElevenLabs API key"
+                  aria-label={gt`ElevenLabs API key`}
                   size="sm"
                   value={keyDraft}
                   sources={sources}
@@ -198,22 +209,22 @@ function EnvironmentVoiceConversation({
                       save({ elevenLabs: { apiKey: "" } });
                     }}
                   >
-                    Remove
+                    <T>Remove</T>
                   </Button>
                 ) : null}
               </div>
             }
           />
           <SettingsRow
-            title="Voice"
-            description="The ElevenLabs voice ID the bot speaks with. Copy it from your ElevenLabs voice library."
+            title={gt`Voice`}
+            description={gt`The ElevenLabs voice ID the bot speaks with. Copy it from your ElevenLabs voice library.`}
             control={
               <DraftInput
-                aria-label="ElevenLabs voice ID"
+                aria-label={gt`ElevenLabs voice ID`}
                 size="sm"
                 font="mono"
                 className="max-w-64"
-                placeholder="Voice ID"
+                placeholder={gt`Voice ID`}
                 value={elevenLabs.voiceId}
                 disabled={!canManage}
                 spellCheck={false}
@@ -225,8 +236,8 @@ function EnvironmentVoiceConversation({
             }
           />
           <SettingsRow
-            title="Speech model"
-            description="The ElevenLabs model the bot speaks with. Flash is the fastest and cheapest. v4 Turbo sounds more natural and costs more per character; your ElevenLabs plan must include it."
+            title={gt`Speech model`}
+            description={gt`The ElevenLabs model the bot speaks with. Flash is the fastest and cheapest. v4 Turbo sounds more natural and costs more per character; your ElevenLabs plan must include it.`}
             control={
               <Select
                 value={elevenLabs.textToSpeechModel}
@@ -235,16 +246,13 @@ function EnvironmentVoiceConversation({
                   if (value) save({ elevenLabs: { textToSpeechModel: value } });
                 }}
               >
-                <SelectTrigger size="sm" aria-label="Speech model" className="max-w-56">
-                  <SelectValue>
-                    {SPEECH_MODEL_LABELS[elevenLabs.textToSpeechModel] ??
-                      elevenLabs.textToSpeechModel}
-                  </SelectValue>
+                <SelectTrigger size="sm" aria-label={gt`Speech model`} className="max-w-56">
+                  <SelectValue>{speechModelLabel(elevenLabs.textToSpeechModel)}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end" alignItemWithTrigger={false}>
                   {Object.entries(SPEECH_MODEL_LABELS).map(([model, label]) => (
                     <SelectItem key={model} value={model}>
-                      {label}
+                      {m(label)}
                     </SelectItem>
                   ))}
                 </SelectPopup>
@@ -254,8 +262,8 @@ function EnvironmentVoiceConversation({
         </>
       )}
       <SettingsRow
-        title="Voice thread"
-        description="The standard voice conversation answers here. Realtime uses the chat you start it in."
+        title={gt`Voice thread`}
+        description={gt`The standard voice conversation answers here. Realtime uses the chat you start it in.`}
         control={
           <Select
             value={voiceThreadId ?? NO_THREAD}
@@ -265,13 +273,15 @@ function EnvironmentVoiceConversation({
                 save({ voiceRouterThreadId: value === NO_THREAD ? null : (value as ThreadId) });
             }}
           >
-            <SelectTrigger size="sm" aria-label="Voice thread" className="max-w-72">
+            <SelectTrigger size="sm" aria-label={gt`Voice thread`} className="max-w-72">
               <SelectValue>
-                {voiceThreadId === null ? "None" : (voiceThread?.title ?? "Unavailable thread")}
+                {voiceThreadId === null ? gt`None` : (voiceThread?.title ?? gt`Unavailable thread`)}
               </SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
-              <SelectItem value={NO_THREAD}>None</SelectItem>
+              <SelectItem value={NO_THREAD}>
+                <T>None</T>
+              </SelectItem>
               {threads.map((thread) => (
                 <SelectItem key={thread.id} value={thread.id}>
                   {thread.title}
@@ -282,11 +292,11 @@ function EnvironmentVoiceConversation({
         }
       />
       <SettingsRow
-        title="Report thread activity"
-        description="Reports finished work and requests for your input in this environment, including side chats and linked task results. Each report uses a model turn. Turn off to report only watched work."
+        title={gt`Report thread activity`}
+        description={gt`Reports finished work and requests for your input in this environment, including side chats and linked task results. Each report uses a model turn. Turn off to report only watched work.`}
         control={
           <Switch
-            aria-label="Report thread activity"
+            aria-label={gt`Report thread activity`}
             checked={announceAll}
             disabled={!canManage}
             onCheckedChange={(voiceAnnounceAllThreads) => save({ voiceAnnounceAllThreads })}
@@ -294,8 +304,8 @@ function EnvironmentVoiceConversation({
         }
       />
       <SettingsRow
-        title="Watched threads"
-        description={`These report to the voice thread even when thread activity reports are off. The voice thread gets its own delegated task results separately. Up to ${VOICE_WATCH_LIMIT}.`}
+        title={gt`Watched threads`}
+        description={gt`These report to the voice thread even when thread activity reports are off. The voice thread gets its own delegated task results separately. Up to ${{ limit: VOICE_WATCH_LIMIT }}.`}
         control={
           <Select
             value={null}
@@ -306,8 +316,10 @@ function EnvironmentVoiceConversation({
               if (value) save({ voiceWatchedThreadIds: [...watchedIds, value as ThreadId] });
             }}
           >
-            <SelectTrigger size="sm" aria-label="Watch a thread" className="max-w-48">
-              <SelectValue>Watch a thread</SelectValue>
+            <SelectTrigger size="sm" aria-label={gt`Watch a thread`} className="max-w-48">
+              <SelectValue>
+                <T>Watch a thread</T>
+              </SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               {watchable.map((thread) => (
@@ -324,13 +336,13 @@ function EnvironmentVoiceConversation({
             {watchedIds.map((id) => (
               <li key={id} className="flex min-w-0 items-center gap-2 text-sm">
                 <span className="min-w-0 flex-1 truncate">
-                  {threads.find((thread) => thread.id === id)?.title ?? "Unavailable thread"}
+                  {threads.find((thread) => thread.id === id)?.title ?? gt`Unavailable thread`}
                 </span>
                 <Button
                   type="button"
                   size="icon-xs"
                   variant="ghost"
-                  aria-label="Stop watching this thread"
+                  aria-label={gt`Stop watching this thread`}
                   disabled={!canManage}
                   onClick={() =>
                     save({ voiceWatchedThreadIds: watchedIds.filter((watched) => watched !== id) })
@@ -344,8 +356,8 @@ function EnvironmentVoiceConversation({
         ) : null}
       </SettingsRow>
       <SettingsRow
-        title="Watchdog thread"
-        description="A thread that may check on the voice thread and its workers and report what is stuck. It does nothing by itself: add a scheduled task that asks it to check, as the voice conversation guide describes."
+        title={gt`Watchdog thread`}
+        description={gt`A thread that may check on the voice thread and its workers and report what is stuck. It does nothing by itself: add a scheduled task that asks it to check, as the voice conversation guide describes.`}
         control={
           <Select
             value={watchdogThreadId ?? NO_THREAD}
@@ -355,16 +367,18 @@ function EnvironmentVoiceConversation({
                 save({ voiceWatchdogThreadId: value === NO_THREAD ? null : (value as ThreadId) });
             }}
           >
-            <SelectTrigger size="sm" aria-label="Watchdog thread" className="max-w-72">
+            <SelectTrigger size="sm" aria-label={gt`Watchdog thread`} className="max-w-72">
               <SelectValue>
                 {watchdogThreadId === null
-                  ? "None"
+                  ? gt`None`
                   : (threads.find((thread) => thread.id === watchdogThreadId)?.title ??
-                    "Unavailable thread")}
+                    gt`Unavailable thread`)}
               </SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
-              <SelectItem value={NO_THREAD}>None</SelectItem>
+              <SelectItem value={NO_THREAD}>
+                <T>None</T>
+              </SelectItem>
               {threads
                 .filter((thread) => thread.id !== voiceThreadId)
                 .map((thread) => (
@@ -377,11 +391,11 @@ function EnvironmentVoiceConversation({
         }
       />
       <SettingsRow
-        title="Allow on this device"
-        description={`While a conversation is on, this device's microphone is sent through ${environmentLabel} to the selected voice provider. Turning this off ends a running conversation.`}
+        title={gt`Allow on this device`}
+        description={gt`While a conversation is on, this device's microphone is sent through ${{ environmentLabel }} to the selected voice provider. Turning this off ends a running conversation.`}
         control={
           <Switch
-            aria-label="Allow voice conversations on this device"
+            aria-label={gt`Allow voice conversations on this device`}
             checked={consented}
             onCheckedChange={(checked) =>
               checked ? grantVoiceConversation(environmentId) : revokeVoiceConversation()
@@ -391,11 +405,11 @@ function EnvironmentVoiceConversation({
       />
       {!namedTalkSupported && elevenLabs.enabled && (
         <SettingsRow
-          title="Zero retention"
-          description="Ask ElevenLabs not to keep audio or text. Only some ElevenLabs plans allow this; on others the conversation stops instead of continuing with retention on."
+          title={gt`Zero retention`}
+          description={gt`Ask ElevenLabs not to keep audio or text. Only some ElevenLabs plans allow this; on others the conversation stops instead of continuing with retention on.`}
           control={
             <Switch
-              aria-label="Zero retention"
+              aria-label={gt`Zero retention`}
               checked={elevenLabs.zeroRetention}
               disabled={!canManage}
               onCheckedChange={(zeroRetention) => save({ elevenLabs: { zeroRetention } })}
@@ -404,8 +418,8 @@ function EnvironmentVoiceConversation({
         />
       )}
       <SettingsRow
-        title="When your turn is heard"
-        description="How this device shows that the bot heard you, before it has an answer."
+        title={gt`When your turn is heard`}
+        description={gt`How this device shows that the bot heard you, before it has an answer.`}
         control={
           <Select
             value={acknowledgement}
@@ -413,13 +427,13 @@ function EnvironmentVoiceConversation({
               if (value) chooseVoiceAcknowledgement(value as VoiceAcknowledgement);
             }}
           >
-            <SelectTrigger size="sm" aria-label="Acknowledgement" className="max-w-48">
-              <SelectValue>{ACKNOWLEDGEMENT_LABELS[acknowledgement]}</SelectValue>
+            <SelectTrigger size="sm" aria-label={gt`Acknowledgement`} className="max-w-48">
+              <SelectValue>{m(ACKNOWLEDGEMENT_LABELS[acknowledgement])}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               {(Object.keys(ACKNOWLEDGEMENT_LABELS) as VoiceAcknowledgement[]).map((mode) => (
                 <SelectItem key={mode} value={mode}>
-                  {ACKNOWLEDGEMENT_LABELS[mode]}
+                  {m(ACKNOWLEDGEMENT_LABELS[mode])}
                 </SelectItem>
               ))}
             </SelectPopup>
@@ -439,6 +453,7 @@ function EnvironmentVoiceConversation({
 
 /** Settings → Voice → Conversation. Hidden when no connected environment can hold one. */
 export function VoiceConversationSettings() {
+  const gt = useGT();
   const { environments } = useEnvironments();
   const capable = environments.filter(
     (environment) => environment.serverConfig?.environment.capabilities.voiceConversation,
@@ -453,7 +468,7 @@ export function VoiceConversationSettings() {
   return (
     <SettingsSection
       id="voice-conversation-section"
-      title="Conversation"
+      title={gt`Conversation`}
       headerAction={
         capable.length > 1 ? (
           <Select
@@ -462,7 +477,7 @@ export function VoiceConversationSettings() {
               if (value) setChosen(value as EnvironmentId);
             }}
           >
-            <SelectTrigger size="sm" aria-label="Conversation environment">
+            <SelectTrigger size="sm" aria-label={gt`Conversation environment`}>
               <SelectValue>{environment.label}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>

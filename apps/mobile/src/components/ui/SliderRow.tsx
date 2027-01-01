@@ -1,4 +1,5 @@
 import * as Haptics from "expo-haptics";
+import { useGT } from "gt-react-native";
 import { useRef } from "react";
 import { Pressable, View } from "react-native";
 
@@ -12,6 +13,7 @@ import { useControlTheme } from "./useControlTheme";
 export type { SliderRowProps } from "./SliderRow.types";
 
 export function SliderRow(props: SliderRowProps) {
+  const gt = useGT();
   const { colors } = useControlTheme();
   const swiftUI = expoSwiftUI;
   // The value of the drag in progress; null until the drag moves.
@@ -70,7 +72,7 @@ export function SliderRow(props: SliderRowProps) {
           <View className="flex-1 flex-row items-center justify-end gap-2 py-1">
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Decrease ${props.label}`}
+              accessibilityLabel={gt`Decrease ${{ label: props.label }}`}
               disabled={props.disabled || props.value <= props.min}
               onPress={() => commit(props.value - props.step)}
               className="rounded-lg bg-subtle px-3 py-1.5"
@@ -79,7 +81,7 @@ export function SliderRow(props: SliderRowProps) {
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Increase ${props.label}`}
+              accessibilityLabel={gt`Increase ${{ label: props.label }}`}
               disabled={props.disabled || props.value >= props.max}
               onPress={() => commit(props.value + props.step)}
               className="rounded-lg bg-subtle px-3 py-1.5"

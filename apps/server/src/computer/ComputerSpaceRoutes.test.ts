@@ -172,7 +172,7 @@ const upstreamSpace = Effect.acquireRelease(
     ),
 );
 
-// @effect-diagnostics-next-line globalFetch:off -- These live integration checks exercise the real HTTP listener.
+// oxlint-disable-next-line effecttsgo/global-fetch -- These live integration checks exercise the real HTTP listener.
 const fetchResponse = (url: string) => fetch(url);
 
 const newCalls = (): SpaceCalls => ({

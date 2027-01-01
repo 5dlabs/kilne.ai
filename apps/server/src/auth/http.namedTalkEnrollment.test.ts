@@ -1,6 +1,6 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Test HTTP/attestation helpers.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Test HTTP/attestation helpers.
 import * as NodeCrypto from "node:crypto";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Test HTTP client for real loopback peer checks.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Test HTTP client for real loopback peer checks.
 import * as NodeHttp from "node:http";
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";

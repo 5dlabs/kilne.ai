@@ -5,6 +5,7 @@ import {
   resolveCustomSnooze,
   type CustomSnoozeInput,
 } from "@t3tools/client-runtime/state/thread-settled";
+import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { Modal, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 
@@ -15,19 +16,21 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 
 const durationAmounts = Array.from({ length: 99 }, (_, index) => index + 1);
 const modes = [
-  { value: "date", label: "Date and time" },
-  { value: "duration", label: "Duration" },
+  { value: "date", label: msg("Date and time") },
+  { value: "duration", label: msg("Duration") },
 ] as const;
 const units = [
-  { value: "minutes", label: "Minutes" },
-  { value: "hours", label: "Hours" },
-  { value: "days", label: "Days" },
+  { value: "minutes", label: msg("Minutes") },
+  { value: "hours", label: msg("Hours") },
+  { value: "days", label: msg("Days") },
 ] as const;
 
 export function CustomSnoozeSheet(props: {
   readonly onClose: () => void;
   readonly onSnooze: (snoozedUntil: string) => void;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const { width, height } = useWindowDimensions();
   const [mode, setMode] = useState<CustomSnoozeInput["mode"]>("date");
   const [date, setDate] = useState(() => new Date(Date.now() + 3_600_000));
@@ -51,7 +54,9 @@ export function CustomSnoozeSheet(props: {
     const snoozedUntil = resolveCustomSnooze(input, new Date());
     if (!snoozedUntil) {
       setError(
-        mode === "date" ? "Choose a date and time in the future." : "Enter a positive duration.",
+        mode === "date"
+          ? gt`Choose a date and time in the future.`
+          : gt`Enter a positive duration.`,
       );
       return;
     }
@@ -65,17 +70,19 @@ export function CustomSnoozeSheet(props: {
         <View className="flex-1 items-center justify-center bg-black/40 p-6">
           <View className="w-full max-w-[340px] gap-3 rounded-2xl bg-sheet p-5">
             <AppText className="text-base font-t3-semibold text-foreground">
-              Custom snooze unavailable
+              <T>Custom snooze unavailable</T>
             </AppText>
             <AppText className="text-sm text-foreground-muted">
-              Custom snooze pickers require the native Kilne iOS build.
+              <T>Custom snooze pickers require the native Kilne iOS build.</T>
             </AppText>
             <Pressable
               accessibilityRole="button"
               onPress={props.onClose}
               className="self-end rounded-lg bg-primary px-4 py-2"
             >
-              <AppText className="text-sm font-t3-medium text-primary-foreground">Close</AppText>
+              <AppText className="text-sm font-t3-medium text-primary-foreground">
+                <T>Close</T>
+              </AppText>
             </Pressable>
           </View>
         </View>
@@ -137,7 +144,7 @@ export function CustomSnoozeSheet(props: {
                     ]}
                   >
                     <Picker
-                      label="Snooze mode"
+                      label={gt`Snooze mode`}
                       selection={mode}
                       onSelectionChange={(value: CustomSnoozeInput["mode"]) => {
                         setMode(value);
@@ -147,13 +154,13 @@ export function CustomSnoozeSheet(props: {
                     >
                       {modes.map((option) => (
                         <Text key={option.value} modifiers={[tag(option.value)]}>
-                          {option.label}
+                          {m(option.label)}
                         </Text>
                       ))}
                     </Picker>
                     {mode === "date" ? (
                       <DatePicker
-                        title="Snooze until"
+                        title={gt`Snooze until`}
                         selection={date}
                         displayedComponents={["date", "hourAndMinute"]}
                         onDateChange={updateDate}
@@ -166,7 +173,7 @@ export function CustomSnoozeSheet(props: {
                     ) : (
                       <HStack spacing={0}>
                         <Picker
-                          label="Duration amount"
+                          label={gt`Duration amount`}
                           selection={amount}
                           onSelectionChange={(value: number) => {
                             setAmount(value);
@@ -197,7 +204,7 @@ export function CustomSnoozeSheet(props: {
                           ))}
                         </Picker>
                         <Picker
-                          label="Duration unit"
+                          label={gt`Duration unit`}
                           selection={unit}
                           onSelectionChange={(value: typeof unit) => {
                             setUnit(value);
@@ -223,7 +230,7 @@ export function CustomSnoozeSheet(props: {
                                 foregroundStyle(colors["--color-foreground"]),
                               ]}
                             >
-                              {option.label}
+                              {m(option.label)}
                             </Text>
                           ))}
                         </Picker>
@@ -257,19 +264,34 @@ function SnoozePopoverNavigation(props: {
   readonly onSubmit: () => void;
   readonly children: ReactNode;
 }) {
+  const gt = useGT();
+  const swiftUI = expoSwiftUI;
+  if (!swiftUI) return null;
+  const { RNHostView, VStack } = swiftUI.ui;
+  const { frame } = swiftUI.modifiers;
   return (
-    <View style={{ width: props.width, height: props.height }}>
-      <StandaloneStack>
-        <SheetHeader
-          title="Custom snooze"
-          onCancel={props.onClose}
-          accessibilityLabel="Cancel custom snooze"
-          confirm={{ label: "Snooze", onPress: props.onSubmit }}
-        />
-        <ScrollView contentInsetAdjustmentBehavior="automatic" showsVerticalScrollIndicator={false}>
-          {props.children}
-        </ScrollView>
-      </StandaloneStack>
-    </View>
+    <VStack modifiers={[frame({ width: props.width, height: props.height })]}>
+      <RNHostView>
+        <View style={{ width: props.width, height: props.height }}>
+          <StandaloneStack>
+            <SheetHeader
+              title={gt`Custom snooze`}
+              onCancel={props.onClose}
+              accessibilityLabel={gt`Cancel custom snooze`}
+              confirm={{
+                label: gt({ context: "verb, confirm button" })`Snooze`,
+                onPress: props.onSubmit,
+              }}
+            />
+            <ScrollView
+              contentInsetAdjustmentBehavior="automatic"
+              showsVerticalScrollIndicator={false}
+            >
+              {props.children}
+            </ScrollView>
+          </StandaloneStack>
+        </View>
+      </RNHostView>
+    </VStack>
   );
 }

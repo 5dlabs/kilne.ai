@@ -1,21 +1,27 @@
+import { seedSuperbotProject, superbotProjects } from "./SuperbotProjects.testkit.ts";
+import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
 import { it, assert } from "@effect/vitest";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
   CommandId,
   EnvironmentId,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
   ThreadId,
-  type ModelSelection,
+  type RunId,
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderTurn,
-  type RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { withMessageSenderNote } from "@t3tools/contracts/orchestrationV2";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -34,23 +40,19 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ProjectService from "../project/ProjectService.ts";
-import * as DocumentText from "../provider/DocumentText.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VoiceWatch from "../voice/VoiceWatch.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as SuperbotDelegationRelay from "./SuperbotDelegationRelay.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
@@ -73,20 +75,20 @@ interface ControlledTurnHandle {
 
 const makeControlledMultiThreadAdapter = (cwd: string) =>
   Effect.gen(function* () {
-    const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+    const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
     const startedQueue = yield* Queue.unbounded<ControlledTurnHandle>();
     const startedByThread = new Map<ThreadId, Array<string>>();
 
     const capabilities = {
-      ...CodexProviderCapabilitiesV2,
+      ...CodexProviderCapabilities,
       turns: {
-        ...CodexProviderCapabilitiesV2.turns,
+        ...CodexProviderCapabilities.turns,
         supportsActiveSteering: false,
         supportsSteeringByInterruptRestart: false,
       },
     };
 
-    const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+    const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
       instanceId: INSTANCE_ID,
       driver: DRIVER,
       getCapabilities: () => Effect.succeed(capabilities),
@@ -298,6 +300,37 @@ const awaitThreadProjection = (
     ),
   );
 
+const delegationServices = OrchestratorMcpService.layer.pipe(
+  Layer.provide(Layer.mergeAll(RemoteDelegation.layer, ScheduledTaskService.layer)),
+  Layer.provide(
+    Layer.mergeAll(
+      PeerForwarding.layer,
+      ThreadLaunchService.layer,
+      SecretRequests.layer,
+      Scheduler.layer,
+    ),
+  ),
+  Layer.provideMerge(PeerMcpClient.layer),
+  Layer.provideMerge(PeerLinks.layer),
+  Layer.provideMerge(ServerSecretStore.layer),
+  Layer.provideMerge(superbotProjects),
+);
+
+const environmentLayer = Layer.mergeAll(
+  Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+    getEnvironmentId: Effect.succeed(LOCAL_ENV),
+  }),
+  Layer.succeed(ServerEnvironment.ServerEnvironment, {
+    getEnvironmentId: Effect.succeed(LOCAL_ENV),
+    getDescriptor: Effect.succeed({
+      environmentId: LOCAL_ENV,
+      label: "Superbot test server",
+      platform: { os: "linux", arch: "x64" } as const,
+      serverVersion: "0.0.0-test",
+      capabilities: { repositoryIdentity: true },
+    }),
+  }),
+);
 it.live(
   "delivers delayed inter-thread delegation completions and failures exactly once back to the originating Super Thread across selection changes, duplicate events, and reconnect replay while enforcing permission scope",
   () =>
@@ -307,11 +340,11 @@ it.live(
         const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-superbot-delegation-" });
         const controlled = yield* makeControlledMultiThreadAdapter(cwd);
 
+        const configLayer = ServerConfig.ServerConfig.layerTest(cwd, {
+          prefix: "t3-superbot-relay-cfg-",
+        });
         const databaseLayer = SqlitePersistence.layerMemory;
         const settingsLayer = ServerSettings.ServerSettingsService.layerTest();
-        const envLayer = Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
-          getEnvironmentId: Effect.succeed(LOCAL_ENV),
-        });
         const adaptersLayer = ProviderAdapterRegistry.layerFromAdapters([controlled.adapter]);
         const receiptsLayer = CommandReceiptStore.layer.pipe(Layer.provide(databaseLayer));
         const projectionLayer = ProjectionStore.layer.pipe(Layer.provide(databaseLayer));
@@ -323,11 +356,11 @@ it.live(
         const orchestrationLayer = Layer.mergeAll(
           databaseLayer,
           settingsLayer,
-          envLayer,
+          environmentLayer,
           projectionLayer,
           receiptsLayer,
           harnessLayer,
-        );
+        ).pipe(Layer.provideMerge(NodeCrypto.layer));
         const threadManagementLayer = ThreadManagementService.layer.pipe(
           Layer.provideMerge(orchestrationLayer),
         );
@@ -335,25 +368,12 @@ it.live(
           Layer.provideMerge(threadManagementLayer),
         );
         const voiceWatchLayer = VoiceWatch.layer.pipe(Layer.provideMerge(relayLayer));
-        const fullLayer = OrchestratorMcpService.layer.pipe(
-          Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
-          Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+        const fullLayer = delegationServices.pipe(
           Layer.provideMerge(voiceWatchLayer),
-          Layer.provide(
-            Layer.mergeAll(
-              adaptersLayer,
-              Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
-              Layer.mock(ProjectService.ProjectService)({}),
-              Layer.mock(SecretRequests.SecretRequests)({}),
-              Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-              NodeServices.layer,
-              NodeCrypto.layer,
-            ),
-          ),
+          Layer.provide(adaptersLayer),
           Layer.provideMerge(NodeServices.layer),
+          Layer.provideMerge(NodeCrypto.layer),
         );
-
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const settings = yield* ServerSettings.ServerSettingsService;
@@ -475,7 +495,13 @@ it.live(
           const taskATurn = yield* controlled.takeStartedFor(taskAId);
 
           // Task A received ONLY the explicitly authored delegation prompt, NOT the user's transcript or Superbot's reply!
-          assert.equal(taskATurn.text, delegatedPromptA);
+          assert.equal(
+            taskATurn.text,
+            withMessageSenderNote(
+              { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+              delegatedPromptA,
+            ),
+          );
           const taskAProjectionDuringRun = yield* orchestrator.getThreadProjection(taskAId);
           assert.equal(taskAProjectionDuringRun.messages.length, 1);
           assert.equal(taskAProjectionDuringRun.messages[0]?.text, delegatedPromptA);
@@ -531,7 +557,13 @@ it.live(
             clientRequestId: "req-delegate-b-1",
           });
           const taskBTurn = yield* controlled.takeStartedFor(taskBId);
-          assert.equal(taskBTurn.text, delegatedPromptB);
+          assert.equal(
+            taskBTurn.text,
+            withMessageSenderNote(
+              { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+              delegatedPromptB,
+            ),
+          );
 
           // 6a. Permission scope enforcement (fail-closed) while live:
           //     - Archived target thread must be rejected.
@@ -707,7 +739,7 @@ it.live(
             "VoiceWatch must not duplicate SuperbotDelegationRelay returns",
           );
           assert.equal(afterReplayProjection.runs.length, 4);
-        }).pipe(Effect.provide(fullLayer));
+        }).pipe(Effect.provide(fullLayer.pipe(Layer.provideMerge(configLayer))));
       }).pipe(Effect.provide(NodeServices.layer)),
     ),
 );
@@ -732,7 +764,7 @@ it.live(
         const rawUserInputB =
           "While Deploy API runs, summarize what Fix migration should check next.";
 
-        const makeScratchServerLayer = (adapter: ProviderAdapter.ProviderAdapterV2["Service"]) => {
+        const makeScratchServerLayer = (adapter: ProviderAdapter.ProviderAdapter["Service"]) => {
           const databaseLayer = SqlitePersistence.layerFromPath(scratchDbPath).pipe(
             Layer.provide(NodeServices.layer),
           );
@@ -742,27 +774,6 @@ it.live(
             voiceAnnounceAllThreads: false,
             voiceWatchedThreadIds: [taskAId, taskBId],
           });
-          const envLayer = Layer.mergeAll(
-            Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
-              getEnvironmentId: Effect.succeed(LOCAL_ENV),
-            }),
-            Layer.succeed(ServerEnvironment.ServerEnvironment, {
-              getEnvironmentId: Effect.succeed(LOCAL_ENV),
-              getDescriptor: Effect.die("unused"),
-            }),
-          );
-          const projectStoreLayer = Layer.succeed(ProjectStore.ProjectStoreV2, {
-            getShell: (id: ProjectId) =>
-              Effect.succeed(
-                id === projectId
-                  ? Option.some({
-                      id: projectId,
-                      name: "monorepo",
-                      workspaceRoot: cwd,
-                    } as never)
-                  : Option.none(),
-              ),
-          } as unknown as ProjectStore.ProjectStoreV2["Service"]);
           const adaptersLayer = ProviderAdapterRegistry.layerFromAdapters([adapter]);
           const receiptsLayer = CommandReceiptStore.layer.pipe(Layer.provide(databaseLayer));
           const projectionLayer = ProjectionStore.layer.pipe(Layer.provide(databaseLayer));
@@ -772,12 +783,10 @@ it.live(
             { databaseLayer, runEffectWorker: true },
           );
           const orchestrationLayer = Layer.mergeAll(
-            DocumentText.layer,
             ServerConfig.ServerConfig.layerTest(cwd, { prefix: "t3-superbot-scratch-cfg-" }),
             databaseLayer,
             settingsLayer,
-            envLayer,
-            projectStoreLayer,
+            environmentLayer,
             projectionLayer,
             receiptsLayer,
             harnessLayer,
@@ -789,23 +798,11 @@ it.live(
             Layer.provideMerge(threadManagementLayer),
           );
           const voiceWatchLayer = VoiceWatch.layer.pipe(Layer.provideMerge(relayLayer));
-          return OrchestratorMcpService.layer.pipe(
-            Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
-            Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+          return delegationServices.pipe(
             Layer.provideMerge(voiceWatchLayer),
-            Layer.provide(
-              Layer.mergeAll(
-                adaptersLayer,
-                Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
-                Layer.mock(ProjectService.ProjectService)({}),
-                Layer.mock(SecretRequests.SecretRequests)({}),
-                Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-                Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-                NodeServices.layer,
-                NodeCrypto.layer,
-              ),
-            ),
+            Layer.provide(adaptersLayer),
             Layer.provideMerge(NodeServices.layer),
+            Layer.provideMerge(NodeCrypto.layer),
           );
         };
 
@@ -822,6 +819,7 @@ it.live(
             const layer = makeScratchServerLayer(controlled.adapter);
 
             yield* Effect.gen(function* () {
+              yield* seedSuperbotProject(projectId, cwd, modelSelection);
               const orchestrator = yield* Orchestrator.OrchestratorV2;
               const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
               const relay = yield* SuperbotDelegationRelay.SuperbotDelegationRelay;
@@ -876,7 +874,10 @@ it.live(
                   createdBy: "user",
                   creationSource: "web",
                 },
-                { callerScopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] },
+                {
+                  managesProviders: false,
+                  callerScopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+                },
               );
               const superTurn1 = yield* controlled.takeStartedFor(superThreadId);
               assert.deepStrictEqual(controlled.startedFor(taskAId), []);
@@ -907,7 +908,13 @@ it.live(
               });
               originalTaskARunId = sendResultA.runId;
               const taskATurn = yield* controlled.takeStartedFor(taskAId);
-              assert.equal(taskATurn.text, delegatedPromptA);
+              assert.equal(
+                taskATurn.text,
+                withMessageSenderNote(
+                  { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+                  delegatedPromptA,
+                ),
+              );
 
               yield* superTurn1.completeWith("Delegated staging health check to Deploy API.");
               yield* awaitThreadProjection(
@@ -942,7 +949,10 @@ it.live(
                   createdBy: "user",
                   creationSource: "web",
                 },
-                { callerScopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] },
+                {
+                  managesProviders: false,
+                  callerScopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+                },
               );
               const superTurn2 = yield* controlled.takeStartedFor(superThreadId);
               assert.include(superTurn2.text, "Fix migration");

@@ -56,3 +56,4 @@ node_modules/
 # Ankra CI container runtime caches, tools, temp dirs, and step artifacts
 /.ankra-run/
 
+/packages/ssh/.ssh-launcher-test-*/

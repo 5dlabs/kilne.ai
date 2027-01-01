@@ -217,7 +217,7 @@ export interface EndOfTurnScheduler {
 }
 
 export const realEndOfTurnScheduler: EndOfTurnScheduler = {
-  // @effect-diagnostics-next-line globalTimers:off -- Plain-callback voice runtime; tests inject a scheduler.
+  // oxlint-disable-next-line effecttsgo/global-timers -- Plain-callback voice runtime; tests inject a scheduler.
   setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
   clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
 };

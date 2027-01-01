@@ -1,14 +1,13 @@
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
   CommandId,
   EnvironmentId,
   MessageId,
   ProjectId,
   ThreadId,
-  type OrchestrationProjectShell,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import { type OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import {
   projectComposerContextForProvider,
   superbotTaskContextRecord,
@@ -598,7 +597,10 @@ describe("SuperbotTaskContext server-side authorization & bounded projection", (
                 createdBy: "user",
                 creationSource: "web",
               },
-              { callerScopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] },
+              {
+                managesProviders: false,
+                callerScopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+              },
             ).pipe(Effect.provide(layer)),
             ThreadMessageIntake.dispatchCommand(
               {
@@ -621,7 +623,10 @@ describe("SuperbotTaskContext server-side authorization & bounded projection", (
                 createdBy: "user",
                 creationSource: "web",
               },
-              { callerScopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] },
+              {
+                managesProviders: false,
+                callerScopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+              },
             ).pipe(Effect.provide(layer)),
           ],
           { concurrency: "unbounded" },

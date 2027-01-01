@@ -11,6 +11,7 @@ import {
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderTurn,
 } from "@t3tools/contracts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
@@ -23,12 +24,12 @@ import * as Stream from "effect/Stream";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { bindVoiceThreadWork } from "../voice/VoiceThreadWork.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 
 const driver = ProviderDriverKind.make("codex");
@@ -48,7 +49,7 @@ const makeControllableAdapter = (
   },
 ) =>
   Effect.gen(function* () {
-    const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+    const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
     const startedQueue = yield* Queue.unbounded<StartedTurn>();
     const startedTexts: Array<string> = [];
     const turnsById = new Map<
@@ -58,14 +59,14 @@ const makeControllableAdapter = (
     let steerCalls = 0;
 
     const capabilities: OrchestrationV2ProviderCapabilities = {
-      ...CodexProviderCapabilitiesV2,
+      ...CodexProviderCapabilities,
       turns: {
-        ...CodexProviderCapabilitiesV2.turns,
+        ...CodexProviderCapabilities.turns,
         ...options?.capabilities,
       },
     };
 
-    const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+    const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
       instanceId,
       driver,
       getCapabilities: () => Effect.succeed(capabilities),
@@ -275,7 +276,7 @@ const makeControllableAdapter = (
 
 const makeHarnessLayer = (
   name: string,
-  adapter: ProviderAdapter.ProviderAdapterV2["Service"],
+  adapter: ProviderAdapter.ProviderAdapter["Service"],
   databaseLayer = SqlitePersistence.layerMemory,
 ) => {
   const baseLayer = Layer.mergeAll(
@@ -291,6 +292,7 @@ const makeHarnessLayer = (
     Layer.provideMerge(baseLayer),
     Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
     Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(databaseLayer))),
+    Layer.provide(NodeCrypto.layer),
   );
 };
 

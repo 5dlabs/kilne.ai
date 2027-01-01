@@ -1,4 +1,4 @@
-import { buildHostedPairingUrl } from "../../hostedPairing";
+import { configuredHostedAppUrl } from "../../hostedPairing";
 import { setPairingTokenOnUrl } from "@t3tools/shared/remote";
 
 export function resolveDesktopPairingUrl(endpointUrl: string, credential: string): string {
@@ -13,8 +13,7 @@ export function resolveHostedPairingUrl(endpointUrl: string, credential: string)
     return null;
   }
 
-  return buildHostedPairingUrl({
-    host: endpointUrl,
-    token: credential,
-  });
+  const hosted = new URL("/pair", configuredHostedAppUrl());
+  hosted.searchParams.set("host", endpointUrl);
+  return setPairingTokenOnUrl(hosted, credential).toString();
 }

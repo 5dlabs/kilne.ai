@@ -1,6 +1,6 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Test Sec-WebSocket-Key generation.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Test Sec-WebSocket-Key generation.
 import * as NodeCrypto from "node:crypto";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Raw HTTP upgrade handshake header probe in tests.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Raw HTTP upgrade handshake header probe in tests.
 import * as NodeHttp from "node:http";
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -26,19 +26,14 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  AuthSessionId,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentHttpApi,
-  EnvironmentId,
   AuthStandardClientScopes,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  SecretProviderId,
-  ThreadId,
-  VOICE_REALTIME_PATH,
-  VoiceRealtimeEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { SecretProviderId } from "@t3tools/contracts/secretReference";
+import { VOICE_REALTIME_PATH, VoiceRealtimeEvent } from "@t3tools/contracts/voiceSession";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { it } from "@effect/vitest";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -50,17 +45,16 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientResponse,
-  HttpRouter,
-  HttpServer,
-} from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 import type * as NetAddress from "effect/net/NetAddress";
 import { expect, vi } from "vite-plus/test";
 import * as AuthHttp from "../auth/http.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as Headers from "effect/http/Headers";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { makeDpopKey } from "../auth/dpop.testkit.ts";
 import {
@@ -71,6 +65,16 @@ import {
 } from "../cloud/config.ts";
 import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
 import * as DateTime from "effect/DateTime";
+import * as RelayClient from "@t3tools/shared/relayClient";
+import * as RelayClientLedger from "../cloud/RelayClientLedger.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { CommandId, EventId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type { OpenLiveKitVoiceBridgeInput } from "./LiveKitVoiceBridge.ts";
@@ -88,9 +92,6 @@ const unreadable = ThreadId.make("voice-unreadable");
 const projectId = ProjectId.make("voice-project");
 const runId = RunId.make("run:thread:primary%3A1");
 const laterRunId = RunId.make("run:thread:primary%3A2");
-const shell = (id: ThreadId) =>
-  ({ id, projectId, title: id, archivedAt: null, deletedAt: null, lineage: {} }) as never;
-
 function connection(url: string) {
   const socket = new WebSocket(url);
   const received: Array<VoiceRealtimeEvent> = [];
@@ -134,6 +135,219 @@ function connection(url: string) {
   };
 }
 
+type VoiceClient = "browser" | "mobile" | "unauthenticated" | "read-only" | "operate-only";
+
+// Node's WebSocket client has no cookie jar or custom headers. Attach credentials
+// from an isolated session store and let the real upgrade authenticator verify them.
+const voiceClientAuth = (client: () => VoiceClient = () => "browser", channels?: string[]) =>
+  Layer.effect(
+    EnvironmentAuth.EnvironmentAuth,
+    Effect.gen(function* () {
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const sessions = yield* SessionStore.SessionStore;
+      const credentials = new Map<VoiceClient, readonly [string, string]>();
+      const headersFor = Effect.fnUntraced(function* (mode: VoiceClient) {
+        const cached = credentials.get(mode);
+        if (cached) return cached;
+        const browser = mode === "browser";
+        const session = yield* sessions
+          .issue({
+            subject: mode === "mobile" ? "mobile-fixture" : "fixture",
+            method: browser ? "browser-session-cookie" : "bearer-access-token",
+            scopes: browser
+              ? AuthStandardClientScopes
+              : mode === "read-only"
+                ? [AuthOrchestrationReadScope]
+                : mode === "operate-only"
+                  ? [AuthOrchestrationOperateScope]
+                  : [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+          })
+          .pipe(Effect.orDie);
+        const pair: readonly [string, string] = browser
+          ? ["cookie", `${sessions.cookieName}=${session.token}`]
+          : ["authorization", `Bearer ${session.token}`];
+        credentials.set(mode, pair);
+        return pair;
+      });
+      return EnvironmentAuth.EnvironmentAuth.of({
+        ...auth,
+        authenticateWebSocketUpgrade: Effect.fnUntraced(function* (request, channel) {
+          channels?.push(channel);
+          const mode = client();
+          if (mode === "unauthenticated")
+            return yield* auth.authenticateWebSocketUpgrade(request, channel);
+          const [key, value] = yield* headersFor(mode);
+          return yield* auth.authenticateWebSocketUpgrade(
+            request.modify({ headers: Headers.set(request.headers, key, value) }),
+            channel,
+          );
+        }),
+      });
+    }),
+  ).pipe(
+    Layer.provide(
+      EnvironmentAuth.layer.pipe(
+        Layer.provide(ManagedPolicy.layerTest()),
+        Layer.provide(SqlitePersistence.layerMemory),
+        Layer.provide(ServerSecretStore.layer),
+        Layer.provide(layerIdentity),
+      ),
+    ),
+    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "voice-auth-" })),
+    Layer.provide(Layer.merge(NodeServices.layer, NodePlatformCrypto.layer)),
+  );
+
+const voiceDatabase = SqlitePersistence.layerMemory;
+const voiceThreadRuntime = ThreadManagement.layer.pipe(
+  Layer.provideMerge(
+    ProviderReplayHarness.layerWithRegistry(
+      { name: "voice-route" },
+      ProviderAdapterRegistry.layerFromAdapters([]),
+      { databaseLayer: voiceDatabase, runEffectWorker: false },
+    ),
+  ),
+  Layer.provideMerge(ProjectionStore.layer.pipe(Layer.provide(voiceDatabase))),
+  Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(voiceDatabase))),
+  Layer.provide(ServerSettings.layerTest()),
+  Layer.provide(Layer.merge(NodeServices.layer, NodePlatformCrypto.layer)),
+);
+interface VoiceThreadSeed {
+  readonly id: ThreadId;
+  readonly title?: string;
+  readonly model?: ModelSelection;
+  readonly archived?: boolean;
+  readonly status?: "deleted" | "side-chat" | "subagent";
+  readonly project?: ProjectId;
+}
+
+// Persist thread selection and archive state through the orchestrator. Scenarios
+// supply provider turn outcomes, delayed receipts, or specific storage failures.
+type TurnScenario = Partial<
+  Pick<
+    ThreadManagement.ThreadManagementService["Service"],
+    | "sendToThread"
+    | "getProjectThreadRecords"
+    | "awaitSteerSettled"
+    | "waitForThread"
+    | "interruptThread"
+    | "streamStoredEventsFrom"
+    | "getThreadEventSequence"
+    | "getShellSnapshot"
+  >
+>;
+const voiceThreads = (
+  seeds: ReadonlyArray<VoiceThreadSeed>,
+  scenario: TurnScenario = {},
+  readFailure?: { id: ThreadId; message: string },
+) =>
+  Layer.effect(
+    ThreadManagement.ThreadManagementService,
+    Effect.gen(function* () {
+      const service = yield* ThreadManagement.ThreadManagementService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      for (const { id, title, model, archived, project, status } of seeds) {
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`voice:create:${id}`),
+          threadId: id,
+          projectId: project ?? projectId,
+          title: title ?? id,
+          modelSelection: model ?? {
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "gpt-5.4",
+          },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        if (archived)
+          yield* orchestrator.dispatch({
+            type: "thread.archive",
+            commandId: CommandId.make(`voice:archive:${id}`),
+            threadId: id,
+          });
+        if (status && status !== "deleted") {
+          const projections = yield* ProjectionStore.ProjectionStoreV2;
+          const sink = yield* EventSink.EventSinkV2;
+          const existing = yield* projections.getThread(id);
+          const now = yield* DateTime.now;
+          yield* sink.write({
+            events: [
+              {
+                id: EventId.make(`voice:metadata:${id}`),
+                type: "thread.metadata-updated",
+                threadId: id,
+                occurredAt: now,
+                payload: {
+                  ...existing,
+                  ...(status === "side-chat"
+                    ? { lineage: { ...existing.lineage, sideChat: true } }
+                    : {
+                        creationSource: "provider" as const,
+                        lineage: {
+                          ...existing.lineage,
+                          relationshipToParent: "subagent" as const,
+                        },
+                      }),
+                },
+              },
+            ],
+          });
+        }
+      }
+      return ThreadManagement.ThreadManagementService.of({
+        ...service,
+        ...scenario,
+        getThreadShell: (id) =>
+          id === readFailure?.id
+            ? Effect.fail(
+                new Orchestrator.OrchestratorProjectionError({
+                  threadId: id,
+                  cause: new Error(readFailure.message),
+                }),
+              )
+            : service.getThreadShell(id).pipe(
+                // The live projection omits deleted rows. Exercise a stale reader
+                // that still returns the shell with its tombstone attached.
+                Effect.map((row) =>
+                  row && seeds.some((seed) => seed.id === id && seed.status === "deleted")
+                    ? { ...row, deletedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z") }
+                    : row,
+                ),
+              ),
+      });
+    }),
+  ).pipe(Layer.provide(voiceThreadRuntime));
+
+const localEnvironment = (environmentId: EnvironmentId) =>
+  Layer.succeed(ServerEnvironment, {
+    getEnvironmentId: Effect.succeed(environmentId),
+    getDescriptor: Effect.succeed({
+      environmentId,
+      label: "Voice test server",
+      platform: { os: "linux", arch: "x64" } as const,
+      serverVersion: "0.0.0-test",
+      capabilities: { repositoryIdentity: true },
+    }),
+  });
+
+const noSecretProviders = SecretResolver.layer({
+  drivers: [],
+  secretProviders: Effect.succeed({}),
+}).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer)));
+
+// Exercise the route's batching and vault access decisions without opening a real vault.
+const withVaultRead = (read: SecretResolver.SecretResolver["Service"]["read"]) =>
+  Layer.effect(
+    SecretResolver.SecretResolver,
+    Effect.map(SecretResolver.SecretResolver, (resolver) =>
+      SecretResolver.SecretResolver.of({ ...resolver, read }),
+    ),
+  ).pipe(Layer.provide(noSecretProviders));
+
 it.live(
   "sends a spoken turn to the chat as the user's own message and returns that chat's reply, also after a reconnect",
   () => {
@@ -144,16 +358,8 @@ it.live(
     const routes = voiceRealtimeRouteLayer.pipe(
       Layer.provide(
         Layer.mergeAll(
-          Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-            authenticateWebSocketUpgrade: () =>
-              Effect.succeed({
-                sessionId: AuthSessionId.make("voice-session"),
-                subject: "fixture",
-                method: "browser-session-cookie",
-                scopes: AuthStandardClientScopes,
-              }),
-          }),
-          Layer.mock(SecretResolver.SecretResolver)({}),
+          voiceClientAuth(),
+          noSecretProviders,
           ServerSettings.layerTest({
             elevenLabs: { enabled: true, apiKey: "fixture-key", voiceId: "VoiceFixture01" },
           }),
@@ -165,65 +371,64 @@ it.live(
               ),
             ),
           ),
-          Layer.mock(ThreadManagement.ThreadManagementService)({
-            getThreadShell: (id) =>
-              id === unreadable
-                ? Effect.fail(new Error("storage is busy") as never)
-                : Effect.succeed(
-                    id === primary || id === other
-                      ? shell(id)
-                      : id === archived
-                        ? ({ ...(shell(id) as object), archivedAt: "2026-01-01" } as never)
-                        : null,
-                  ),
-            sendToThread: (input) =>
-              Effect.sync(() => {
-                // A replayed command starts nothing new, as the orchestrator's receipts ensure.
-                if (!sent.some(({ commandId }) => commandId === input.commandId)) {
-                  sent.push(input);
-                  owner.set(input.messageId, runId);
-                }
-                return {
-                  message: { id: input.messageId },
-                  run: { id: runId, status: "running" },
-                  delivery: "started",
-                } as never;
-              }),
-            getProjectThreadRecords: (_, fields, filter) =>
-              Effect.sync(
-                () =>
-                  (fields.includes("runs" as never)
-                    ? { runs: (filter?.runIds ?? []).map((id) => ({ id, status: "running" })) }
-                    : {
-                        messages: filter?.messageIds
-                          ? sent
-                              .filter(({ messageId }) => filter.messageIds?.includes(messageId))
-                              .map(({ messageId }) => ({
-                                id: messageId,
-                                runId: owner.get(messageId),
-                              }))
-                          : filter?.messageRunIds?.includes(laterRunId)
-                            ? [{ streaming: false, text: "The lint is fixed too." }]
-                            : [
-                                { streaming: false, text: "Looking at the log." },
-                                { streaming: false, text: "The **build** passed. See `ci.log`." },
-                                { streaming: true, text: "partial" },
-                              ],
-                      }) as never,
-              ),
-            // The follow-up missed the run's turn. The orchestrator gives it a run of its own
-            // only as its steer settles, which is after the first run was seen to end.
-            awaitSteerSettled: (commandId) =>
-              Effect.sync(() => {
-                const late = sent.find((turn) => turn.commandId === commandId && turn !== sent[0]);
-                if (late) owner.set(late.messageId, laterRunId);
-              }),
-            waitForThread: (input) =>
-              Effect.promise(async () => {
-                if (input.runId === runId) await finish.promise;
-                return { timedOut: false, run: { id: input.runId, status: "completed" } } as never;
-              }),
-          }),
+          voiceThreads(
+            [{ id: primary }, { id: other }, { id: archived, archived: true }],
+            {
+              sendToThread: (input) =>
+                Effect.sync(() => {
+                  // A replayed command starts nothing new, as the orchestrator's receipts ensure.
+                  if (!sent.some(({ commandId }) => commandId === input.commandId)) {
+                    sent.push(input);
+                    owner.set(input.messageId, runId);
+                  }
+                  return {
+                    message: { id: input.messageId },
+                    run: { id: runId, status: "running" },
+                    delivery: "started",
+                  } as never;
+                }),
+              getProjectThreadRecords: (_, fields, filter) =>
+                Effect.sync(
+                  () =>
+                    (fields.includes("runs" as never)
+                      ? { runs: (filter?.runIds ?? []).map((id) => ({ id, status: "running" })) }
+                      : {
+                          messages: filter?.messageIds
+                            ? sent
+                                .filter(({ messageId }) => filter.messageIds?.includes(messageId))
+                                .map(({ messageId }) => ({
+                                  id: messageId,
+                                  runId: owner.get(messageId),
+                                }))
+                            : filter?.messageRunIds?.includes(laterRunId)
+                              ? [{ streaming: false, text: "The lint is fixed too." }]
+                              : [
+                                  { streaming: false, text: "Looking at the log." },
+                                  { streaming: false, text: "The **build** passed. See `ci.log`." },
+                                  { streaming: true, text: "partial" },
+                                ],
+                        }) as never,
+                ),
+              // The follow-up missed the run's turn. The orchestrator gives it a run of its own
+              // only as its steer settles, which is after the first run was seen to end.
+              awaitSteerSettled: (commandId) =>
+                Effect.sync(() => {
+                  const late = sent.find(
+                    (turn) => turn.commandId === commandId && turn !== sent[0],
+                  );
+                  if (late) owner.set(late.messageId, laterRunId);
+                }),
+              waitForThread: (input) =>
+                Effect.promise(async () => {
+                  if (input.runId === runId) await finish.promise;
+                  return {
+                    timedOut: false,
+                    run: { id: input.runId, status: "completed" },
+                  } as never;
+                }),
+            },
+            { id: unreadable, message: "storage is busy" },
+          ),
         ),
       ),
     );
@@ -368,29 +573,20 @@ it.live(
     const routes = voiceRealtimeRouteLayer.pipe(
       Layer.provide(
         Layer.mergeAll(
-          Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-            authenticateWebSocketUpgrade: () =>
-              Effect.succeed({
-                sessionId: AuthSessionId.make("voice-lk"),
-                subject: "fixture",
-                method: "browser-session-cookie",
-                scopes: AuthStandardClientScopes,
-              }),
-          }),
-          Layer.mock(SecretResolver.SecretResolver)({
-            read: (refs) =>
-              Effect.sync(() => {
-                secretReads.push(
-                  refs.map((ref) => ({ provider: ref.provider, reference: ref.reference })),
-                );
-                return refs.map((ref) => {
-                  if (ref.reference.endsWith("/eleven")) return "eleven-secret-key";
-                  if (ref.reference.endsWith("/apiKey")) return "LK_API_KEY";
-                  if (ref.reference.endsWith("/apiSecret")) return "LK_API_SECRET";
-                  return undefined;
-                });
-              }),
-          }),
+          voiceClientAuth(),
+          withVaultRead((refs) =>
+            Effect.sync(() => {
+              secretReads.push(
+                refs.map((ref) => ({ provider: ref.provider, reference: ref.reference })),
+              );
+              return refs.map((ref) => {
+                if (ref.reference.endsWith("/eleven")) return "eleven-secret-key";
+                if (ref.reference.endsWith("/apiKey")) return "LK_API_KEY";
+                if (ref.reference.endsWith("/apiSecret")) return "LK_API_SECRET";
+                return undefined;
+              });
+            }),
+          ),
           ServerSettings.layerTest({
             elevenLabs: {
               enabled: true,
@@ -412,9 +608,7 @@ it.live(
               ),
             ),
           ),
-          Layer.mock(ThreadManagement.ThreadManagementService)({
-            getThreadShell: (id) => Effect.succeed(id === primary ? shell(id) : null),
-          }),
+          voiceThreads([{ id: primary }]),
           Layer.succeed(LiveKitVoiceBridgeOpener, async (input) => {
             capturedBridgeInput = input;
             return {
@@ -531,16 +725,8 @@ it.live(
       optIn = true,
     ) =>
       Layer.mergeAll(
-        Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-          authenticateWebSocketUpgrade: () =>
-            Effect.succeed({
-              sessionId: AuthSessionId.make("voice-flag"),
-              subject: "fixture",
-              method: "browser-session-cookie",
-              scopes: AuthStandardClientScopes,
-            }),
-        }),
-        Layer.mock(SecretResolver.SecretResolver)({}),
+        voiceClientAuth(),
+        noSecretProviders,
         ServerSettings.layerTest({
           elevenLabs: {
             ...(optIn ? { enabled: true } : {}),
@@ -557,9 +743,7 @@ it.live(
             ),
           ),
         ),
-        Layer.mock(ThreadManagement.ThreadManagementService)({
-          getThreadShell: (id) => Effect.succeed(id === primary ? shell(id) : null),
-        }),
+        voiceThreads([{ id: primary }]),
         Layer.succeed(LiveKitVoiceBridgeOpener, async () => ({
           speak: () => true,
           interrupt: (reason) => {
@@ -850,24 +1034,15 @@ it.live(
       readResult: ReadonlyArray<string | undefined>,
     ) =>
       Layer.mergeAll(
-        Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-          authenticateWebSocketUpgrade: () =>
-            Effect.succeed({
-              sessionId: AuthSessionId.make("voice-opt-in"),
-              subject: "fixture",
-              method: "browser-session-cookie",
-              scopes: AuthStandardClientScopes,
-            }),
-        }),
-        Layer.mock(SecretResolver.SecretResolver)({
-          read: (refs) =>
-            Effect.sync(() => {
-              secretReads.push(
-                refs.map((ref) => ({ provider: ref.provider, reference: ref.reference })),
-              );
-              return readResult;
-            }),
-        }),
+        voiceClientAuth(),
+        withVaultRead((refs) =>
+          Effect.sync(() => {
+            secretReads.push(
+              refs.map((ref) => ({ provider: ref.provider, reference: ref.reference })),
+            );
+            return readResult;
+          }),
+        ),
         ServerSettings.layerTest({
           elevenLabs: {
             enabled: true,
@@ -888,9 +1063,7 @@ it.live(
             }),
           ),
         ),
-        Layer.mock(ThreadManagement.ThreadManagementService)({
-          getThreadShell: (id) => Effect.succeed(id === primary ? shell(id) : null),
-        }),
+        voiceThreads([{ id: primary }]),
         Layer.succeed(LiveKitVoiceBridgeOpener, async () => {
           bridgeCalls += 1;
           return {
@@ -1097,16 +1270,8 @@ it.live(
     const routes = voiceRealtimeRouteLayer.pipe(
       Layer.provide(
         Layer.mergeAll(
-          Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-            authenticateWebSocketUpgrade: () =>
-              Effect.succeed({
-                sessionId: AuthSessionId.make("voice-session-diag"),
-                subject: "fixture",
-                method: "browser-session-cookie",
-                scopes: AuthStandardClientScopes,
-              }),
-          }),
-          Layer.mock(SecretResolver.SecretResolver)({}),
+          voiceClientAuth(),
+          noSecretProviders,
           ServerSettings.layerTest({
             elevenLabs: {
               enabled: true,
@@ -1122,43 +1287,16 @@ it.live(
               ),
             ),
           ),
-          Layer.mock(ThreadManagement.ThreadManagementService)({
-            getThreadShell: (id) => {
-              if (id === internalBoom) {
-                return Effect.fail(new Error("sqlite secret-db-detail failed") as never);
-              }
-              if (id === archived) {
-                return Effect.succeed({
-                  ...(shell(id) as object),
-                  title: "Private archived title",
-                  archivedAt: "2026-01-01T00:00:00.000Z",
-                } as never);
-              }
-              if (id === deletedThread) {
-                return Effect.succeed({
-                  ...(shell(id) as object),
-                  title: "Private deleted title",
-                  deletedAt: "2026-01-01T00:00:00.000Z",
-                } as never);
-              }
-              if (id === sideChatThread) {
-                return Effect.succeed({
-                  ...(shell(id) as object),
-                  title: "Private side chat title",
-                  lineage: { sideChat: true },
-                } as never);
-              }
-              if (id === subagentThread) {
-                return Effect.succeed({
-                  ...(shell(id) as object),
-                  title: "Private subagent title",
-                  creationSource: "provider",
-                  lineage: { relationshipToParent: "subagent" },
-                } as never);
-              }
-              return Effect.succeed(null);
-            },
-          }),
+          voiceThreads(
+            [
+              { id: archived, title: "Private archived title", archived: true },
+              { id: deletedThread, title: "Private deleted title", status: "deleted" },
+              { id: sideChatThread, title: "Private side chat title", status: "side-chat" },
+              { id: subagentThread, title: "Private subagent title", status: "subagent" },
+            ],
+            {},
+            { id: internalBoom, message: "sqlite secret-db-detail failed" },
+          ),
         ),
       ),
     );
@@ -1248,16 +1386,8 @@ it.live(
     const routes = voiceRealtimeRouteLayer.pipe(
       Layer.provide(
         Layer.mergeAll(
-          Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-            authenticateWebSocketUpgrade: () =>
-              Effect.succeed({
-                sessionId: AuthSessionId.make("voice-model-session"),
-                subject: "fixture",
-                method: "browser-session-cookie",
-                scopes: AuthStandardClientScopes,
-              }),
-          }),
-          Layer.mock(SecretResolver.SecretResolver)({}),
+          voiceClientAuth(),
+          noSecretProviders,
           ServerSettings.layerTest({
             elevenLabs: {
               enabled: true,
@@ -1273,8 +1403,7 @@ it.live(
               ),
             ),
           ),
-          Layer.mock(ThreadManagement.ThreadManagementService)({
-            getThreadShell: (id) => Effect.succeed(id === primary ? shell(id) : null),
+          voiceThreads([{ id: primary }], {
             sendToThread: (input) => {
               if (input.modelSelection?.instanceId === disabledInstance) {
                 return Effect.fail(
@@ -1394,24 +1523,8 @@ it.live(
     const routes = voiceRealtimeRouteLayer.pipe(
       Layer.provide(
         Layer.mergeAll(
-          Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-            authenticateWebSocketUpgrade: (_request, channel) => {
-              channelsSeen.push(channel);
-              if (authMode === "unauthenticated") {
-                return Effect.fail(new Error("missing-media-ticket") as never);
-              }
-              return Effect.succeed({
-                sessionId: AuthSessionId.make("voice-auth-fixture"),
-                subject: "fixture",
-                method: "bearer-access-token",
-                scopes:
-                  authMode === "read-only"
-                    ? [AuthOrchestrationReadScope]
-                    : [AuthOrchestrationOperateScope],
-              });
-            },
-          }),
-          Layer.mock(SecretResolver.SecretResolver)({}),
+          voiceClientAuth(() => authMode, channelsSeen),
+          noSecretProviders,
           ServerSettings.layerTest({
             elevenLabs: { enabled: true, apiKey: "sk-synthetic-unused", voiceId: "VoiceFixture01" },
             liveKitVoice: {
@@ -1430,9 +1543,7 @@ it.live(
               );
             }),
           ),
-          Layer.mock(ThreadManagement.ThreadManagementService)({
-            getThreadShell: (id) => Effect.succeed(id === primary ? shell(id) : null),
-          }),
+          voiceThreads([{ id: primary }]),
           Layer.succeed(LiveKitVoiceBridgeOpener, async () => {
             bridgeOpened();
             return {
@@ -1482,16 +1593,8 @@ it.live(
     const routes = voiceRealtimeRouteLayer.pipe(
       Layer.provide(
         Layer.mergeAll(
-          Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-            authenticateWebSocketUpgrade: () =>
-              Effect.succeed({
-                sessionId: AuthSessionId.make("voice-lk-mobile-fixture"),
-                subject: "mobile-fixture",
-                method: "bearer-access-token",
-                scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
-              }),
-          }),
-          Layer.mock(SecretResolver.SecretResolver)({}),
+          voiceClientAuth(() => "mobile"),
+          noSecretProviders,
           ServerSettings.layerTest({
             elevenLabs: { enabled: true, apiKey: "sk-synthetic-lk", voiceId: "VoiceFixture01" },
             liveKitVoice: {
@@ -1512,9 +1615,7 @@ it.live(
               ),
             ),
           ),
-          Layer.mock(ThreadManagement.ThreadManagementService)({
-            getThreadShell: (id) =>
-              Effect.succeed(id === primary || id === other ? shell(id) : null),
+          voiceThreads([{ id: primary }, { id: other }], {
             sendToThread: (input) =>
               Effect.sync(() => {
                 if (!sent.some(({ commandId }) => commandId === input.commandId)) {
@@ -1819,17 +1920,9 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
-            Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-              authenticateWebSocketUpgrade: () =>
-                Effect.succeed({
-                  sessionId: AuthSessionId.make("named-desktop-fixture"),
-                  subject: "fixture",
-                  method: "browser-session-cookie",
-                  scopes: AuthStandardClientScopes,
-                }),
-            }),
-            Layer.mock(SecretResolver.SecretResolver)({}),
+            localEnvironment(environmentId),
+            voiceClientAuth(),
+            noSecretProviders,
             ServerSettings.layerTest({
               elevenLabs: {
                 ...DEFAULT_SERVER_SETTINGS.elevenLabs,
@@ -1845,64 +1938,58 @@ it.live(
               },
             }),
             Layer.succeed(HttpClient.HttpClient, HttpClient.make(mint)),
-            Layer.mock(ThreadManagement.ThreadManagementService)({
-              getThreadShell: (id) =>
-                Effect.succeed(
-                  id === ThreadId.make("archived-thread")
-                    ? ({
-                        ...(shell(id) as object),
-                        archivedAt: "2026-01-01T00:00:00.000Z",
-                        modelSelection: modelA,
-                      } as never)
-                    : ({
-                        ...(shell(id) as object),
-                        modelSelection: id === other ? modelB : modelA,
-                      } as never),
-                ),
-              sendToThread: sent,
-              interruptThread: interrupt,
-              waitForThread: (input) =>
-                Effect.promise(async () => {
-                  if (input.runId === otherRunId) {
-                    await releaseResultB.promise;
-                    return {
-                      run: { id: otherRunId, status: "completed", modelSelection: modelB },
-                      timedOut: false,
-                    } as never;
-                  }
-                  if (input.runId === laterRunId) {
-                    await releaseResultA.promise;
-                    return {
-                      run: { id: laterRunId, status: "completed", modelSelection: modelA },
-                      timedOut: false,
-                    } as never;
-                  }
-                  await cancelled.promise;
-                  return { run: { id: runId, status: "interrupted" }, timedOut: false } as never;
-                }),
-              getProjectThreadRecords: (target) =>
-                Effect.succeed({
-                  messages:
-                    target.threadId === other
-                      ? [
-                          {
-                            runId: otherRunId,
-                            role: "assistant",
-                            streaming: false,
-                            text: "Answer grounded in thread B with model B.",
-                          },
-                        ]
-                      : [
-                          { runId, role: "assistant", streaming: false, text: "Other run" },
-                          {
-                            runId: laterRunId,
-                            role: "assistant",
-                            streaming: false,
-                            text: "Answer grounded in thread A with model A.",
-                          },
-                        ],
-                } as never),
-            }),
+            voiceThreads(
+              [
+                { id: primary, model: modelA },
+                { id: other, model: modelB },
+                { id: ThreadId.make("archived-thread"), model: modelA, archived: true },
+              ],
+              {
+                sendToThread: sent,
+                interruptThread: interrupt,
+                waitForThread: (input) =>
+                  Effect.promise(async () => {
+                    if (input.runId === otherRunId) {
+                      await releaseResultB.promise;
+                      return {
+                        run: { id: otherRunId, status: "completed", modelSelection: modelB },
+                        timedOut: false,
+                      } as never;
+                    }
+                    if (input.runId === laterRunId) {
+                      await releaseResultA.promise;
+                      return {
+                        run: { id: laterRunId, status: "completed", modelSelection: modelA },
+                        timedOut: false,
+                      } as never;
+                    }
+                    await cancelled.promise;
+                    return { run: { id: runId, status: "interrupted" }, timedOut: false } as never;
+                  }),
+                getProjectThreadRecords: (target) =>
+                  Effect.succeed({
+                    messages:
+                      target.threadId === other
+                        ? [
+                            {
+                              runId: otherRunId,
+                              role: "assistant",
+                              streaming: false,
+                              text: "Answer grounded in thread B with model B.",
+                            },
+                          ]
+                        : [
+                            { runId, role: "assistant", streaming: false, text: "Other run" },
+                            {
+                              runId: laterRunId,
+                              role: "assistant",
+                              streaming: false,
+                              text: "Answer grounded in thread A with model A.",
+                            },
+                          ],
+                  } as never),
+              },
+            ),
             Layer.succeed(LiveKitVoiceBridgeOpener, bridge),
             Layer.succeed(
               NamedTalkOpener,
@@ -2232,17 +2319,9 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
-            Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-              authenticateWebSocketUpgrade: () =>
-                Effect.succeed({
-                  sessionId: AuthSessionId.make("named-web-fixture"),
-                  subject: "fixture",
-                  method: "browser-session-cookie",
-                  scopes: AuthStandardClientScopes,
-                }),
-            }),
-            Layer.mock(SecretResolver.SecretResolver)({}),
+            localEnvironment(environmentId),
+            voiceClientAuth(),
+            noSecretProviders,
             ServerSettings.layerTest({
               elevenLabs: {
                 ...DEFAULT_SERVER_SETTINGS.elevenLabs,
@@ -2258,10 +2337,10 @@ it.live(
               },
             }),
             Layer.succeed(HttpClient.HttpClient, HttpClient.make(mint)),
-            Layer.mock(ThreadManagement.ThreadManagementService)({
-              getThreadShell: (id) =>
-                Effect.succeed({ ...(shell(id) as object), modelSelection: model } as never),
-            }),
+            voiceThreads([
+              { id: primary, model },
+              { id: other, model },
+            ]),
             Layer.succeed(LiveKitVoiceBridgeOpener, bridge),
             Layer.succeed(
               NamedTalkOpener,
@@ -2384,17 +2463,9 @@ it.live.each([
               tailscaleServeEnabled: false,
             })),
           ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-          Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
-          Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-            authenticateWebSocketUpgrade: () =>
-              Effect.succeed({
-                sessionId: AuthSessionId.make("named-bad-fixture"),
-                subject: "fixture",
-                method: "browser-session-cookie",
-                scopes: AuthStandardClientScopes,
-              }),
-          }),
-          Layer.mock(SecretResolver.SecretResolver)({}),
+          localEnvironment(environmentId),
+          voiceClientAuth(),
+          noSecretProviders,
           ServerSettings.layerTest({
             elevenLabs: {
               ...DEFAULT_SERVER_SETTINGS.elevenLabs,
@@ -2411,10 +2482,7 @@ it.live.each([
             },
           }),
           Layer.succeed(HttpClient.HttpClient, HttpClient.make(mint)),
-          Layer.mock(ThreadManagement.ThreadManagementService)({
-            getThreadShell: (id) =>
-              Effect.succeed({ ...(shell(id) as object), modelSelection: model } as never),
-          }),
+          voiceThreads([{ id: primary, model }]),
           Layer.succeed(LiveKitVoiceBridgeOpener, bridge),
           ConfigProvider.layer(ConfigProvider.fromEnv({ env })),
         ),
@@ -2495,23 +2563,12 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
-            Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-              authenticateWebSocketUpgrade: () =>
-                Effect.succeed({
-                  sessionId: AuthSessionId.make("named-gemini-rotation-session"),
-                  subject: "fixture",
-                  method: "browser-session-cookie",
-                  scopes: AuthStandardClientScopes,
-                }),
-            }),
-            Layer.mock(SecretResolver.SecretResolver)({ read: secretResolverRead }),
+            localEnvironment(environmentId),
+            voiceClientAuth(),
+            withVaultRead(secretResolverRead),
             Layer.succeed(ServerSettings.ServerSettingsService, serverSettings),
             Layer.succeed(HttpClient.HttpClient, HttpClient.make(mint)),
-            Layer.mock(ThreadManagement.ThreadManagementService)({
-              getThreadShell: (id) =>
-                Effect.succeed({ ...(shell(id) as object), modelSelection: model } as never),
-            }),
+            voiceThreads([{ id: primary, model }]),
             Layer.succeed(LiveKitVoiceBridgeOpener, bridge),
             Layer.succeed(
               NamedTalkOpener,
@@ -2657,17 +2714,9 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
-            Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-              authenticateWebSocketUpgrade: () =>
-                Effect.succeed({
-                  sessionId: AuthSessionId.make("named-gemini-ref-session"),
-                  subject: "fixture",
-                  method: "browser-session-cookie",
-                  scopes: AuthStandardClientScopes,
-                }),
-            }),
-            Layer.mock(SecretResolver.SecretResolver)({ read: resolverRead }),
+            localEnvironment(environmentId),
+            voiceClientAuth(),
+            withVaultRead(resolverRead),
             ServerSettings.layerTest({
               elevenLabs: {
                 ...DEFAULT_SERVER_SETTINGS.elevenLabs,
@@ -2683,10 +2732,7 @@ it.live(
               },
             }),
             Layer.succeed(HttpClient.HttpClient, HttpClient.make(mint)),
-            Layer.mock(ThreadManagement.ThreadManagementService)({
-              getThreadShell: (id) =>
-                Effect.succeed({ ...(shell(id) as object), modelSelection: model } as never),
-            }),
+            voiceThreads([{ id: primary, model }]),
             Layer.succeed(LiveKitVoiceBridgeOpener, bridge),
             Layer.succeed(
               NamedTalkOpener,
@@ -2805,17 +2851,9 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
-            Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-              authenticateWebSocketUpgrade: () =>
-                Effect.succeed({
-                  sessionId: AuthSessionId.make("named-reconnect-session"),
-                  subject: "fixture",
-                  method: "browser-session-cookie",
-                  scopes: AuthStandardClientScopes,
-                }),
-            }),
-            Layer.mock(SecretResolver.SecretResolver)({}),
+            localEnvironment(environmentId),
+            voiceClientAuth(),
+            noSecretProviders,
             ServerSettings.layerTest({
               superbotThreadId: durableSuperThread,
               liveKitVoice: {
@@ -2830,17 +2868,7 @@ it.live(
               HttpClient.HttpClient,
               HttpClient.make(() => Effect.die("Unexpected ElevenLabs HTTP call")),
             ),
-            Layer.mock(ThreadManagement.ThreadManagementService)({
-              getThreadShell: (id) =>
-                Effect.succeed(
-                  id === durableSuperThread
-                    ? ({
-                        ...(shell(id) as object),
-                        title: "Superbot",
-                        modelSelection: model,
-                      } as never)
-                    : null,
-                ),
+            voiceThreads([{ id: durableSuperThread, model, title: "Superbot" }], {
               sendToThread: (input) =>
                 Effect.sync(() => {
                   const runNumber = writtenTurns.length + 1;
@@ -3071,17 +3099,9 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
-            Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-              authenticateWebSocketUpgrade: () =>
-                Effect.succeed({
-                  sessionId: AuthSessionId.make("named-guard-session"),
-                  subject: "fixture",
-                  method: "browser-session-cookie",
-                  scopes: AuthStandardClientScopes,
-                }),
-            }),
-            Layer.mock(SecretResolver.SecretResolver)({}),
+            localEnvironment(environmentId),
+            voiceClientAuth(),
+            noSecretProviders,
             ServerSettings.layerTest({
               superbotThreadId: durableSuperThread,
               liveKitVoice: {
@@ -3096,24 +3116,10 @@ it.live(
               HttpClient.HttpClient,
               HttpClient.make(() => Effect.die("Unexpected ElevenLabs HTTP call")),
             ),
-            Layer.mock(ThreadManagement.ThreadManagementService)({
-              getThreadShell: (id) =>
-                Effect.succeed(
-                  id === durableSuperThread
-                    ? ({
-                        ...(shell(id) as object),
-                        title: "Superbot",
-                        modelSelection: model,
-                      } as never)
-                    : id === regularTaskThread
-                      ? ({
-                          ...(shell(id) as object),
-                          title: "Desktop Superbot Harness UI",
-                          modelSelection: model,
-                        } as never)
-                      : null,
-                ),
-            }),
+            voiceThreads([
+              { id: durableSuperThread, model, title: "Superbot" },
+              { id: regularTaskThread, model, title: "Desktop Superbot Harness UI" },
+            ]),
             Layer.succeed(LiveKitVoiceBridgeOpener, () =>
               Promise.reject(new Error("Unexpected ElevenLabs bridge fallback")),
             ),
@@ -3288,9 +3294,9 @@ it.live(
           Layer.provide(
             Layer.mergeAll(
               lanDesktopConfigLayer,
-              Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
+              localEnvironment(environmentId),
               Layer.succeed(EnvironmentAuth.EnvironmentAuth, auth),
-              Layer.mock(SecretResolver.SecretResolver)({}),
+              noSecretProviders,
               ServerSettings.layerTest({
                 superbotThreadId: durableSuperThread,
                 liveKitVoice: {
@@ -3305,18 +3311,7 @@ it.live(
                 HttpClient.HttpClient,
                 HttpClient.make(() => Effect.die("Unexpected ElevenLabs HTTP call")),
               ),
-              Layer.mock(ThreadManagement.ThreadManagementService)({
-                getThreadShell: (id) =>
-                  Effect.succeed(
-                    id === durableSuperThread
-                      ? ({
-                          ...(shell(id) as object),
-                          title: "Superbot",
-                          modelSelection: model,
-                        } as never)
-                      : null,
-                  ),
-              }),
+              voiceThreads([{ id: durableSuperThread, model, title: "Superbot" }]),
               Layer.succeed(LiveKitVoiceBridgeOpener, () =>
                 Promise.reject(new Error("Unexpected ElevenLabs bridge fallback")),
               ),
@@ -3706,17 +3701,9 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
-            Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-              authenticateWebSocketUpgrade: () =>
-                Effect.succeed({
-                  sessionId: AuthSessionId.make("named-gate2-session"),
-                  subject: "fixture",
-                  method: "browser-session-cookie",
-                  scopes: AuthStandardClientScopes,
-                }),
-            }),
-            Layer.mock(SecretResolver.SecretResolver)({}),
+            localEnvironment(environmentId),
+            voiceClientAuth(),
+            noSecretProviders,
             ServerSettings.layerTest({
               superbotThreadId: authorizedThread,
               liveKitVoice: {
@@ -3728,13 +3715,7 @@ it.live(
               },
             }),
             Layer.succeed(HttpClient.HttpClient, HttpClient.make(mint)),
-            Layer.mock(ThreadManagement.ThreadManagementService)({
-              getThreadShell: (id) =>
-                Effect.succeed(
-                  id === authorizedThread
-                    ? ({ ...(shell(id) as object), modelSelection: model } as never)
-                    : null,
-                ),
+            voiceThreads([{ id: authorizedThread, model }], {
               sendToThread: sent,
               interruptThread: (input) =>
                 Effect.sync(() => {
@@ -4080,21 +4061,19 @@ it.live.each(["desktop", "standalone", "cluster"])(
       const dispatched: Array<ThreadId> = [];
       let activeConnector: {
         readonly pid: number;
+        readonly connectedOrConfiguredAt: Effect.Effect<number>;
         readonly readyConnections: number | null;
         readonly hostname: string | null;
+        readonly origin: string | null;
         readonly protocol: string | null;
       } | null = {
         pid: 4242,
+        connectedOrConfiguredAt: Effect.succeed(0),
         readyConnections: 4,
         hostname: tunnelHostname,
+        origin: null,
         protocol: "quic",
       };
-
-      const managedRuntimeMock = Layer.mock(
-        CloudManagedEndpointRuntime.CloudManagedEndpointRuntime,
-      )({
-        inspectConnector: Effect.sync(() => activeConnector),
-      });
 
       const serverConfigLayer = Layer.effect(
         ServerConfig,
@@ -4111,12 +4090,40 @@ it.live.each(["desktop", "standalone", "cluster"])(
         }),
       ).pipe(Layer.provide(ServerConfig.layerTest(directory, { prefix: "t3-cloud-talk-cfg-" })));
 
+      // Supply connector observations without starting a tunnel or accessing a relay.
+      const connectorLayer = Layer.effect(
+        CloudManagedEndpointRuntime.CloudManagedEndpointRuntime,
+        Effect.map(CloudManagedEndpointRuntime.make, (runtime) =>
+          CloudManagedEndpointRuntime.CloudManagedEndpointRuntime.of({
+            ...runtime,
+            inspectConnector: Effect.sync(() => activeConnector),
+          }),
+        ),
+      ).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            RelayClient.layerCloudflared({ baseDir: directory }),
+            RelayClientLedger.layerTest,
+            ServerSecretStore.layer,
+            ManagedPolicy.layerTest(),
+          ),
+        ),
+        Layer.provide(
+          Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make(() => Effect.die("Unexpected relay HTTP request")),
+          ),
+        ),
+        Layer.provide(serverConfigLayer),
+        Layer.provide(Layer.merge(NodeServices.layer, NodePlatformCrypto.layer)),
+      );
+
       const baseStorageLayer = Layer.mergeAll(
         ServerSecretStore.layer,
         SqlitePersistence.layerCliConfig,
         ManagedPolicy.layer,
         layerIdentity,
-        managedRuntimeMock,
+        connectorLayer,
       ).pipe(Layer.provideMerge(serverConfigLayer));
 
       const realAuthLayer = EnvironmentAuth.layer.pipe(Layer.provideMerge(baseStorageLayer));
@@ -4176,10 +4183,8 @@ it.live.each(["desktop", "standalone", "cluster"])(
               envLayer,
               Layer.succeed(EnvironmentAuth.EnvironmentAuth, auth),
               Layer.succeed(ServerSecretStore.ServerSecretStore, secretStore),
-              Layer.mock(ServerEnvironment)({
-                getEnvironmentId: Effect.succeed(localEnvironmentId),
-              }),
-              managedRuntimeMock,
+              localEnvironment(localEnvironmentId),
+              connectorLayer,
               serverConfigLayer,
               ServerSettings.layerTest({
                 superbotThreadId: durableSuperThread,
@@ -4193,19 +4198,10 @@ it.live.each(["desktop", "standalone", "cluster"])(
                     target === "cluster" ? "" : "AIzaSyCloudOwnerFixtureGeminiKey1234567890",
                 },
               }),
-              Layer.mock(SecretResolver.SecretResolver)({}),
-              Layer.mock(ThreadManagement.ThreadManagementService)({
-                getThreadShell: (id) =>
-                  Effect.succeed(
-                    id === durableSuperThread
-                      ? ({
-                          ...(shell(id) as object),
-                          title: "Superbot",
-                          modelSelection: cloudModelSelection,
-                        } as never)
-                      : null,
-                  ),
-              }),
+              noSecretProviders,
+              voiceThreads([
+                { id: durableSuperThread, model: cloudModelSelection, title: "Superbot" },
+              ]),
               Layer.succeed(LiveKitVoiceBridgeOpener, () =>
                 Promise.reject(new Error("Unexpected legacy bridge fallback")),
               ),
@@ -4558,8 +4554,10 @@ it.live.each(["desktop", "standalone", "cluster"])(
           // Restore connector, then revoke CloudLink -> still 403!
           activeConnector = {
             pid: 4242,
+            connectedOrConfiguredAt: Effect.succeed(0),
             readyConnections: 4,
             hostname: tunnelHostname,
+            origin: null,
             protocol: "quic",
           };
           yield* secretStore.set(CLOUD_LINK_REVOKED, encodeBytes("true"));
@@ -4799,9 +4797,7 @@ it.live(
           Layer.succeed(SessionStore.SessionStore, sessions),
           Layer.succeed(ServerSecretStore.ServerSecretStore, secretStore),
           Layer.succeed(ServerConfig, config),
-          Layer.mock(ServerEnvironment)({
-            getEnvironmentId: Effect.succeed(environmentId),
-          }),
+          localEnvironment(environmentId),
           ServerSettings.layerTest({
             superbotThreadId: durableSuperThread,
             liveKitVoice: {
@@ -4812,19 +4808,10 @@ it.live(
               geminiApiKey: "AIzaSyTestGeminiLiveKey0123456789abcdef",
             },
           }),
-          Layer.mock(SecretResolver.SecretResolver)({}),
-          Layer.mock(ThreadManagement.ThreadManagementService)({
-            getThreadShell: (id) =>
-              Effect.succeed(
-                id === durableSuperThread
-                  ? ({
-                      ...(shell(id) as object),
-                      title: "Superbot",
-                      modelSelection: pairedModelSelection,
-                    } as never)
-                  : null,
-              ),
-          }),
+          noSecretProviders,
+          voiceThreads([
+            { id: durableSuperThread, model: pairedModelSelection, title: "Superbot" },
+          ]),
           Layer.succeed(LiveKitVoiceBridgeOpener, () =>
             Promise.reject(new Error("Unexpected legacy bridge fallback")),
           ),
@@ -5168,26 +5155,15 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest(directory, directory))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
-            Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-              authenticateWebSocketUpgrade: () =>
-                Effect.succeed({
-                  sessionId: AuthSessionId.make("named-voice-switch-session"),
-                  subject: "fixture",
-                  method: "browser-session-cookie",
-                  scopes: AuthStandardClientScopes,
-                }),
-            }),
-            Layer.mock(SecretResolver.SecretResolver)({}),
+            localEnvironment(environmentId),
+            voiceClientAuth(),
+            noSecretProviders,
             Layer.succeed(ServerSettings.ServerSettingsService, serverSettings),
             Layer.succeed(
               HttpClient.HttpClient,
               HttpClient.make(() => Effect.die("Unexpected ElevenLabs call")),
             ),
-            Layer.mock(ThreadManagement.ThreadManagementService)({
-              getThreadShell: (id) =>
-                Effect.succeed({ ...(shell(id) as object), modelSelection: model } as never),
-            }),
+            voiceThreads([{ id: primary, model }]),
             Layer.succeed(LiveKitVoiceBridgeOpener, () =>
               Promise.reject(new Error("Unexpected legacy bridge fallback")),
             ),
@@ -5307,50 +5283,56 @@ it.live(
                 tailscaleServeEnabled: false,
               })),
             ).pipe(Layer.provide(ServerConfig.layerTest("/tmp", "/tmp"))),
-            Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(environmentId) }),
-            Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-              authenticateWebSocketUpgrade: () =>
-                Effect.succeed({
-                  sessionId: AuthSessionId.make("named-busy-check-session"),
-                  subject: "fixture",
-                  method: "browser-session-cookie",
-                  scopes: AuthStandardClientScopes,
-                }),
-            }),
-            Layer.mock(SecretResolver.SecretResolver)({}),
+            localEnvironment(environmentId),
+            voiceClientAuth(),
+            noSecretProviders,
             Layer.succeed(ServerSettings.ServerSettingsService, serverSettings),
             Layer.succeed(
               HttpClient.HttpClient,
               HttpClient.make(() => Effect.die("Unexpected ElevenLabs call")),
             ),
-            Layer.mock(ThreadManagement.ThreadManagementService)({
-              getThreadShell: (id) =>
-                Effect.succeed({
-                  ...(shell(id) as object),
-                  projectId: projectAlpha,
-                  modelSelection: model,
-                } as never),
-              getProjectThreadRecords: () =>
-                Effect.succeed({ runs: [{ status: "completed" }] } as never),
-              getShellSnapshot: () =>
-                Effect.succeed({
-                  schemaVersion: 1,
-                  snapshotSequence: 1,
-                  threads: [
-                    {
-                      id: ThreadId.make("worker-alpha-1"),
-                      projectId: projectAlpha,
-                      activeRunId: alphaWorkerActiveRunId,
-                    },
-                    {
-                      id: ThreadId.make("worker-beta-1"),
-                      projectId: projectBeta,
-                      activeRunId: betaWorkerActiveRunId,
-                    },
-                  ],
-                  archivedThreads: [],
-                } as never),
-            }),
+            voiceThreads(
+              [
+                {
+                  id: primary,
+                  project: projectAlpha,
+                  model: {
+                    instanceId: ProviderInstanceId.make(model.provider),
+                    model: model.model,
+                  },
+                },
+                {
+                  id: regularTask,
+                  project: projectAlpha,
+                  model: {
+                    instanceId: ProviderInstanceId.make(model.provider),
+                    model: model.model,
+                  },
+                },
+              ],
+              {
+                getProjectThreadRecords: () =>
+                  Effect.succeed({ runs: [{ status: "completed" }] } as never),
+                getShellSnapshot: () =>
+                  Effect.succeed({
+                    schemaVersion: 1,
+                    snapshotSequence: 1,
+                    threads: [
+                      {
+                        id: ThreadId.make("worker-alpha-1"),
+                        projectId: projectAlpha,
+                        activeRunId: alphaWorkerActiveRunId,
+                      },
+                      {
+                        id: ThreadId.make("worker-beta-1"),
+                        projectId: projectBeta,
+                        activeRunId: betaWorkerActiveRunId,
+                      },
+                    ],
+                    archivedThreads: [],
+                  } as never),
+              },
+            ),
             Layer.succeed(LiveKitVoiceBridgeOpener, () =>
               Promise.reject(new Error("Unexpected legacy bridge fallback")),
             ),

@@ -42,11 +42,14 @@ export function makeOpenClawInterruptionWatch() {
             if (reply === undefined || !reply.startsWith(OPENCLAW_INTERRUPTION_PREFIX)) {
               return undefined;
             }
-            return makeProviderFailure({
-              message: reply.slice(OPENCLAW_INTERRUPTION_PREFIX.length).trim() || reply,
-              code: "openclaw_interruption",
-              class: "provider_error",
-            });
+            return {
+              failure: makeProviderFailure({
+                message: reply.slice(OPENCLAW_INTERRUPTION_PREFIX.length).trim() || reply,
+                code: "openclaw_interruption",
+                class: "provider_error",
+              }),
+              threadDisposition: "reusable" as const,
+            };
           });
       }),
   };

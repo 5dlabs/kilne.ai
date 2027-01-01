@@ -1,9 +1,14 @@
-import type { AnkraMergeTrain, AnkraMergeTrainEntry, AnkraRepository } from "@t3tools/contracts";
+import { T, useGT, useMessages, Var } from "gt-react";
+import type {
+  AnkraMergeTrain,
+  AnkraMergeTrainEntry,
+  AnkraRepository,
+} from "@t3tools/contracts/ankraPipeline";
 import { AlertTriangleIcon, ExternalLinkIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
-import { formatRelativeTimeLabel } from "~/timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -35,6 +40,8 @@ function EntryRow({
   readonly onOpenPullRequest: (pullRequestNumber: number) => void;
   readonly children?: React.ReactNode;
 }) {
+  const resolve = useMessages();
+  const gt = useGT();
   const { label, variant } = mergeTrainStatusPresentation(entry.status);
   const explanation = mergeTrainEntryExplanation(entry);
   const testRunId = entry.testedByRunId;
@@ -66,7 +73,7 @@ function EntryRow({
           </Badge>
           {entry.isInSideLane ? (
             <Badge variant="warning" size="sm">
-              Side lane
+              <T>Side lane</T>
             </Badge>
           ) : null}
         </div>
@@ -74,15 +81,31 @@ function EntryRow({
           {entry.author ? <span>{entry.author}</span> : null}
           {entry.headSha ? <span className="font-mono">{entry.headSha.slice(0, 7)}</span> : null}
           {entry.parentPullRequestNumber !== null ? (
-            <span>Stacked on #{entry.parentPullRequestNumber}</span>
+            <span>
+              <T>
+                Stacked on #<Var>{entry.parentPullRequestNumber}</Var>
+              </T>
+            </span>
           ) : null}
-          {entry.attempt > 1 ? <span>Attempt {entry.attempt}</span> : null}
-          {isBatched ? <span>Tested with #{entry.testedByPullRequestNumber}</span> : null}
+          {entry.attempt > 1 ? (
+            <span>
+              <T>
+                Attempt <Var>{entry.attempt}</Var>
+              </T>
+            </span>
+          ) : null}
+          {isBatched ? (
+            <span>
+              <T>
+                Tested with #<Var>{entry.testedByPullRequestNumber}</Var>
+              </T>
+            </span>
+          ) : null}
           <span>
             {place !== null
-              ? `Added ${formatRelativeTimeLabel(entry.enqueuedAt, nowMs)}`
+              ? gt`Added ${{ time: formatRelativeTimeLabel(entry.enqueuedAt, resolve, nowMs) }}`
               : entry.finishedAt
-                ? formatRelativeTimeLabel(entry.finishedAt, nowMs)
+                ? formatRelativeTimeLabel(entry.finishedAt, resolve, nowMs)
                 : null}
           </span>
         </div>
@@ -91,7 +114,7 @@ function EntryRow({
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         {testRunId !== null ? (
           <Button type="button" size="xs" variant="outline" onClick={() => onOpenRun(testRunId)}>
-            View test run
+            <T>View test run</T>
           </Button>
         ) : null}
         {children}
@@ -129,6 +152,7 @@ export function AnkraMergeTrainView({
   readonly onOpenPullRequest: (pullRequestNumber: number) => void;
   readonly onOpenPortal: () => void;
 }) {
+  const gt = useGT();
   const [addOpen, setAddOpen] = useState(false);
   const [busyEntryId, setBusyEntryId] = useState<string | null>(null);
 
@@ -146,11 +170,13 @@ export function AnkraMergeTrainView({
 
   const errorAlert = error ? (
     <Alert variant="error">
-      <AlertTitle>Failed to load the merge train</AlertTitle>
+      <AlertTitle>
+        <T>Failed to load the merge train</T>
+      </AlertTitle>
       <AlertDescription>{error}</AlertDescription>
       <AlertAction>
         <Button type="button" size="xs" variant="outline" onClick={onRetry}>
-          Retry
+          <T>Retry</T>
         </Button>
       </AlertAction>
     </Alert>
@@ -173,7 +199,11 @@ export function AnkraMergeTrainView({
         {train.isBaseRed ? (
           <Alert variant="warning">
             <AlertTriangleIcon />
-            <AlertTitle>{repository.defaultBranch} is failing</AlertTitle>
+            <AlertTitle>
+              <T>
+                <Var>{repository.defaultBranch}</Var> is failing
+              </T>
+            </AlertTitle>
             {train.baseRedSummary ? (
               <AlertDescription>{train.baseRedSummary}</AlertDescription>
             ) : null}
@@ -182,14 +212,16 @@ export function AnkraMergeTrainView({
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-0 flex-1">
-            <h2 className="font-semibold text-base text-foreground">Merge train</h2>
+            <h2 className="font-semibold text-base text-foreground">
+              <T>Merge train</T>
+            </h2>
             <p className="text-xs text-muted-foreground">
               {train.enabled
                 ? [
                     `Tests ${train.maxCars} pull request${train.maxCars === 1 ? "" : "s"} at once${train.isMaxCarsAuto ? " (automatic)" : ""}`,
                     ...(train.autoAdmit === "on" ? ["Ankra adds green pull requests itself"] : []),
                   ].join(" · ")
-                : "The merge train is off for this repository. Turn it on in Ankra to queue pull requests."}
+                : gt`The merge train is off for this repository. Turn it on in Ankra to queue pull requests.`}
             </p>
           </div>
           {train.enabled ? (
@@ -201,21 +233,21 @@ export function AnkraMergeTrainView({
               onClick={() => setAddOpen(true)}
             >
               <PlusIcon />
-              Add pull request
+              <T>Add pull request</T>
             </Button>
           ) : (
             <Button type="button" size="xs" variant="outline" onClick={onOpenPortal}>
-              Set up in Ankra
+              <T>Set up in Ankra</T>
               <ExternalLinkIcon />
             </Button>
           )}
         </div>
 
         {train.enabled || train.entries.length > 0 ? (
-          <section aria-label="Merge train queue" className="rounded-lg border border-border">
+          <section aria-label={gt`Merge train queue`} className="rounded-lg border border-border">
             {train.entries.length === 0 ? (
               <p className="p-6 text-center text-xs text-muted-foreground">
-                No pull requests are on the train.
+                <T>No pull requests are on the train.</T>
               </p>
             ) : (
               <ol className="divide-y divide-border">
@@ -235,7 +267,7 @@ export function AnkraMergeTrainView({
                           )
                         }
                       >
-                        Move to front
+                        <T>Move to front</T>
                       </Button>
                     ) : null}
                     <Button
@@ -253,7 +285,7 @@ export function AnkraMergeTrainView({
                         )
                       }
                     >
-                      Remove
+                      <T>Remove</T>
                     </Button>
                   </EntryRow>
                 ))}
@@ -263,8 +295,10 @@ export function AnkraMergeTrainView({
         ) : null}
 
         {train.recent.length > 0 ? (
-          <section aria-label="Recently left the merge train" className="space-y-2">
-            <h3 className="font-medium text-sm text-foreground">Recently left</h3>
+          <section aria-label={gt`Recently left the merge train`} className="space-y-2">
+            <h3 className="font-medium text-sm text-foreground">
+              <T>Recently left</T>
+            </h3>
             <ul className="divide-y divide-border rounded-lg border border-border">
               {train.recent.map((entry) => (
                 <EntryRow key={entry.id} entry={entry} place={null} {...rowProps} />

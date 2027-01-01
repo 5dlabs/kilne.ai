@@ -51,7 +51,8 @@ vi.mock("@clerk/react", () => ({
   useClerk: () => ({ openSignIn: vi.fn() }),
 }));
 
-vi.mock("./cloud/publicConfig", () => ({
+vi.mock("./cloud/publicConfig", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./cloud/publicConfig")>()),
   hasCloudPublicConfig: () => mockState.configured,
 }));
 

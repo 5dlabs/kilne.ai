@@ -6,6 +6,8 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
+import { msg } from "gt-react";
+import { m } from "../../i18n/messages";
 import { NO_PROVIDER_MODEL_SELECTION } from "../../providerInstances";
 import type { EnsureRealtimeThreadResult } from "../../speech/voiceConversation";
 import { DEFAULT_INTERACTION_MODE, type Thread } from "../../types";
@@ -89,8 +91,11 @@ export function resolveComposerRealtimeVoiceTarget(
     return {
       threadId,
       modelSelection: undefined,
-      realtimeThreadBlockedReason:
-        "Voice turns support a single model at a time. Switch off multi-model mode in the composer to talk in this chat.",
+      realtimeThreadBlockedReason: m(
+        msg(
+          "Voice turns support a single model at a time. Switch off multi-model mode in the composer to talk in this chat.",
+        ),
+      ),
       ensureRealtimeThread: undefined,
     };
   }
@@ -102,8 +107,8 @@ export function resolveComposerRealtimeVoiceTarget(
       threadId,
       modelSelection: undefined,
       realtimeThreadBlockedReason: input.providerCatalogPending
-        ? "Loading providers for this chat. Wait a moment and try again."
-        : "Select an available provider and model in this chat before starting voice.",
+        ? m(msg("Loading providers for this chat. Wait a moment and try again."))
+        : m(msg("Select an available provider and model in this chat before starting voice.")),
       ensureRealtimeThread: undefined,
     };
   }
@@ -112,7 +117,7 @@ export function resolveComposerRealtimeVoiceTarget(
     return {
       threadId,
       modelSelection: undefined,
-      realtimeThreadBlockedReason: "Select a model in this chat before starting voice.",
+      realtimeThreadBlockedReason: m(msg("Select a model in this chat before starting voice.")),
       ensureRealtimeThread: undefined,
     };
   }
@@ -151,7 +156,7 @@ export function resolveComposerRealtimeVoiceTarget(
     return {
       threadId,
       modelSelection: undefined,
-      realtimeThreadBlockedReason: "Select a project before starting voice in a new chat.",
+      realtimeThreadBlockedReason: m(msg("Select a project before starting voice in a new chat.")),
       ensureRealtimeThread: undefined,
     };
   }
@@ -187,7 +192,9 @@ export function resolveComposerRealtimeVoiceTarget(
         deps.onCreateFailed?.(environmentId, threadId);
         return {
           ok: false,
-          message: "Could not create this chat on the server before starting voice. Try again.",
+          message: m(
+            msg("Could not create this chat on the server before starting voice. Try again."),
+          ),
         };
       }
       if (result._tag === "Success") {
@@ -200,7 +207,9 @@ export function resolveComposerRealtimeVoiceTarget(
       deps.onCreateFailed?.(environmentId, threadId);
       return {
         ok: false,
-        message: "Could not create this chat on the server before starting voice. Try again.",
+        message: m(
+          msg("Could not create this chat on the server before starting voice. Try again."),
+        ),
       };
     },
   };

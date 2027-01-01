@@ -9,6 +9,9 @@ import type {
   SourceControlDiscoveryResult,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
+import { msg } from "gt-react-native";
+
+import { m } from "../../i18n/messages";
 
 export type StatusLevel =
   | "verified"
@@ -32,7 +35,7 @@ function disconnected(connection: EnvironmentConnectionPresentation): StatusRepo
     ? null
     : {
         level: "disconnected",
-        summary: "Environment is not connected, so nothing current can be checked.",
+        summary: m(msg("Environment is not connected, so nothing current can be checked.")),
         evidence: [`Connection: ${connectionStatusText(connection)}`],
       };
 }
@@ -73,7 +76,9 @@ export function executionHarnessStatus(input: {
   const configured: StatusReport = !provider
     ? {
         level: "not_configured",
-        summary: `Provider instance ${thread.providerInstanceId} is not configured on this environment.`,
+        summary: m(
+          msg`Provider instance ${{ instanceId: thread.providerInstanceId }} is not configured on this environment.`,
+        ),
         evidence: [],
       }
     : {
@@ -85,10 +90,10 @@ export function executionHarnessStatus(input: {
               : "configured",
         summary:
           !provider.enabled || provider.status === "disabled"
-            ? `${name} is disabled.`
+            ? m(msg`${{ name }} is disabled.`)
             : provider.status === "error"
-              ? `${name}: ${provider.message ?? "provider check failed"}`
-              : `Configured Kilne Harness: ${name}.`,
+              ? `${name}: ${provider.message ?? m(msg("provider check failed"))}`
+              : m(msg`Configured Kilne Harness: ${{ name }}.`),
         evidence: [
           `Provider check: ${provider.status} at ${provider.checkedAt}${checkFuture ? " (future-dated)" : checkStale ? " (stale)" : ""}`,
           `Sign-in: ${provider.auth.status}`,
@@ -103,13 +108,21 @@ export function executionHarnessStatus(input: {
       : (input.runs?.find((entry) => entry.id === run.runId)?.providerInstanceId ?? null);
   const lastExecution: StatusReport =
     run === null
-      ? { level: "unverified", summary: "No run has been observed for this chat.", evidence: [] }
+      ? {
+          level: "unverified",
+          summary: m(msg("No run has been observed for this chat.")),
+          evidence: [],
+        }
       : {
           level: run.status === "failed" ? "error" : "unverified",
           summary:
             ranOn !== null && ranOn !== thread.providerInstanceId
-              ? `Last run (${run.status}) used ${ranOn}, not the configured ${thread.providerInstanceId}.`
-              : `Last run ${run.status}${run.completedAt ? ` at ${run.completedAt}` : ""}. This is history, not a live connection.`,
+              ? m(
+                  msg`Last run (${{ status: run.status }}) used ${{ ranOn }}, not the configured ${{ instanceId: thread.providerInstanceId }}.`,
+                )
+              : m(
+                  msg`Last run ${{ status: run.status }}${{ at: run.completedAt ? ` at ${run.completedAt}` : "" }}. This is history, not a live connection.`,
+                ),
           evidence: [
             `Run: ${run.runId}`,
             `Ran on: ${ranOn ?? "unknown (run record not loaded)"}`,
@@ -130,49 +143,57 @@ export function executionHarnessStatus(input: {
     if (activity === "preparing" || activity === "queued" || activity === "starting")
       return {
         level: "unverified",
-        summary: `Run is ${activity}; the provider has not started a turn yet.`,
+        summary: m(msg`Run is ${{ activity }}; the provider has not started a turn yet.`),
         evidence: [],
       };
     if ((activity !== "running" && activity !== "waiting") || run?.turnEnded)
       return {
         level: "unverified",
-        summary:
-          "No turn is in progress. Kilne reports no provider connection between runs, so it cannot be verified now.",
+        summary: m(
+          msg(
+            "No turn is in progress. Kilne reports no provider connection between runs, so it cannot be verified now.",
+          ),
+        ),
         evidence: [],
       };
     const activeRunId = runtime?.activeRunId;
     if (run?.runId !== activeRunId)
       return {
         level: "unverified",
-        summary: "The active run is not the latest run, so its state cannot be attributed.",
+        summary: m(msg("The active run is not the latest run, so its state cannot be attributed.")),
         evidence: [`Active run: ${activeRunId}`, `Latest run: ${run?.runId ?? "none"}`],
       };
     if (ranOn === null)
       return {
         level: "unverified",
-        summary: `A turn is ${activity}, but the provider it runs on is unknown.`,
+        summary: m(msg`A turn is ${{ activity }}, but the provider it runs on is unknown.`),
         evidence: [`Active run: ${activeRunId}`],
       };
     if (ranOn !== thread.providerInstanceId)
       return {
         level: "unverified",
-        summary: `A turn is ${activity} on ${ranOn}, not the configured provider.`,
+        summary: m(msg`A turn is ${{ activity }} on ${{ ranOn }}, not the configured provider.`),
         evidence: [`Active run: ${activeRunId}`],
       };
     const missing = [
-      provider?.status !== "ready" || !provider.installed ? "a ready provider check" : null,
-      checkStale ? "a recent provider check" : null,
-      provider?.auth.status !== "authenticated" ? "a confirmed sign-in" : null,
+      provider?.status !== "ready" || !provider.installed ? m(msg("a ready provider check")) : null,
+      checkStale ? m(msg("a recent provider check")) : null,
+      provider?.auth.status !== "authenticated" ? m(msg("a confirmed sign-in")) : null,
     ].filter((entry) => entry !== null);
     return missing.length > 0
       ? {
           level: "unverified",
-          summary: `A turn is ${activity}, but this lacks ${missing.join(", ")}.`,
+          summary: m(
+            msg`A turn is ${{ activity }}, but this lacks ${{ missing: missing.join(", ") }}.`,
+          ),
           evidence: [],
         }
       : {
           level: "verified",
-          summary: `${name} is ${activity === "waiting" ? "waiting for input in" : "running"} a turn now.`,
+          summary:
+            activity === "waiting"
+              ? m(msg`${{ name }} is waiting for input in a turn now.`)
+              : m(msg`${{ name }} is running a turn now.`),
           evidence: [`Active run: ${activeRunId} on ${ranOn}`, "As of the server's latest update."],
         };
   })();
@@ -190,15 +211,16 @@ export function entireTrailStatus(input: {
   if (input.error)
     return {
       level: "unverified",
-      summary: "Could not check Entire.",
+      summary: m(msg("Could not check Entire.")),
       evidence: [input.error],
     };
-  if (!input.discovery) return { level: "unverified", summary: "Checking Entire…", evidence: [] };
+  if (!input.discovery)
+    return { level: "unverified", summary: m(msg("Checking Entire…")), evidence: [] };
   const entire = input.discovery.sourceControlProviders.find((item) => item.kind === "entire");
   if (!entire || entire.status === "missing")
     return {
       level: "not_configured",
-      summary: "Entire CLI is not installed on this environment.",
+      summary: m(msg("Entire CLI is not installed on this environment.")),
       evidence: entire ? [entire.installHint] : [],
     };
   const account = Option.getOrNull(entire.auth.account);
@@ -211,19 +233,19 @@ export function entireTrailStatus(input: {
     case "authenticated":
       return {
         level: "configured",
-        summary: "Entire CLI reports a signed-in account.",
+        summary: m(msg("Entire CLI reports a signed-in account.")),
         evidence,
       };
     case "unauthenticated":
       return {
         level: "not_configured",
-        summary: "Entire CLI reports no signed-in account.",
+        summary: m(msg("Entire CLI reports no signed-in account.")),
         evidence,
       };
     case "unknown":
       return {
         level: "unverified",
-        summary: "Entire CLI is installed; sign-in is unknown.",
+        summary: m(msg("Entire CLI is installed; sign-in is unknown.")),
         evidence,
       };
   }

@@ -1,167 +1,471 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SuperBot Voice Orb · CSS only</title>
-<style>
-  /* All visuals + motion are CSS: gradients, blur, blend modes, 3D transforms, keyframes.
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>SuperBot Voice Orb · CSS only</title>
+    <style>
+      /* All visuals + motion are CSS: gradients, blur, blend modes, 3D transforms, keyframes.
      JS is only the optional mic toggle, which writes one number into --amp. */
-  @property --amp { syntax: '<number>'; inherits: true; initial-value: 0; }
-  html,body{margin:0;height:100%;background:#000;overflow:hidden}
-  .stage{
-    --size: min(66vh, 78vw);
-    position:fixed; inset:0; display:grid; place-items:center; background:#000;
-  }
-  .orb{ position:relative; width:var(--size); height:var(--size);
-    transform: scale(calc(1 + var(--amp) * .06)); animation: breathe 7s ease-in-out infinite; }
-  @keyframes breathe{ 0%,100%{ scale:1 } 50%{ scale:1.02 } }
-
-  .halo{ position:absolute; inset:-48%; border-radius:50%; pointer-events:none;
-    background: radial-gradient(closest-side, rgba(255,35,12,.30) 0, rgba(230,25,8,.12) 38%, rgba(200,15,5,.04) 62%, transparent 100%);
-    opacity: calc(.6 + var(--amp) * .6); }
-
-  .body{ position:absolute; inset:0; border-radius:50%; overflow:hidden; isolation:isolate;
-    background: radial-gradient(circle at 54% 48%, #240605 0, #0b0303 55%, #150404 100%);
-    animation: blob 9s ease-in-out infinite;           /* gently displaced silhouette */
-    transform: scale(calc(1 + var(--amp) * .02)); }
-  @keyframes blob{   /* --rip (drifting, set by JS) scales how far the silhouette wanders */
-    0%,100%{ border-radius:50% }
-    25%{ border-radius: calc(50% + 2% * var(--rip,1)) calc(50% - 2% * var(--rip,1)) calc(50% + 1% * var(--rip,1)) calc(50% - 1% * var(--rip,1)) / calc(50% - 1% * var(--rip,1)) calc(50% + 2% * var(--rip,1)) calc(50% - 2% * var(--rip,1)) calc(50% + 1% * var(--rip,1)) }
-    50%{ border-radius: calc(50% - 2% * var(--rip,1)) calc(50% + 2% * var(--rip,1)) calc(50% - 1% * var(--rip,1)) calc(50% + 1% * var(--rip,1)) / calc(50% + 2% * var(--rip,1)) calc(50% - 2% * var(--rip,1)) calc(50% + 2% * var(--rip,1)) calc(50% - 2% * var(--rip,1)) }
-    75%{ border-radius: calc(50% + 1% * var(--rip,1)) calc(50% - 1% * var(--rip,1)) calc(50% + 2% * var(--rip,1)) calc(50% - 2% * var(--rip,1)) / calc(50% - 2% * var(--rip,1)) calc(50% + 1% * var(--rip,1)) calc(50% - 1% * var(--rip,1)) calc(50% + 2% * var(--rip,1)) }
-  }
-
-  .scene{ position:absolute; inset:0; perspective: calc(var(--size) * 2.2); transform-style:preserve-3d;
-    filter: hue-rotate(calc(var(--warm,0) * 9deg)) blur(.35px) saturate(1.15) brightness(calc(1 + var(--amp) * .55)); }
-  .ring{ position:absolute; inset: calc((1 - var(--s)) * 50%); border-radius:50%;
-    border: var(--w,1px) solid rgba(255,60,20,.0);
-    border-top-color: rgba(255,70,25,.85); border-right-color: rgba(220,40,15,.45);
-    box-shadow: 0 0 6px rgba(255,40,15,.35);
-    mix-blend-mode: screen;
-    animation: spin var(--d) linear infinite var(--dir,normal); }
-  .ring.hot{ border-top-color: rgba(255,130,60,.95); border-right-color: rgba(255,90,40,.6); }
-  @keyframes spin{
-    from{ transform: translate(var(--x,0%), var(--y,0%)) rotateX(var(--rx)) rotateY(var(--ry)) rotateZ(0deg) }
-    to  { transform: translate(var(--x,0%), var(--y,0%)) rotateX(var(--rx)) rotateY(var(--ry)) rotateZ(360deg) }
-  }
-
-  /* spiral glow arms: conic gradients masked into a soft disc, counter-rotating */
-  .arms{ position:absolute; inset:-5%; border-radius:50%; mix-blend-mode:screen; opacity: calc(.8 + var(--amp) * .4);
-    background: repeating-conic-gradient(from 0deg at 54% 49%, transparent 0 14deg, rgba(235,40,12,.22) 20deg, rgba(255,100,40,.34) 24deg, transparent 32deg 44deg);
-    -webkit-mask-image: radial-gradient(circle at 54% 49%, #000 0, rgba(0,0,0,.7) 30%, transparent 62%);
-            mask-image: radial-gradient(circle at 54% 49%, #000 0, rgba(0,0,0,.7) 30%, transparent 62%);
-    filter: blur(5px); animation: spin2 38s linear infinite; }
-  .arms.b{ animation-duration: 61s; animation-direction: reverse; opacity: calc(.35 + var(--amp) * .35);
-    background: repeating-conic-gradient(from 20deg at 54% 49%, transparent 0 22deg, rgba(200,25,8,.25) 30deg, transparent 40deg 66deg); }
-  @keyframes spin2{ to{ transform: rotate(360deg) } }
-
-  .core{ position:absolute; left:calc(54% + var(--cx,0) * 1%); top:calc(48% + var(--cy,0) * 1%); width:44%; height:44%; margin:-22% 0 0 -22%; border-radius:50%; mix-blend-mode:screen;
-    background: radial-gradient(closest-side, #ffb08a 0, #ff7a45 9%, rgba(255,60,25,.75) 22%, rgba(220,30,10,.28) 50%, transparent 100%);
-    transform: scale(calc(.95 + var(--amp) * .55)); opacity: calc(.85 + var(--amp) * .15); filter: hue-rotate(calc(var(--warm,0) * 9deg));
-    animation: pulse 3.2s ease-in-out infinite; }
-  @keyframes pulse{ 0%,100%{ opacity:.85 } 50%{ opacity:1 } }
-
-  .shell{ position:absolute; inset:0; border-radius:50%; pointer-events:none;
-    background: radial-gradient(closest-side, transparent 58%, rgba(150,12,10,.08) 80%, rgba(200,22,14,.30) 99%, rgba(200,22,14,0) 100%);
-    box-shadow: inset 0 0 40px rgba(160,15,10,.14); mix-blend-mode:screen; }
-
-  /* the only blue/violet on the page: a rare, brief flash on a wandering patch of the rim (--flick is ~0 almost always) */
-  .flick{ position:absolute; inset:0; border-radius:50%; pointer-events:none; mix-blend-mode:screen; opacity:calc(var(--flick,0) * .8);
-    background: conic-gradient(from calc(var(--fa,0) * 1deg), rgba(120,90,255,.7) 0, rgba(120,90,255,0) 28%, rgba(120,90,255,0) 72%, rgba(120,90,255,.7) 100%);
-    -webkit-mask-image: radial-gradient(closest-side, transparent 55%, #000 92%, transparent 100%); mask-image: radial-gradient(closest-side, transparent 55%, #000 92%, transparent 100%); }
-  .mic{ position:fixed; right:16px; bottom:16px; width:30px; height:30px; padding:0; display:grid; place-items:center; border-radius:50%;
-    cursor:pointer; background:rgba(0,0,0,.35); color:rgba(255,196,130,.4); border:1px solid rgba(255,170,80,.18); opacity:.75; transition:.25s; }
-  .mic:hover{ opacity:1 } .mic[aria-pressed=true]{ color:#ffc27a; border-color:rgba(255,190,110,.75); box-shadow:0 0 12px rgba(255,150,40,.55) }
-</style>
-</head>
-<body>
-<div class="stage" id="stage">
-  <div class="orb" id="orb">
-    <div class="halo"></div>
-    <div class="body">
-      <div class="arms"></div><div class="arms b"></div>
-      <div class="scene">
-        <div class="ring hot" style="--s:.96;--rx:72deg;--ry:12deg;--d:23s"></div>
-        <div class="ring"     style="--s:.88;--rx:18deg;--ry:64deg;--d:31s;--dir:reverse"></div>
-        <div class="ring hot" style="--s:.78;--rx:58deg;--ry:-38deg;--d:19s;--x:3%"></div>
-        <div class="ring"     style="--s:.70;--rx:-30deg;--ry:50deg;--d:27s;--dir:reverse;--y:-2%"></div>
-        <div class="ring"     style="--s:.62;--rx:82deg;--ry:-8deg;--d:17s;--w:1.5px"></div>
-        <div class="ring hot" style="--s:.55;--rx:34deg;--ry:-70deg;--d:21s;--dir:reverse;--x:-3%"></div>
-        <div class="ring"     style="--s:.92;--rx:-62deg;--ry:22deg;--d:37s"></div>
-        <div class="ring"     style="--s:.47;--rx:50deg;--ry:40deg;--d:15s;--dir:reverse;--w:1.5px"></div>
-        <div class="ring hot" style="--s:.40;--rx:-20deg;--ry:-55deg;--d:13s;--x:4%;--y:-3%"></div>
-        <div class="ring"     style="--s:.84;--rx:8deg;--ry:-24deg;--d:43s;--dir:reverse"></div>
-        <div class="ring"     style="--s:.33;--rx:68deg;--ry:30deg;--d:11s"></div>
-        <div class="ring hot" style="--s:.74;--rx:-76deg;--ry:-14deg;--d:29s;--dir:reverse;--w:1.5px"></div>
-      </div>
-      <div class="core"></div>
-      <div class="shell"></div>
-      <div class="flick"></div>
-    </div>
-  </div>
-</div>
-<button class="mic" id="mic" type="button" aria-label="Enable microphone" aria-pressed="false" title="Click to let the orb listen to your microphone">
-  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-</button>
-<script src="voice-source.js"></script>
-<script>
-// Visuals are pure CSS. This tiny script only (1) seeds per-load randomness into the custom properties
-// and animation timings, (2) slowly drifts a few of them, (3) writes --amp from a stochastic speech
-// simulator, or from the mic when enabled.
-(() => {
-  const V = SuperBotVoice, seed = V.makeSeed(); window.__orbSeed = seed;
-  const r = V.rng(seed ^ 0xC55), drift = new V.Drift(seed), sim = new V.SpeechSim(seed);
-  const stage = document.getElementById('stage'), btn = document.getElementById('mic');
-  if (V.isEmbed()) btn.style.display = 'none';
-  // incommensurate timings: every animation gets its own jittered duration, and rings start at random angles
-  const jit = (el, base, spread) => { el.style.animationDuration = (base * (1 - spread + 2 * spread * r())).toFixed(2) + 's'; };
-  document.querySelectorAll('.ring').forEach(el => { jit(el, parseFloat(getComputedStyle(el).getPropertyValue('--d')), .18); el.style.animationDelay = (-r() * 90).toFixed(1) + 's'; });
-  document.querySelectorAll('.arms').forEach(el => { jit(el, el.classList.contains('b') ? 61 : 38, .15); el.style.animationDelay = (-r() * 90).toFixed(1) + 's'; });
-  [['.orb', 7], ['.body', 9], ['.core', 3.2]].forEach(([q, b]) => { const el = document.querySelector(q); jit(el, b, .12); el.style.animationDelay = (-r() * 20).toFixed(1) + 's'; });
-
-  // optional mic
-  let ctx, stream, an, buf, micLevel = 0;
-  btn.addEventListener('click', async () => {
-    if (stream) { stream.getTracks().forEach(t => t.stop()); ctx.close(); stream = null; btn.setAttribute('aria-pressed', 'false'); return; }
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-      ctx = new (window.AudioContext || window.webkitAudioContext)(); await ctx.resume();
-      an = ctx.createAnalyser(); an.fftSize = 512; ctx.createMediaStreamSource(stream).connect(an); buf = new Uint8Array(an.fftSize);
-      btn.setAttribute('aria-pressed', 'true');
-    } catch (e) { stream = null; btn.title = 'Microphone unavailable: ' + e.message; }
-  });
-
-  let amp = 0, last = null, lastRate = -1;
-  const classRate = { ring: 1, arms: 1 };
-  (function frame(now) {
-    const manual = window.__ORB_TIME, t = manual !== undefined ? manual : now / 1000;
-    const dt = last == null ? 1 / 60 : manual !== undefined ? 1 / 24 : Math.min(.1, (now - last) / 1000); last = now;
-    let L;
-    if (stream) { an.getByteTimeDomainData(buf); let s = 0; for (const b of buf) { const v = (b - 128) / 128; s += v * v; } L = Math.min(1, Math.sqrt(s / buf.length) * 5.5); }
-    else L = sim.at(t)[0];
-    const d = drift.at(t);
-    amp += (L - amp) * (1 - Math.exp(-(L > amp ? 22 : 5) * dt));
-    const a2 = Math.min(1, Math.max(0, amp + d.jit * (.4 + amp)));
-    stage.style.setProperty('--amp', a2.toFixed(3));
-    stage.style.setProperty('--warm', d.warm.toFixed(3));
-    stage.style.setProperty('--flick', d.flick.toFixed(3));
-    stage.style.setProperty('--fa', ((t * 17 + d.off[2]) % 360).toFixed(1));      // flicker patch wanders around the rim
-    stage.style.setProperty('--rip', d.ripple.toFixed(3));
-    stage.style.setProperty('--cx', ((d.core[0] - .07) * 40).toFixed(3));
-    stage.style.setProperty('--cy', (-(d.core[1] + .03) * 40).toFixed(3));
-    if (manual === undefined && Math.abs(d.swirl - lastRate) > .01) {       // drift swirl + breathing speed via playbackRate
-      lastRate = d.swirl;
-      for (const a of document.getAnimations()) {
-        const c = a.effect && a.effect.target && a.effect.target.classList;
-        if (!c) continue;
-        if (c.contains('ring') || c.contains('arms')) a.playbackRate = d.swirl * (1 + 1.2 * a2);
-        else if (c.contains('orb')) a.playbackRate = .8 + .4 * d.breath;
+      @property --amp {
+        syntax: "<number>";
+        inherits: true;
+        initial-value: 0;
       }
-    }
-    requestAnimationFrame(frame);
-  })(performance.now());
-})();
-</script>
-</body>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+      }
+      .stage {
+        --size: min(66vh, 78vw);
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: #000;
+      }
+      .orb {
+        position: relative;
+        width: var(--size);
+        height: var(--size);
+        transform: scale(calc(1 + var(--amp) * 0.06));
+        animation: breathe 7s ease-in-out infinite;
+      }
+      @keyframes breathe {
+        0%,
+        100% {
+          scale: 1;
+        }
+        50% {
+          scale: 1.02;
+        }
+      }
+
+      .halo {
+        position: absolute;
+        inset: -48%;
+        border-radius: 50%;
+        pointer-events: none;
+        background: radial-gradient(
+          closest-side,
+          rgba(255, 35, 12, 0.3) 0,
+          rgba(230, 25, 8, 0.12) 38%,
+          rgba(200, 15, 5, 0.04) 62%,
+          transparent 100%
+        );
+        opacity: calc(0.6 + var(--amp) * 0.6);
+      }
+
+      .body {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        overflow: hidden;
+        isolation: isolate;
+        background: radial-gradient(circle at 54% 48%, #240605 0, #0b0303 55%, #150404 100%);
+        animation: blob 9s ease-in-out infinite; /* gently displaced silhouette */
+        transform: scale(calc(1 + var(--amp) * 0.02));
+      }
+      @keyframes blob {
+        /* --rip (drifting, set by JS) scales how far the silhouette wanders */
+        0%,
+        100% {
+          border-radius: 50%;
+        }
+        25% {
+          border-radius: calc(50% + 2% * var(--rip, 1)) calc(50% - 2% * var(--rip, 1))
+            calc(50% + 1% * var(--rip, 1)) calc(50% - 1% * var(--rip, 1)) /
+            calc(50% - 1% * var(--rip, 1)) calc(50% + 2% * var(--rip, 1))
+            calc(50% - 2% * var(--rip, 1)) calc(50% + 1% * var(--rip, 1));
+        }
+        50% {
+          border-radius: calc(50% - 2% * var(--rip, 1)) calc(50% + 2% * var(--rip, 1))
+            calc(50% - 1% * var(--rip, 1)) calc(50% + 1% * var(--rip, 1)) /
+            calc(50% + 2% * var(--rip, 1)) calc(50% - 2% * var(--rip, 1))
+            calc(50% + 2% * var(--rip, 1)) calc(50% - 2% * var(--rip, 1));
+        }
+        75% {
+          border-radius: calc(50% + 1% * var(--rip, 1)) calc(50% - 1% * var(--rip, 1))
+            calc(50% + 2% * var(--rip, 1)) calc(50% - 2% * var(--rip, 1)) /
+            calc(50% - 2% * var(--rip, 1)) calc(50% + 1% * var(--rip, 1))
+            calc(50% - 1% * var(--rip, 1)) calc(50% + 2% * var(--rip, 1));
+        }
+      }
+
+      .scene {
+        position: absolute;
+        inset: 0;
+        perspective: calc(var(--size) * 2.2);
+        transform-style: preserve-3d;
+        filter: hue-rotate(calc(var(--warm, 0) * 9deg)) blur(0.35px) saturate(1.15)
+          brightness(calc(1 + var(--amp) * 0.55));
+      }
+      .ring {
+        position: absolute;
+        inset: calc((1 - var(--s)) * 50%);
+        border-radius: 50%;
+        border: var(--w, 1px) solid rgba(255, 60, 20, 0);
+        border-top-color: rgba(255, 70, 25, 0.85);
+        border-right-color: rgba(220, 40, 15, 0.45);
+        box-shadow: 0 0 6px rgba(255, 40, 15, 0.35);
+        mix-blend-mode: screen;
+        animation: spin var(--d) linear infinite var(--dir, normal);
+      }
+      .ring.hot {
+        border-top-color: rgba(255, 130, 60, 0.95);
+        border-right-color: rgba(255, 90, 40, 0.6);
+      }
+      @keyframes spin {
+        from {
+          transform: translate(var(--x, 0%), var(--y, 0%)) rotateX(var(--rx)) rotateY(var(--ry))
+            rotateZ(0deg);
+        }
+        to {
+          transform: translate(var(--x, 0%), var(--y, 0%)) rotateX(var(--rx)) rotateY(var(--ry))
+            rotateZ(360deg);
+        }
+      }
+
+      /* spiral glow arms: conic gradients masked into a soft disc, counter-rotating */
+      .arms {
+        position: absolute;
+        inset: -5%;
+        border-radius: 50%;
+        mix-blend-mode: screen;
+        opacity: calc(0.8 + var(--amp) * 0.4);
+        background: repeating-conic-gradient(
+          from 0deg at 54% 49%,
+          transparent 0 14deg,
+          rgba(235, 40, 12, 0.22) 20deg,
+          rgba(255, 100, 40, 0.34) 24deg,
+          transparent 32deg 44deg
+        );
+        -webkit-mask-image: radial-gradient(
+          circle at 54% 49%,
+          #000 0,
+          rgba(0, 0, 0, 0.7) 30%,
+          transparent 62%
+        );
+        mask-image: radial-gradient(
+          circle at 54% 49%,
+          #000 0,
+          rgba(0, 0, 0, 0.7) 30%,
+          transparent 62%
+        );
+        filter: blur(5px);
+        animation: spin2 38s linear infinite;
+      }
+      .arms.b {
+        animation-duration: 61s;
+        animation-direction: reverse;
+        opacity: calc(0.35 + var(--amp) * 0.35);
+        background: repeating-conic-gradient(
+          from 20deg at 54% 49%,
+          transparent 0 22deg,
+          rgba(200, 25, 8, 0.25) 30deg,
+          transparent 40deg 66deg
+        );
+      }
+      @keyframes spin2 {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .core {
+        position: absolute;
+        left: calc(54% + var(--cx, 0) * 1%);
+        top: calc(48% + var(--cy, 0) * 1%);
+        width: 44%;
+        height: 44%;
+        margin: -22% 0 0 -22%;
+        border-radius: 50%;
+        mix-blend-mode: screen;
+        background: radial-gradient(
+          closest-side,
+          #ffb08a 0,
+          #ff7a45 9%,
+          rgba(255, 60, 25, 0.75) 22%,
+          rgba(220, 30, 10, 0.28) 50%,
+          transparent 100%
+        );
+        transform: scale(calc(0.95 + var(--amp) * 0.55));
+        opacity: calc(0.85 + var(--amp) * 0.15);
+        filter: hue-rotate(calc(var(--warm, 0) * 9deg));
+        animation: pulse 3.2s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 0.85;
+        }
+        50% {
+          opacity: 1;
+        }
+      }
+
+      .shell {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        pointer-events: none;
+        background: radial-gradient(
+          closest-side,
+          transparent 58%,
+          rgba(150, 12, 10, 0.08) 80%,
+          rgba(200, 22, 14, 0.3) 99%,
+          rgba(200, 22, 14, 0) 100%
+        );
+        box-shadow: inset 0 0 40px rgba(160, 15, 10, 0.14);
+        mix-blend-mode: screen;
+      }
+
+      /* the only blue/violet on the page: a rare, brief flash on a wandering patch of the rim (--flick is ~0 almost always) */
+      .flick {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        pointer-events: none;
+        mix-blend-mode: screen;
+        opacity: calc(var(--flick, 0) * 0.8);
+        background: conic-gradient(
+          from calc(var(--fa, 0) * 1deg),
+          rgba(120, 90, 255, 0.7) 0,
+          rgba(120, 90, 255, 0) 28%,
+          rgba(120, 90, 255, 0) 72%,
+          rgba(120, 90, 255, 0.7) 100%
+        );
+        -webkit-mask-image: radial-gradient(
+          closest-side,
+          transparent 55%,
+          #000 92%,
+          transparent 100%
+        );
+        mask-image: radial-gradient(closest-side, transparent 55%, #000 92%, transparent 100%);
+      }
+      .mic {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        cursor: pointer;
+        background: rgba(0, 0, 0, 0.35);
+        color: rgba(255, 196, 130, 0.4);
+        border: 1px solid rgba(255, 170, 80, 0.18);
+        opacity: 0.75;
+        transition: 0.25s;
+      }
+      .mic:hover {
+        opacity: 1;
+      }
+      .mic[aria-pressed="true"] {
+        color: #ffc27a;
+        border-color: rgba(255, 190, 110, 0.75);
+        box-shadow: 0 0 12px rgba(255, 150, 40, 0.55);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stage" id="stage">
+      <div class="orb" id="orb">
+        <div class="halo"></div>
+        <div class="body">
+          <div class="arms"></div>
+          <div class="arms b"></div>
+          <div class="scene">
+            <div class="ring hot" style="--s: 0.96; --rx: 72deg; --ry: 12deg; --d: 23s"></div>
+            <div
+              class="ring"
+              style="--s: 0.88; --rx: 18deg; --ry: 64deg; --d: 31s; --dir: reverse"
+            ></div>
+            <div
+              class="ring hot"
+              style="--s: 0.78; --rx: 58deg; --ry: -38deg; --d: 19s; --x: 3%"
+            ></div>
+            <div
+              class="ring"
+              style="--s: 0.7; --rx: -30deg; --ry: 50deg; --d: 27s; --dir: reverse; --y: -2%"
+            ></div>
+            <div
+              class="ring"
+              style="--s: 0.62; --rx: 82deg; --ry: -8deg; --d: 17s; --w: 1.5px"
+            ></div>
+            <div
+              class="ring hot"
+              style="--s: 0.55; --rx: 34deg; --ry: -70deg; --d: 21s; --dir: reverse; --x: -3%"
+            ></div>
+            <div class="ring" style="--s: 0.92; --rx: -62deg; --ry: 22deg; --d: 37s"></div>
+            <div
+              class="ring"
+              style="--s: 0.47; --rx: 50deg; --ry: 40deg; --d: 15s; --dir: reverse; --w: 1.5px"
+            ></div>
+            <div
+              class="ring hot"
+              style="--s: 0.4; --rx: -20deg; --ry: -55deg; --d: 13s; --x: 4%; --y: -3%"
+            ></div>
+            <div
+              class="ring"
+              style="--s: 0.84; --rx: 8deg; --ry: -24deg; --d: 43s; --dir: reverse"
+            ></div>
+            <div class="ring" style="--s: 0.33; --rx: 68deg; --ry: 30deg; --d: 11s"></div>
+            <div
+              class="ring hot"
+              style="--s: 0.74; --rx: -76deg; --ry: -14deg; --d: 29s; --dir: reverse; --w: 1.5px"
+            ></div>
+          </div>
+          <div class="core"></div>
+          <div class="shell"></div>
+          <div class="flick"></div>
+        </div>
+      </div>
+    </div>
+    <button
+      class="mic"
+      id="mic"
+      type="button"
+      aria-label="Enable microphone"
+      aria-pressed="false"
+      title="Click to let the orb listen to your microphone"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="14"
+        height="14"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <rect x="9" y="3" width="6" height="11" rx="3" />
+        <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+      </svg>
+    </button>
+    <script src="voice-source.js"></script>
+    <script>
+      // Visuals are pure CSS. This tiny script only (1) seeds per-load randomness into the custom properties
+      // and animation timings, (2) slowly drifts a few of them, (3) writes --amp from a stochastic speech
+      // simulator, or from the mic when enabled.
+      (() => {
+        const V = SuperBotVoice,
+          seed = V.makeSeed();
+        window.__orbSeed = seed;
+        const r = V.rng(seed ^ 0xc55),
+          drift = new V.Drift(seed),
+          sim = new V.SpeechSim(seed);
+        const stage = document.getElementById("stage"),
+          btn = document.getElementById("mic");
+        if (V.isEmbed()) btn.style.display = "none";
+        // incommensurate timings: every animation gets its own jittered duration, and rings start at random angles
+        const jit = (el, base, spread) => {
+          el.style.animationDuration = (base * (1 - spread + 2 * spread * r())).toFixed(2) + "s";
+        };
+        document.querySelectorAll(".ring").forEach((el) => {
+          jit(el, parseFloat(getComputedStyle(el).getPropertyValue("--d")), 0.18);
+          el.style.animationDelay = (-r() * 90).toFixed(1) + "s";
+        });
+        document.querySelectorAll(".arms").forEach((el) => {
+          jit(el, el.classList.contains("b") ? 61 : 38, 0.15);
+          el.style.animationDelay = (-r() * 90).toFixed(1) + "s";
+        });
+        [
+          [".orb", 7],
+          [".body", 9],
+          [".core", 3.2],
+        ].forEach(([q, b]) => {
+          const el = document.querySelector(q);
+          jit(el, b, 0.12);
+          el.style.animationDelay = (-r() * 20).toFixed(1) + "s";
+        });
+
+        // optional mic
+        let ctx,
+          stream,
+          an,
+          buf,
+          micLevel = 0;
+        btn.addEventListener("click", async () => {
+          if (stream) {
+            stream.getTracks().forEach((t) => t.stop());
+            ctx.close();
+            stream = null;
+            btn.setAttribute("aria-pressed", "false");
+            return;
+          }
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({
+              audio: { echoCancellation: true, noiseSuppression: true },
+            });
+            ctx = new (window.AudioContext || window.webkitAudioContext)();
+            await ctx.resume();
+            an = ctx.createAnalyser();
+            an.fftSize = 512;
+            ctx.createMediaStreamSource(stream).connect(an);
+            buf = new Uint8Array(an.fftSize);
+            btn.setAttribute("aria-pressed", "true");
+          } catch (e) {
+            stream = null;
+            btn.title = "Microphone unavailable: " + e.message;
+          }
+        });
+
+        let amp = 0,
+          last = null,
+          lastRate = -1;
+        const classRate = { ring: 1, arms: 1 };
+        (function frame(now) {
+          const manual = window.__ORB_TIME,
+            t = manual !== undefined ? manual : now / 1000;
+          const dt =
+            last == null
+              ? 1 / 60
+              : manual !== undefined
+                ? 1 / 24
+                : Math.min(0.1, (now - last) / 1000);
+          last = now;
+          let L;
+          if (stream) {
+            an.getByteTimeDomainData(buf);
+            let s = 0;
+            for (const b of buf) {
+              const v = (b - 128) / 128;
+              s += v * v;
+            }
+            L = Math.min(1, Math.sqrt(s / buf.length) * 5.5);
+          } else L = sim.at(t)[0];
+          const d = drift.at(t);
+          amp += (L - amp) * (1 - Math.exp(-(L > amp ? 22 : 5) * dt));
+          const a2 = Math.min(1, Math.max(0, amp + d.jit * (0.4 + amp)));
+          stage.style.setProperty("--amp", a2.toFixed(3));
+          stage.style.setProperty("--warm", d.warm.toFixed(3));
+          stage.style.setProperty("--flick", d.flick.toFixed(3));
+          stage.style.setProperty("--fa", ((t * 17 + d.off[2]) % 360).toFixed(1)); // flicker patch wanders around the rim
+          stage.style.setProperty("--rip", d.ripple.toFixed(3));
+          stage.style.setProperty("--cx", ((d.core[0] - 0.07) * 40).toFixed(3));
+          stage.style.setProperty("--cy", (-(d.core[1] + 0.03) * 40).toFixed(3));
+          if (manual === undefined && Math.abs(d.swirl - lastRate) > 0.01) {
+            // drift swirl + breathing speed via playbackRate
+            lastRate = d.swirl;
+            for (const a of document.getAnimations()) {
+              const c = a.effect && a.effect.target && a.effect.target.classList;
+              if (!c) continue;
+              if (c.contains("ring") || c.contains("arms"))
+                a.playbackRate = d.swirl * (1 + 1.2 * a2);
+              else if (c.contains("orb")) a.playbackRate = 0.8 + 0.4 * d.breath;
+            }
+          }
+          requestAnimationFrame(frame);
+        })(performance.now());
+      })();
+    </script>
+  </body>
 </html>

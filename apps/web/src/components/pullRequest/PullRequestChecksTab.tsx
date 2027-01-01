@@ -9,6 +9,7 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
+import { T, useGT, Var } from "gt-react";
 import { ExternalLinkIcon, ShieldCheckIcon, WorkflowIcon, WrenchIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -118,12 +119,12 @@ function GateRows({ gates }: { gates: ReadonlyArray<PullRequestGate> }) {
       <PullRequestCheckStatusIcon status={GATE_STATUS[gate.state]} />
       <span className="shrink-0">{gateName(gate.key)}</span>
       <span className="min-w-0 flex-1 truncate text-muted-foreground">
-        {gate.state === "off" ? "Turned off for this repository" : gate.detail}
+        {gate.state === "off" ? <T>Turned off for this repository</T> : gate.detail}
       </span>
       <span className="shrink-0 text-muted-foreground">
-        {gate.stale ? "stale · " : ""}
+        {gate.stale ? <T>stale · </T> : null}
         {GATE_LABEL[gate.state]}
-        {gate.blocking || gate.state === "off" ? "" : " · advisory"}
+        {gate.blocking || gate.state === "off" ? null : <T> · advisory</T>}
       </span>
     </Row>
   ));
@@ -171,7 +172,7 @@ function BuildStage({
             onClick={() => onOpenPipelines(ankraRef ?? {})}
           >
             <WorkflowIcon />
-            Open in Pipelines
+            <T>Open in Pipelines</T>
           </Button>
           {build.url ? (
             <button
@@ -179,7 +180,9 @@ function BuildStage({
               className="ms-auto inline-flex items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
               onClick={() => build.url && onOpen(build.url)}
             >
-              Open in {build.system}
+              <T>
+                Open in <Var>{build.system}</Var>
+              </T>
               <ExternalLinkIcon className="size-3" />
             </button>
           ) : null}
@@ -207,12 +210,18 @@ function BuildStage({
       ))}
       {build.jobsDetail ? <Note>{build.jobsDetail}</Note> : null}
       {build.jobsSource === "none" && build.commit !== "mismatched" ? (
-        <Note>{build.system} reported this build without its jobs.</Note>
+        <Note>
+          <T>
+            <Var>{build.system}</Var> reported this build without its jobs.
+          </T>
+        </Note>
       ) : null}
       {build.commit === "unverified" && build.jobsSource !== "not-connected" ? (
         <Note>
-          Not confirmed with {build.system} that this build ran this commit; the link is as the host
-          reported it.
+          <T>
+            Not confirmed with <Var>{build.system}</Var> that this build ran this commit; the link
+            is as the host reported it.
+          </T>
         </Note>
       ) : null}
     </Stage>
@@ -228,7 +237,7 @@ export function PullRequestChecksTab({
   threadRef,
   scrollerRef,
   onFixChecks,
-  fixChecksLabel = "Fix",
+  fixChecksLabel: requestedFixChecksLabel,
   fixChecksPending = false,
 }: {
   detail: PullRequestDetailView;
@@ -239,6 +248,8 @@ export function PullRequestChecksTab({
   fixChecksLabel?: string;
   fixChecksPending?: boolean;
 }) {
+  const gt = useGT();
+  const fixChecksLabel = requestedFixChecksLabel ?? gt`Fix`;
   const openLink = useOpenLink(threadRef);
   const navigate = useNavigate();
   const pipeline = detail.pipeline;
@@ -263,11 +274,14 @@ export function PullRequestChecksTab({
       <div className="flex-1 px-4 pt-3">
         <p className="mb-3 text-muted-foreground text-xs">
           {pipeline.headSha ? (
-            <>
-              For commit <span className="font-mono">{pipeline.headSha.slice(0, 7)}</span>
-            </>
+            <T>
+              For commit{" "}
+              <span className="font-mono">
+                <Var>{pipeline.headSha.slice(0, 7)}</Var>
+              </span>
+            </T>
           ) : (
-            `${definition.label} reports no head commit for this ${definition.changeRequest.singular}.`
+            gt`${{ host: definition.label }} reports no head commit for this ${{ changeRequest: definition.changeRequest.singular }}.`
           )}
         </p>
         <ol data-pull-request-pipeline>
@@ -279,7 +293,11 @@ export function PullRequestChecksTab({
             last={pipeline.builds.length === 0 && pipeline.buildsDetail === null}
           >
             {pipeline.gates.length === 0 ? (
-              <Note>{definition.label} reported no merge gates.</Note>
+              <Note>
+                <T>
+                  <Var>{definition.label}</Var> reported no merge gates.
+                </T>
+              </Note>
             ) : (
               <GateRows gates={pipeline.gates} />
             )}
@@ -297,7 +315,7 @@ export function PullRequestChecksTab({
             <Stage
               icon={<WorkflowIcon className="size-4" />}
               title="CI"
-              badge="No build"
+              badge={gt`No build`}
               tone="outline"
               last
             >
@@ -315,7 +333,7 @@ export function PullRequestChecksTab({
             onClick={() => onFixChecks(failing)}
           >
             <WrenchIcon aria-hidden className="size-3" />
-            {fixChecksPending ? "Preparing..." : fixChecksLabel}
+            {fixChecksPending ? gt`Preparing...` : fixChecksLabel}
           </Button>
         ) : null}
         {inspector ? (
@@ -324,7 +342,7 @@ export function PullRequestChecksTab({
             className="inline-flex items-center gap-1.5 hover:underline"
             onClick={() => open(inspector)}
           >
-            Open run inspector
+            <T>Open run inspector</T>
             <ExternalLinkIcon className="size-3" />
           </button>
         ) : null}
@@ -333,7 +351,9 @@ export function PullRequestChecksTab({
           className="inline-flex items-center gap-1.5 hover:underline"
           onClick={() => open(detail.url)}
         >
-          Open in {definition.label}
+          <T>
+            Open in <Var>{definition.label}</Var>
+          </T>
           <ExternalLinkIcon className="size-3" />
         </button>
       </div>

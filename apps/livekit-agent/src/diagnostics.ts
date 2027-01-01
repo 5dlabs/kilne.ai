@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- Plain Node livekit-agent worker, not an Effect runtime.
+// Plain Node livekit-agent worker, not an Effect runtime.
 export type DiagnosticStage =
   | "worker_starting"
   | "worker_registered"
