@@ -94,6 +94,11 @@ export const pack = Effect.fn("HandoffScratch.pack")(
             noDirRecurse: true,
             portable: true,
             strict: true,
+            // Linux directories can inherit setgid. Do not transfer special directory bits
+            // to the peer, which rejects them even in portable tar archives.
+            onWriteEntry: (entry) => {
+              if (entry.stat?.isDirectory()) entry.stat.mode &= ~0o7000;
+            },
             // Check tar's own stat before its async packer queues hardlinks, which can stall forever.
             filter: (_, stat) => {
               if ("isFile" in stat && (stat.isDirectory() || (stat.isFile() && stat.nlink === 1))) {

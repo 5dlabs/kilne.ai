@@ -39,6 +39,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Tar from "tar";
 
 import { ATTACHMENT_UPLOAD_ROUTE_PREFIX } from "../../assets/AttachmentUpload.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
@@ -72,6 +73,7 @@ import * as PeerLinks from "../PeerLinks.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "../PeerLinks.testkit.ts";
 import * as PeerMcpClient from "../PeerMcpClient.ts";
 import * as HandoffGit from "./HandoffGit.ts";
+import * as HandoffScratch from "./HandoffScratch.ts";
 import * as HandoffImport from "./HandoffImport.ts";
 import * as ThreadHandoff from "./ThreadHandoff.ts";
 
@@ -1236,6 +1238,25 @@ it.live("a thread whose subagents were stopped moves with their task and their w
   ).pipe(Effect.provide(layerTestHost)),
 );
 
+it.live("rejects an incoming scratch archive with a setgid directory", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "handoff-mode-" });
+      const file = path.join(root, "scratch.tar");
+      const archive = Buffer.alloc(1536);
+      new Tar.Header({ path: "./results/", type: "Directory", mode: 0o2755, size: 0 }).encode(
+        archive,
+      );
+      yield* fs.writeFile(file, archive);
+      const failure = yield* Effect.flip(HandoffScratch.unpack(file, root));
+      expect(failure.code).toBe("invalid_request");
+      expect(yield* fs.exists(path.join(root, "results"))).toBe(false);
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.live("moves only this No project folder and resumes once after a lost reply", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1245,6 +1266,8 @@ it.live("moves only this No project folder and resumes once after a lost reply",
       const scratch = path.join(root, "laptop-state", "scratch");
       const folder = path.join(scratch, "login");
       yield* fs.makeDirectory(path.join(folder, "results"), { recursive: true });
+      // Include sticky as well because macOS may silently clear setgid.
+      yield* fs.chmod(path.join(folder, "results"), 0o3755);
       yield* fs.writeFileString(path.join(folder, "results", "notes.md"), "# findings");
       yield* fs.writeFileString(path.join(folder, ".gitignore"), "private.txt");
       yield* fs.writeFileString(path.join(folder, "private.txt"), "private");
