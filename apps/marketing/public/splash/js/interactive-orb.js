@@ -8,16 +8,16 @@
   const clamp01 = (v) => clamp(v, 0, 1);
 
   function createCanvas2DRenderer(canvas) {
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext("2d");
     if (!ctx) return null;
     return {
-      kind: 'canvas2d',
+      kind: "canvas2d",
       resize(w, h) {
         canvas.width = w;
         canvas.height = h;
       },
       render(st, w, h) {
-        ctx.fillStyle = '#050404';
+        ctx.fillStyle = "#050404";
         ctx.fillRect(0, 0, w, h);
         const cx = w * 0.5;
         const cy = h * 0.5;
@@ -29,7 +29,7 @@
         const glowAlpha = clamp(0.18 + 0.28 * st.level + 0.06 * st.breath, 0, 0.72);
         halo.addColorStop(0, `rgba(255, 58, 16, ${glowAlpha.toFixed(3)})`);
         halo.addColorStop(0.55, `rgba(184, 14, 6, ${(glowAlpha * 0.45).toFixed(3)})`);
-        halo.addColorStop(1, 'rgba(5, 4, 4, 0)');
+        halo.addColorStop(1, "rgba(5, 4, 4, 0)");
         ctx.fillStyle = halo;
         ctx.beginPath();
         ctx.arc(cx, cy, baseR * 1.65, 0, Math.PI * 2);
@@ -42,15 +42,15 @@
         ctx.clip();
 
         const body = ctx.createRadialGradient(cx, cy, 0, cx, cy, baseR);
-        body.addColorStop(0, '#200504');
-        body.addColorStop(0.75, '#0c0202');
-        body.addColorStop(1, '#050101');
+        body.addColorStop(0, "#200504");
+        body.addColorStop(0.75, "#0c0202");
+        body.addColorStop(1, "#050101");
         ctx.fillStyle = body;
         ctx.fillRect(cx - baseR, cy - baseR, baseR * 2, baseR * 2);
 
         // Swirling red filaments (reduced motion drops swirl rotation)
         const layers = 18;
-        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalCompositeOperation = "lighter";
         for (let i = 0; i < layers; i++) {
           const frac = i / layers;
           const ang = st.flow * 0.35 + frac * Math.PI * 2 + Math.sin(st.off[0] + i * 1.7) * 0.9;
@@ -62,11 +62,11 @@
           if (st.flick > 0.08 && i % 5 === 0) {
             const fa = a * st.flick * 0.85;
             g.addColorStop(0, `rgba(112, 76, 255, ${fa.toFixed(3)})`);
-            g.addColorStop(1, 'rgba(112, 76, 255, 0)');
+            g.addColorStop(1, "rgba(112, 76, 255, 0)");
           } else {
             g.addColorStop(0, `rgba(255, 72, 18, ${a.toFixed(3)})`);
             g.addColorStop(0.55, `rgba(184, 12, 4, ${(a * 0.55).toFixed(3)})`);
-            g.addColorStop(1, 'rgba(120, 4, 2, 0)');
+            g.addColorStop(1, "rgba(120, 4, 2, 0)");
           }
           ctx.fillStyle = g;
           ctx.beginPath();
@@ -79,16 +79,22 @@
         const coreY = cy - st.core[1] * baseR;
         const coreR = baseR * (0.42 + 0.16 * st.level);
         const cg = ctx.createRadialGradient(coreX, coreY, 0, coreX, coreY, coreR);
-        cg.addColorStop(0, `rgba(255, 196, 130, ${clamp(0.72 + 0.25 * st.level, 0, 1).toFixed(3)})`);
-        cg.addColorStop(0.28, `rgba(255, 74, 18, ${clamp(0.58 + 0.3 * st.level, 0, 0.95).toFixed(3)})`);
-        cg.addColorStop(1, 'rgba(184, 8, 2, 0)');
+        cg.addColorStop(
+          0,
+          `rgba(255, 196, 130, ${clamp(0.72 + 0.25 * st.level, 0, 1).toFixed(3)})`,
+        );
+        cg.addColorStop(
+          0.28,
+          `rgba(255, 74, 18, ${clamp(0.58 + 0.3 * st.level, 0, 0.95).toFixed(3)})`,
+        );
+        cg.addColorStop(1, "rgba(184, 8, 2, 0)");
         ctx.fillStyle = cg;
         ctx.beginPath();
         ctx.arc(coreX, coreY, coreR, 0, Math.PI * 2);
         ctx.fill();
 
         // Crimson glass rim
-        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalCompositeOperation = "source-over";
         ctx.strokeStyle = `rgba(215, 24, 14, ${clamp(0.45 + 0.35 * st.level, 0.3, 0.85).toFixed(3)})`;
         ctx.lineWidth = Math.max(1.5, baseR * 0.025);
         ctx.beginPath();
@@ -102,7 +108,11 @@
 
   function createWebGLRenderer(canvas) {
     if (/[?&]fallback=canvas2d/.test(location.search) || window.__FORCE_CANVAS2D) return null;
-    const gl = canvas.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: true });
+    const gl = canvas.getContext("webgl", {
+      antialias: false,
+      alpha: false,
+      preserveDrawingBuffer: true,
+    });
     if (!gl || !window.SuperBotOrbShader) return null;
 
     const compile = (type, src) => {
@@ -114,7 +124,7 @@
     };
     const vs = compile(
       gl.VERTEX_SHADER,
-      'attribute vec2 p;varying vec2 vUv;void main(){vUv=p*.5+.5;gl_Position=vec4(p,0.,1.);}'
+      "attribute vec2 p;varying vec2 vUv;void main(){vUv=p*.5+.5;gl_Position=vec4(p,0.,1.);}",
     );
     const fs = compile(gl.FRAGMENT_SHADER, window.SuperBotOrbShader.frag);
     if (!vs || !fs) return null;
@@ -129,17 +139,30 @@
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(prog, 'p');
+    const loc = gl.getAttribLocation(prog, "p");
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
 
     const u = {};
-    for (const k of ['uRes', 'uTime', 'uFlow', 'uLevel', 'uBass', 'uHigh', 'uBreath', 'uWarm', 'uRipple', 'uCore', 'uOff', 'uFlick']) {
+    for (const k of [
+      "uRes",
+      "uTime",
+      "uFlow",
+      "uLevel",
+      "uBass",
+      "uHigh",
+      "uBreath",
+      "uWarm",
+      "uRipple",
+      "uCore",
+      "uOff",
+      "uFlick",
+    ]) {
       u[k] = gl.getUniformLocation(prog, k);
     }
 
     return {
-      kind: 'webgl',
+      kind: "webgl",
       resize(w, h) {
         canvas.width = w;
         canvas.height = h;
@@ -171,9 +194,11 @@
       this.seed = opts.seed != null ? opts.seed >>> 0 : SuperBotVoice.makeSeed();
       this.eng = new SuperBotVoice.OrbEngine({ seed: this.seed, simulate: this.simulateIdle });
       this.renderer = createWebGLRenderer(this.canvas) || createCanvas2DRenderer(this.canvas);
-      this.reduced = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+      this.reduced = !!(
+        window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches
+      );
       if (window.matchMedia) {
-        matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', (e) => {
+        matchMedia("(prefers-reduced-motion: reduce)").addEventListener?.("change", (e) => {
           this.reduced = e.matches;
           this.eng.reduced = e.matches;
         });
@@ -263,7 +288,7 @@
     }
 
     triggerFakeSpeech(now = performance.now()) {
-      const s = ((this.seed ^ Math.imul((now | 0) + 1, 2654435761)) >>> 0);
+      const s = (this.seed ^ Math.imul((now | 0) + 1, 2654435761)) >>> 0;
       this.replySim = new SuperBotVoice.SpeechSim(s);
       this.replyStart = now;
       // Play a generated burst of 2-5.5s (random phrases of 2-10 words inside SpeechSim)
@@ -299,8 +324,8 @@
 
     _bindEvents() {
       const el = this.stage;
-      el.addEventListener('pointerdown', (e) => {
-        if (e.target.closest('button, a')) return;
+      el.addEventListener("pointerdown", (e) => {
+        if (e.target.closest("button, a")) return;
         el.setPointerCapture?.(e.pointerId);
         this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         this.applyPress(true);
@@ -313,7 +338,7 @@
         }
       });
 
-      el.addEventListener('pointermove', (e) => {
+      el.addEventListener("pointermove", (e) => {
         const rect = el.getBoundingClientRect();
         const cx = rect.left + rect.width * 0.5;
         const cy = rect.top + rect.height * 0.5;
@@ -360,31 +385,31 @@
           this.coreTargetY = 0;
         }
       };
-      el.addEventListener('pointerup', endPointer);
-      el.addEventListener('pointercancel', endPointer);
-      el.addEventListener('pointerleave', () => {
+      el.addEventListener("pointerup", endPointer);
+      el.addEventListener("pointercancel", endPointer);
+      el.addEventListener("pointerleave", () => {
         if (!this.dragging) {
           this.hoverTarget = 0;
         }
       });
 
       // Keyboard: Enter/Space/printable -> live fake speech; arrows -> rotation nudge
-      el.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           this.applyPress(true);
           setTimeout(() => this.applyPress(false), 120);
           this.triggerFakeSpeech();
-        } else if (e.key === 'ArrowLeft') {
+        } else if (e.key === "ArrowLeft") {
           e.preventDefault();
           this.nudgeRotation(-0.45, 0);
-        } else if (e.key === 'ArrowRight') {
+        } else if (e.key === "ArrowRight") {
           e.preventDefault();
           this.nudgeRotation(0.45, 0);
-        } else if (e.key === 'ArrowUp') {
+        } else if (e.key === "ArrowUp") {
           e.preventDefault();
           this.nudgeRotation(0, -0.45);
-        } else if (e.key === 'ArrowDown') {
+        } else if (e.key === "ArrowDown") {
           e.preventDefault();
           this.nudgeRotation(0, 0.45);
         } else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -406,13 +431,17 @@
         this.scrollTurb = clamp(this.scrollTurb + Math.abs(vel) * 0.00035, 0, 1.2);
         this._markInput(clamp(Math.abs(vel) * 0.00012, 0.02, 0.22));
       };
-      window.addEventListener('scroll', onScroll, { passive: true });
-      window.addEventListener('wheel', (e) => {
-        const mag = Math.abs(e.deltaY);
-        this.scrollPhase += e.deltaY * 0.003;
-        this.scrollTurb = clamp(this.scrollTurb + mag * 0.0025, 0, 1.2);
-        this._markInput(clamp(mag * 0.001, 0.02, 0.2));
-      }, { passive: true });
+      window.addEventListener("scroll", onScroll, { passive: true });
+      window.addEventListener(
+        "wheel",
+        (e) => {
+          const mag = Math.abs(e.deltaY);
+          this.scrollPhase += e.deltaY * 0.003;
+          this.scrollTurb = clamp(this.scrollTurb + mag * 0.0025, 0, 1.2);
+          this._markInput(clamp(mag * 0.001, 0.02, 0.2));
+        },
+        { passive: true },
+      );
     }
 
     async loadDemoBuffer() {
@@ -420,12 +449,12 @@
       const ctx = this.eng.voice._ensureCtx();
       let arrBuf;
       if (window.SUPERBOT_DEMO_MP3) {
-        const bin = atob(window.SUPERBOT_DEMO_MP3.split(',')[1]);
+        const bin = atob(window.SUPERBOT_DEMO_MP3.split(",")[1]);
         const u8 = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
         arrBuf = u8.buffer;
       } else {
-        const res = await fetch('/splash/audio/superbot-demo.mp3');
+        const res = await fetch("/splash/audio/superbot-demo.mp3");
         arrBuf = await res.arrayBuffer();
       }
       this._demoBuf = await ctx.decodeAudioData(arrBuf);
@@ -474,7 +503,8 @@
 
       // Press envelope: 120 ms in, 180 ms out
       const pressRate = this.pressTarget > this.pressPulse ? 1 / 0.12 : 1 / 0.18;
-      this.pressPulse += (this.pressTarget - this.pressPulse) * (1 - Math.exp(-pressRate * dt * 2.6));
+      this.pressPulse +=
+        (this.pressTarget - this.pressPulse) * (1 - Math.exp(-pressRate * dt * 2.6));
 
       // Hover & pinch easing
       this.hoverProx += (this.hoverTarget - this.hoverProx) * (1 - Math.exp(-7.5 * dt));
@@ -525,7 +555,9 @@
       }
 
       // Generated fake-speech envelope (keyboard or post-mic)
-      let replyLevel = 0, replyBass = 0, replyHigh = 0;
+      let replyLevel = 0,
+        replyBass = 0,
+        replyHigh = 0;
       if (this.replyActive && this.replySim) {
         if (now > this.replyEnd) {
           this.replyActive = false;
@@ -563,20 +595,33 @@
 
       const swirlScale = this.reduced ? 0.0 : 1.0;
       const combinedLevel = clamp01(
-        Math.max(directLevel, replyLevel)
-        + this.hoverProx * 0.16
-        + this.pressPulse * 0.28
-        + this.pinchEnergy * 0.34
-        + this.scrollTurb * 0.14
+        Math.max(directLevel, replyLevel) +
+          this.hoverProx * 0.16 +
+          this.pressPulse * 0.28 +
+          this.pinchEnergy * 0.34 +
+          this.scrollTurb * 0.14,
       );
-      const combinedBass = clamp01(Math.max(base.bass, replyBass) + this.pressPulse * 0.25 + this.pinchEnergy * 0.2);
-      const combinedHigh = clamp01(Math.max(base.high, replyHigh) + this.scrollTurb * 0.22 + this.hoverProx * 0.12);
+      const combinedBass = clamp01(
+        Math.max(base.bass, replyBass) + this.pressPulse * 0.25 + this.pinchEnergy * 0.2,
+      );
+      const combinedHigh = clamp01(
+        Math.max(base.high, replyHigh) + this.scrollTurb * 0.22 + this.hoverProx * 0.12,
+      );
       const breathVal = clamp01(
-        0.5 + 0.5 * Math.sin(Math.asin(clamp(base.breath * 2 - 1, -1, 1)) + this.scrollPhase + this.scrollStretch)
+        0.5 +
+          0.5 *
+            Math.sin(
+              Math.asin(clamp(base.breath * 2 - 1, -1, 1)) + this.scrollPhase + this.scrollStretch,
+            ),
       );
       const flowVal = this.reduced
         ? 0.0
-        : (base.flow + this.rotOffset + this.throwSwirl * 0.65 + this.pinchEnergy * 0.8 + this.scrollTurb * 0.5) * swirlScale;
+        : (base.flow +
+            this.rotOffset +
+            this.throwSwirl * 0.65 +
+            this.pinchEnergy * 0.8 +
+            this.scrollTurb * 0.5) *
+          swirlScale;
 
       const finalState = {
         time: base.time,
@@ -585,11 +630,23 @@
         bass: combinedBass,
         high: combinedHigh,
         breath: breathVal,
-        warm: clamp(base.warm + this.hoverProx * 0.35 + this.pressPulse * 0.25 + this.pinchEnergy * 0.3, -1, 1),
+        warm: clamp(
+          base.warm + this.hoverProx * 0.35 + this.pressPulse * 0.25 + this.pinchEnergy * 0.3,
+          -1,
+          1,
+        ),
         ripple: clamp(base.ripple + this.scrollTurb * 0.45 + this.pressPulse * 0.3, 0.4, 2.6),
         core: [
-          clamp(base.core[0] + this.coreOffsetX + this.hoverDirX * this.hoverProx * 0.08, -0.45, 0.45),
-          clamp(base.core[1] + this.coreOffsetY + this.hoverDirY * this.hoverProx * 0.08, -0.45, 0.45),
+          clamp(
+            base.core[0] + this.coreOffsetX + this.hoverDirX * this.hoverProx * 0.08,
+            -0.45,
+            0.45,
+          ),
+          clamp(
+            base.core[1] + this.coreOffsetY + this.hoverDirY * this.hoverProx * 0.08,
+            -0.45,
+            0.45,
+          ),
         ],
         off: base.off,
         flick: clamp01(Math.max(base.flick, extraF)),
@@ -603,7 +660,7 @@
         replyActive: this.replyActive,
         intensity: this.intensity,
         reduced: this.reduced,
-        renderer: this.renderer ? this.renderer.kind : 'none',
+        renderer: this.renderer ? this.renderer.kind : "none",
         seed: this.seed,
       };
 

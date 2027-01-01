@@ -1,12 +1,33 @@
-var SuperBotOrbShader=(()=>{var a=Object.defineProperty;var c=Object.getOwnPropertyDescriptor;var l=Object.getOwnPropertyNames;var f=Object.prototype.hasOwnProperty;var s=(o,e)=>{for(var t in e)a(o,t,{get:e[t],enumerable:!0})},v=(o,e,t,r)=>{if(e&&typeof e=="object"||typeof e=="function")for(let i of l(e))!f.call(o,i)&&i!==t&&a(o,i,{get:()=>e[i],enumerable:!(r=c(e,i))||r.enumerable});return o};var n=o=>v(a({},"__esModule",{value:!0}),o);var d={};s(d,{frag:()=>m,vertOgl:()=>p,vertThree:()=>u});var u=`
+var SuperBotOrbShader = (() => {
+  var a = Object.defineProperty;
+  var c = Object.getOwnPropertyDescriptor;
+  var l = Object.getOwnPropertyNames;
+  var f = Object.prototype.hasOwnProperty;
+  var s = (o, e) => {
+      for (var t in e) a(o, t, { get: e[t], enumerable: !0 });
+    },
+    v = (o, e, t, r) => {
+      if ((e && typeof e == "object") || typeof e == "function")
+        for (let i of l(e))
+          !f.call(o, i) &&
+            i !== t &&
+            a(o, i, { get: () => e[i], enumerable: !(r = c(e, i)) || r.enumerable });
+      return o;
+    };
+  var n = (o) => v(a({}, "__esModule", { value: !0 }), o);
+  var d = {};
+  s(d, { frag: () => m, vertOgl: () => p, vertThree: () => u });
+  var u = `
 varying vec2 vUv;
 void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
-`,p=`
+`,
+    p = `
 attribute vec2 uv;
 attribute vec2 position;
 varying vec2 vUv;
 void main(){ vUv = uv; gl_Position = vec4(position, 0.0, 1.0); }
-`,m=`
+`,
+    m = `
 precision highp float;
 varying vec2 vUv;
 uniform vec2  uRes;
@@ -116,4 +137,6 @@ void main(){
   col += dn_ / 255.0 * step(0.004, max(col.r, max(col.g, col.b)));   // dither, keeps true black black
   gl_FragColor = vec4(max(col, 0.0), 1.0);
 }
-`;return n(d);})();
+`;
+  return n(d);
+})();

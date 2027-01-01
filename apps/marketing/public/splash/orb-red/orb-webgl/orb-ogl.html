@@ -1,57 +1,111 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SuperBot Voice Orb · OGL</title>
-<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{position:fixed;inset:0;width:100%;height:100%;display:block}</style>
-</head>
-<body>
-<script src="vendor/ogl.min.js"></script>      <!-- OGL 1.0.11, ~45 KB, vendored -->
-<script src="orb-shader.js"></script>          <!-- same GLSL as the Three.js version -->
-<script src="voice-source.js"></script>        <!-- mic AnalyserNode + simulated speech -->
-<script>
-(() => {
-  const { Renderer, Program, Mesh, Triangle } = OGL;
-  const { frag, vertOgl } = SuperBotOrbShader;
-  const eng = new SuperBotVoice.OrbEngine(), voice = eng.voice;      // seed: random per load, ?seed=N to pin
-  const renderer = new Renderer({ alpha: false, antialias: false, dpr: 1 });
-  const gl = renderer.gl;
-  gl.clearColor(0, 0, 0, 1);
-  document.body.appendChild(gl.canvas);
-  const program = new Program(gl, {
-    vertex: vertOgl, fragment: frag, depthTest: false, depthWrite: false,
-    uniforms: { uRes: { value: [1, 1] }, uTime: { value: 0 }, uFlow: { value: 0 }, uLevel: { value: 0 }, uBass: { value: 0 }, uHigh: { value: 0 },
-      uBreath: { value: 0.5 }, uWarm: { value: 0 }, uRipple: { value: 1 }, uCore: { value: [0.07, -0.03] }, uOff: { value: [0, 0, 0] }, uFlick: { value: 0 } }
-  });
-  const mesh = new Mesh(gl, { geometry: new Triangle(gl), program });
-  let scale = 1;
-  function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2) * scale;
-    renderer.setSize(Math.round(innerWidth * dpr), Math.round(innerHeight * dpr));
-    gl.canvas.style.width = '100%'; gl.canvas.style.height = '100%';
-    program.uniforms.uRes.value = [gl.canvas.width, gl.canvas.height];
-  }
-  addEventListener('resize', resize); resize();
-  SuperBotVoice.createMicButton(voice, document.body);
-  let last = 0, ema = 16, slow = 0;
-  function frame(now) {
-    const manual = window.__ORB_TIME;
-    if (last && manual === undefined) ema += ((now - last) - ema) * 0.05;
-    last = now;
-    const st = eng.step(now), u = program.uniforms;
-    u.uTime.value = st.time; u.uFlow.value = st.flow; u.uLevel.value = st.level; u.uBass.value = st.bass; u.uHigh.value = st.high;
-    u.uBreath.value = st.breath; u.uWarm.value = st.warm; u.uRipple.value = st.ripple; u.uCore.value = st.core; u.uOff.value = st.off; u.uFlick.value = st.flick;
-    renderer.render({ scene: mesh });
-    window.__orbFrames = (window.__orbFrames || 0) + 1;
-    if (manual === undefined && !/fixed/.test(location.search)) {      // adaptive resolution
-      slow = ema > 28 ? slow + 1 : Math.max(0, slow - 1);
-      if (slow > 45 && scale > 0.45) { scale = Math.max(0.45, scale - 0.15); slow = 0; ema = 16; resize(); }
-    }
-    requestAnimationFrame(frame);
-  }
-  requestAnimationFrame(frame);
-})();
-</script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>SuperBot Voice Orb · OGL</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+      }
+      canvas {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <script src="vendor/ogl.min.js"></script>
+    <!-- OGL 1.0.11, ~45 KB, vendored -->
+    <script src="orb-shader.js"></script>
+    <!-- same GLSL as the Three.js version -->
+    <script src="voice-source.js"></script>
+    <!-- mic AnalyserNode + simulated speech -->
+    <script>
+      (() => {
+        const { Renderer, Program, Mesh, Triangle } = OGL;
+        const { frag, vertOgl } = SuperBotOrbShader;
+        const eng = new SuperBotVoice.OrbEngine(),
+          voice = eng.voice; // seed: random per load, ?seed=N to pin
+        const renderer = new Renderer({ alpha: false, antialias: false, dpr: 1 });
+        const gl = renderer.gl;
+        gl.clearColor(0, 0, 0, 1);
+        document.body.appendChild(gl.canvas);
+        const program = new Program(gl, {
+          vertex: vertOgl,
+          fragment: frag,
+          depthTest: false,
+          depthWrite: false,
+          uniforms: {
+            uRes: { value: [1, 1] },
+            uTime: { value: 0 },
+            uFlow: { value: 0 },
+            uLevel: { value: 0 },
+            uBass: { value: 0 },
+            uHigh: { value: 0 },
+            uBreath: { value: 0.5 },
+            uWarm: { value: 0 },
+            uRipple: { value: 1 },
+            uCore: { value: [0.07, -0.03] },
+            uOff: { value: [0, 0, 0] },
+            uFlick: { value: 0 },
+          },
+        });
+        const mesh = new Mesh(gl, { geometry: new Triangle(gl), program });
+        let scale = 1;
+        function resize() {
+          const dpr = Math.min(window.devicePixelRatio || 1, 2) * scale;
+          renderer.setSize(Math.round(innerWidth * dpr), Math.round(innerHeight * dpr));
+          gl.canvas.style.width = "100%";
+          gl.canvas.style.height = "100%";
+          program.uniforms.uRes.value = [gl.canvas.width, gl.canvas.height];
+        }
+        addEventListener("resize", resize);
+        resize();
+        SuperBotVoice.createMicButton(voice, document.body);
+        let last = 0,
+          ema = 16,
+          slow = 0;
+        function frame(now) {
+          const manual = window.__ORB_TIME;
+          if (last && manual === undefined) ema += (now - last - ema) * 0.05;
+          last = now;
+          const st = eng.step(now),
+            u = program.uniforms;
+          u.uTime.value = st.time;
+          u.uFlow.value = st.flow;
+          u.uLevel.value = st.level;
+          u.uBass.value = st.bass;
+          u.uHigh.value = st.high;
+          u.uBreath.value = st.breath;
+          u.uWarm.value = st.warm;
+          u.uRipple.value = st.ripple;
+          u.uCore.value = st.core;
+          u.uOff.value = st.off;
+          u.uFlick.value = st.flick;
+          renderer.render({ scene: mesh });
+          window.__orbFrames = (window.__orbFrames || 0) + 1;
+          if (manual === undefined && !/fixed/.test(location.search)) {
+            // adaptive resolution
+            slow = ema > 28 ? slow + 1 : Math.max(0, slow - 1);
+            if (slow > 45 && scale > 0.45) {
+              scale = Math.max(0.45, scale - 0.15);
+              slow = 0;
+              ema = 16;
+              resize();
+            }
+          }
+          requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+      })();
+    </script>
+  </body>
 </html>
