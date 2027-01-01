@@ -9,6 +9,19 @@ if [ -n "${ANKRA_RUN_ID:-}" ] || [ "$REPO_ROOT" = "/workspace" ]; then
   mkdir -p "$_ankra_test_tmp"
   export TMPDIR="$_ankra_test_tmp"
   trap 'rm -rf "$_ankra_test_tmp"' EXIT
+
+  # The compiler sysroot can expose only a target-prefixed GNU readelf.
+  if ! command -v readelf >/dev/null 2>&1; then
+    for tool in "$_ankra_tools"/sysroot/bin/*-conda-linux-gnu-readelf; do
+      [ -x "$tool" ] || continue
+      "$tool" --wide --version-info /bin/bash >/dev/null || continue
+      tool_bin="$(mktemp -d "$TMPDIR/binutils.XXXXXX")"
+      ln -s "$tool" "$tool_bin/readelf"
+      export PATH="$tool_bin:$PATH"
+      break
+    done
+  fi
+  readelf --wide --version-info /bin/bash >/dev/null
 fi
 
 ensure_jq
