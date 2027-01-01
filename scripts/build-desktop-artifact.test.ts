@@ -945,10 +945,19 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
+      // Kilne uses Ankra. Keep the upstream workflow inert, but always check a live workflow if present.
+      const active = yield* path.fromFileUrl(
+        new URL("../.github/workflows/desktop-macos-preview-publish.yml", import.meta.url),
+      );
       const workflow = yield* fs.readFileString(
-        yield* path.fromFileUrl(
-          new URL("../.github/workflows/desktop-macos-preview-publish.yml", import.meta.url),
-        ),
+        (yield* fs.exists(active))
+          ? active
+          : yield* path.fromFileUrl(
+              new URL(
+                "./fixtures/upstream-workflows/desktop-macos-preview-publish.yml.txt",
+                import.meta.url,
+              ),
+            ),
       );
       const { jobs } = yield* Schema.decodeEffect(
         fromYaml(

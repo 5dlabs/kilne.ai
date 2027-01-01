@@ -230,6 +230,27 @@
   ],
   "packageOverrides": [
     {
+      "name": "@bufbuild/protobuf",
+      "version": "1.10.1",
+      "sourceUrl": "https://github.com/bufbuild/protobuf-es",
+      "generatedNotices": [
+        { "licenseId": "Apache-2.0", "copyrights": ["Copyright 2021-2024 Buf Technologies, Inc."] },
+        {
+          "licenseId": "BSD-3-Clause",
+          "copyrights": ["Copyright 2008 Google Inc.  All rights reserved."]
+        }
+      ]
+    },
+    {
+      "repositoryUrl": "https://github.com/livekit/rust-sdks",
+      "version": "0.15.0",
+      "sourceUrl": "https://github.com/livekit/rust-sdks",
+      "generatedNotice": {
+        "licenseId": "Apache-2.0",
+        "copyrights": ["Copyright LiveKit"]
+      }
+    },
+    {
       "name": "@microsoft/copilot-sdk",
       "version": "2.0.16",
       "sourceUrl": "https://github.com/github/copilot-sdk",

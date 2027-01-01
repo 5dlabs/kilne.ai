@@ -237,8 +237,16 @@ it.layer(NodeServices.layer)("Discord release CLI and workflow", (it) => {
       const path = yield* Path.Path;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const temp = yield* fs.makeTempDirectoryScoped({ prefix: "discord release " });
+      // Kilne uses Ankra. Keep the upstream workflow inert, but always check a live workflow if present.
+      const active = yield* path.fromFileUrl(
+        new URL("../.github/workflows/release.yml", import.meta.url),
+      );
       const workflow = yield* fs.readFileString(
-        yield* path.fromFileUrl(new URL("../.github/workflows/release.yml", import.meta.url)),
+        (yield* fs.exists(active))
+          ? active
+          : yield* path.fromFileUrl(
+              new URL("./fixtures/upstream-workflows/release.yml.txt", import.meta.url),
+            ),
       );
       const publishedNotes =
         Array.from({ length: 50 }, () => notes).join("\n\n") +

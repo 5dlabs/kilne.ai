@@ -213,7 +213,11 @@ function TooltipPopup({
   const generatedId = useId();
   const popupId = id ?? generatedId;
   return (
-    <TooltipPrimitive.Portal container={tooltipPortalContainer ?? inheritedPortalContainer}>
+    // The trigger describes the popup. Don't expose it again after the page content.
+    <TooltipPrimitive.Portal
+      container={tooltipPortalContainer ?? inheritedPortalContainer}
+      aria-hidden="true"
+    >
       <TooltipPositioner
         align={align}
         collisionAvoidance={collisionAvoidance}
