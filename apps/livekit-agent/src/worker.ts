@@ -713,7 +713,7 @@ export default defineAgent({
         audioEnabled: true,
         textEnabled: !namedJob,
         ...(namedJob ? { participantIdentity: namedJob.browserIdentity } : {}),
-        closeOnDisconnect: true,
+        closeOnDisconnect: !process.env.T3_CLUSTER_VOICE_HOST?.trim(),
       },
       outputOptions: {
         audioEnabled: true,

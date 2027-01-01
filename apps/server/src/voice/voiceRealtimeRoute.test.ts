@@ -4065,7 +4065,7 @@ function upgradeAndStartNamedTalkOverRawSocket(input: {
   });
 }
 
-it.live.each(["desktop", "standalone"])(
+it.live.each(["desktop", "standalone", "cluster"])(
   "%s admits verified T3 Connect owner Named Talk over active encrypted Cloudflare Tunnel with single-use DPoP-bound tickets, rejects invalid/replayed/spoofed requests before worker dispatch, and preserves desktop loopback",
   (target) =>
     Effect.gen(function* () {
@@ -4102,9 +4102,9 @@ it.live.each(["desktop", "standalone"])(
           const base = yield* ServerConfig;
           return {
             ...base,
-            mode: target === "standalone" ? ("web" as const) : ("desktop" as const),
+            mode: target !== "desktop" ? ("web" as const) : ("desktop" as const),
             host: "0.0.0.0",
-            devUrl: target === "standalone" ? undefined : new URL("http://127.0.0.1:5733"),
+            devUrl: target !== "desktop" ? undefined : new URL("http://127.0.0.1:5733"),
             desktopBootstrapToken: "desktop-bootstrap-secret-cloud-test",
             tailscaleServeEnabled: false,
           };
@@ -4132,8 +4132,10 @@ it.live.each(["desktop", "standalone"])(
           ConfigProvider.fromEnv({
             env: {
               T3_DEV_NAMED_TALK_SOCKET_DIR: directory,
+              T3_CLUSTER_VOICE_THREAD_ID: target === "cluster" ? durableSuperThread : "",
+              T3_CLUSTER_VOICE_BIND_IP: target === "cluster" ? "10.0.0.7" : "",
               T3_STANDALONE_NAMED_TALK_ENVIRONMENT_ID:
-                target === "standalone" ? localEnvironmentId : "",
+                target !== "desktop" ? localEnvironmentId : "",
               T3_DEV_NAMED_TALK_WORKER_KEY: "a".repeat(64),
               T3_DEV_NAMED_TALK_SPEECH_MODE: "gemini-live",
             },
@@ -4181,12 +4183,14 @@ it.live.each(["desktop", "standalone"])(
               serverConfigLayer,
               ServerSettings.layerTest({
                 superbotThreadId: durableSuperThread,
+                superbotThreadIdsByProject: { [projectId]: durableSuperThread },
                 liveKitVoice: {
                   enabled: true,
                   projectUrl: "wss://cloud-owner-fixture.livekit.cloud",
                   apiKey: "fixture-livekit-key",
                   apiSecret: "fixture-livekit-secret",
-                  geminiApiKey: "AIzaSyCloudOwnerFixtureGeminiKey1234567890",
+                  geminiApiKey:
+                    target === "cluster" ? "" : "AIzaSyCloudOwnerFixtureGeminiKey1234567890",
                 },
               }),
               Layer.mock(SecretResolver.SecretResolver)({}),
@@ -4206,6 +4210,11 @@ it.live.each(["desktop", "standalone"])(
                 Promise.reject(new Error("Unexpected legacy bridge fallback")),
               ),
               Layer.succeed(NamedTalkOpener, async (input) => {
+                if (target === "cluster") {
+                  expect(input.sharedOwnerId).toBe("user_owner_123");
+                  expect(input.clusterBind).toBe("10.0.0.7");
+                  expect(input.geminiApiKey).toBe("");
+                }
                 dispatched.push(input.threadId);
                 return {
                   stop: async () => undefined,
@@ -4595,7 +4604,7 @@ it.live.each(["desktop", "standalone"])(
             ),
           ).toBe(401);
 
-          if (target === "standalone") {
+          if (target !== "desktop") {
             expect(dispatched).toEqual([durableSuperThread]);
             return;
           }

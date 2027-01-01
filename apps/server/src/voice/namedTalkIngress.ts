@@ -181,6 +181,8 @@ export const readCloudConnectNamedTalkIngressEvidence = Effect.fn(
     managedEndpointRuntimeConfigsMatch(confirmedMarker.config, runtimeConfig) &&
     isLoopbackHostname(confirmedMarker.origin.localHttpHost);
   return {
+    linkedOwnerId:
+      linkActive && Option.isSome(linkedUserId) ? decodeText(linkedUserId.value) : undefined,
     linkActive,
     confirmedOriginMatches,
     connectorRunning: connector !== null,
